@@ -5,6 +5,7 @@ signal selection_changed
 signal ground_ping(world_pos: Vector2, color: Color)
 signal ui_click
 signal command_click(is_attack: bool)
+signal escape_menu_requested
 
 var camera: Camera3D
 var focus_pos: Vector2 = Vector2(0.0, 78.0)
@@ -24,6 +25,8 @@ var drag_end: Vector2 = Vector2.ZERO
 var is_middle_panning: bool = false
 var mouse_confined: bool = false
 var modal_open: bool = true
+var menu_orbit_active: bool = true
+var _orbit_angle: float = 0.35
 
 var _last_click_uid: int = -1
 var _last_click_time: int = 0
@@ -52,6 +55,12 @@ func set_modal_open(open: bool) -> void:
 		set_mouse_confined(false)
 	else:
 		set_mouse_confined(true)
+
+func set_menu_orbit(active: bool) -> void:
+	menu_orbit_active = active
+	if not active:
+		zoom_height = 48.0
+		focus_own_base()
 
 func set_mouse_confined(confined: bool) -> void:
 	mouse_confined = confined
@@ -107,6 +116,12 @@ func mass_attack(pos: Vector2) -> void:
 	command_click.emit(true)
 
 func _process(delta: float) -> void:
+	if _sim != null and menu_orbit_active and modal_open:
+		_orbit_angle += delta * 0.11
+		zoom_height = 42.0
+		focus_pos = Vector2(cos(_orbit_angle), sin(_orbit_angle)) * 34.0
+		_apply_camera_transform()
+		return
 	if _sim == null or modal_open or _sim.draft_active:
 		return
 
@@ -347,7 +362,7 @@ func _handle_key(ev: InputEventKey) -> void:
 			if cursor_mode != "normal":
 				cursor_mode = "normal"
 			else:
-				set_mouse_confined(not mouse_confined)
+				escape_menu_requested.emit()
 		KEY_A:
 			if not _get_selected_movable_ids().is_empty():
 				cursor_mode = "attack_move"

@@ -15,6 +15,8 @@ var _last_played: Dictionary = {}
 
 # Pre-synthesized crisp WAV clips (zero external audio dependencies required!)
 var _wav_ui_click: AudioStreamWAV
+var _wav_ui_hover: AudioStreamWAV
+var _wav_title_enter: AudioStreamWAV
 var _wav_cmd_move: AudioStreamWAV
 var _wav_cmd_atk: AudioStreamWAV
 var _wav_spark: AudioStreamWAV
@@ -37,6 +39,8 @@ func _ready() -> void:
 		_sfx_players.append(p)
 
 	_wav_ui_click = _make_tone_wav(740.0, 960.0, 0.045, 0.25)
+	_wav_ui_hover = _make_tone_wav(1120.0, 1340.0, 0.022, 0.14)
+	_wav_title_enter = _make_chord_wav([261.63, 392.00, 523.25], 0.42, 0.30)
 	_wav_cmd_move = _make_tone_wav(620.0, 780.0, 0.06, 0.28)
 	_wav_cmd_atk = _make_tone_wav(460.0, 290.0, 0.075, 0.30)
 	_wav_spark = _make_tone_wav(920.0, 260.0, 0.055, 0.16)
@@ -67,6 +71,12 @@ func _scan_elevenlabs_clips() -> void:
 
 func play_ui_click() -> void:
 	_play_sfx(_wav_ui_click, -8.0)
+
+func play_ui_hover() -> void:
+	_play_throttled("hover", 45, _wav_ui_hover, -18.0)
+
+func play_title_enter() -> void:
+	_play_sfx(_wav_title_enter, -5.0)
 
 func play_command_click(is_attack: bool) -> void:
 	_play_throttled("cmd", 45, _wav_cmd_atk if is_attack else _wav_cmd_move, -6.0)

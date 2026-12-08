@@ -67,11 +67,27 @@ func _ready() -> void:
 	)
 	cam_ctrl.ui_click.connect(func(): sound.play_ui_click())
 	cam_ctrl.command_click.connect(func(is_atk: bool): sound.play_command_click(is_atk))
+	cam_ctrl.escape_menu_requested.connect(func(): hud.toggle_pause_menu())
 	sound.banner_requested.connect(func(h: String, s: String): hud.show_banner(h, s))
 
 	hud.start_match_requested.connect(_start_match)
 	hud.preview_map_requested.connect(_preview_map)
 	hud.watch_replay_requested.connect(_on_watch_replay)
+	hud.return_to_menu_requested.connect(func():
+		if net_session.in_lobby or net_session.in_match:
+			net_session.leave_session()
+		_replay_cmds.clear()
+		_replay_cursor = 0
+		_replay_speed = 1.0
+		_paused = true
+		_preview_map(profile.selected_map, profile.selected_race)
+		hud.show_launch_modal()
+	)
+	hud.pause_menu_changed.connect(func(is_open: bool):
+		if not sim.is_networked:
+			_paused = is_open
+			hud.set_pause_label(_paused)
+	)
 	net_session.match_starting.connect(_start_network_match)
 	net_session.connection_closed.connect(func(reason: String):
 		hud.show_banner("NETWORK DISCONNECTED", reason)
@@ -133,6 +149,7 @@ func _start_match(cfg: Dictionary) -> void:
 	_init_sim(cfg)
 	_paused = false
 	hud.set_pause_label(false)
+	hud.on_match_started()
 
 func _start_network_match(shared_cfg: Dictionary, _local_slot: int) -> void:
 	_replay_cmds.clear()
@@ -166,6 +183,7 @@ func start_replay(payload: Dictionary) -> void:
 	_init_sim(cfg)
 	_paused = false
 	hud.set_pause_label(false)
+	hud.on_match_started()
 	hud.show_banner("MATCH REPLAY", "Playback Speed 1x • Camera Pan & Zoom Unlocked")
 
 func _feed_replay_commands(next_tick: int, is_draft: bool) -> void:

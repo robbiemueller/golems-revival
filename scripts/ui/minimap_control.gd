@@ -6,7 +6,7 @@ var cam_ctrl: RtsCameraController
 var _dragging := false
 
 func _ready() -> void:
-	custom_minimum_size = Vector2(196, 196)
+	custom_minimum_size = Vector2(204, 204)
 	mouse_filter = Control.MOUSE_FILTER_STOP
 
 func _process(_delta: float) -> void:
@@ -50,24 +50,37 @@ func _gui_input(event: InputEvent) -> void:
 		accept_event()
 
 func _draw() -> void:
-	draw_rect(Rect2(Vector2.ZERO, size), Color(0.03, 0.045, 0.085, 0.96))
+	draw_rect(Rect2(Vector2.ZERO, size), Color(0.022, 0.034, 0.068, 0.98))
+	draw_rect(Rect2(Vector2(1, 1), size - Vector2(2, 2)), Color(0.24, 0.38, 0.58, 0.45), false, 1.0)
 	if sim == null:
 		return
 
 	var center := size * 0.5
 	var r_arena := minf(size.x, size.y) * 0.46
-	draw_circle(center, r_arena, Color(0.11, 0.145, 0.22))
-	draw_arc(center, r_arena, 0.0, TAU, 32, Color(0.28, 0.36, 0.50), 1.5)
+	draw_circle(center, r_arena, Color(0.075, 0.105, 0.172))
+	draw_arc(center, r_arena * 0.66, 0.0, TAU, 32, Color(0.18, 0.26, 0.38, 0.45), 1.0)
+	draw_arc(center, r_arena * 0.35, 0.0, TAU, 28, Color(0.18, 0.26, 0.38, 0.45), 1.0)
+	draw_arc(center, r_arena, 0.0, TAU, 40, Color(0.30, 0.44, 0.64, 0.85), 1.6)
 
 	# Radial lanes
 	for b in sim.map.bases:
-		draw_line(center, _world_to_mini(b["core_pos"]), Color(0.18, 0.24, 0.36), 3.0)
+		draw_line(center, _world_to_mini(b["core_pos"]), Color(0.15, 0.21, 0.33, 0.85), 2.5)
 
-	# Center Citadel ring
+	# Center Citadel ring & capture arc
 	var r_center := r_arena * (ArenaMap.CENTER_RADIUS / ArenaMap.ARENA_RADIUS)
 	var ccol := Color("#facc15") if sim.center_owner_id < 0 else sim.players[sim.center_owner_id].color
-	draw_circle(center, r_center, Color(0.20, 0.25, 0.36))
-	draw_arc(center, r_center, 0.0, TAU, 24, ccol, 1.8)
+	draw_circle(center, r_center, Color(0.14, 0.19, 0.29))
+	draw_arc(center, r_center, 0.0, TAU, 24, ccol, 2.0)
+	if sim.center_capture_progress > 0.01:
+		draw_arc(center, r_center + 3.0, -PI * 0.5, -PI * 0.5 + TAU * clampf(sim.center_capture_progress, 0.0, 1.0), 24, Color("#fde047"), 2.0)
+
+	# Own player Spawn Rally Marker
+	var human := sim.players[sim.human_slot]
+	if human.alive:
+		var rpt := _world_to_mini(human.rally_pos)
+		draw_arc(rpt, 4.5, 0.0, TAU, 14, Color("#34d399"), 1.3)
+		draw_line(rpt + Vector2(-5.5, 0), rpt + Vector2(5.5, 0), Color("#34d399"), 1.1)
+		draw_line(rpt + Vector2(0, -5.5), rpt + Vector2(0, 5.5), Color("#34d399"), 1.1)
 
 	# Units & Structures (draw Hero Golems on top with crisp gold halo!)
 	var heroes: Array[GolemSim.UnitData] = []
@@ -79,11 +92,14 @@ func _draw() -> void:
 			continue
 		var pt := _world_to_mini(u.pos)
 		var col := sim.players[u.owner].color
-		var sz := 5.5 if u.kind == "core" else (3.5 if u.is_structure else 2.2)
+		var sz := 6.0 if u.kind == "core" else (3.8 if u.is_structure else 2.2)
+		if u.is_structure:
+			draw_rect(Rect2(pt - Vector2(sz, sz) * 0.5 - Vector2(1, 1), Vector2(sz + 2, sz + 2)), Color(0.01, 0.02, 0.04, 0.85))
 		draw_rect(Rect2(pt - Vector2(sz, sz) * 0.5, Vector2(sz, sz)), col)
 	for h in heroes:
 		var pt := _world_to_mini(h.pos)
-		draw_circle(pt, 4.4, Color("#facc15"))
+		draw_circle(pt, 5.6, Color(0.02, 0.03, 0.06, 0.9))
+		draw_circle(pt, 4.5, Color("#facc15"))
 		draw_circle(pt, 2.7, sim.players[h.owner].color)
 
 	# Live Camera Viewport Trapezoid
@@ -93,4 +109,5 @@ func _draw() -> void:
 		var p2 := _world_to_mini(cam_ctrl.screen_to_ground(Vector2(vp.x, 0)))
 		var p3 := _world_to_mini(cam_ctrl.screen_to_ground(Vector2(vp.x, vp.y)))
 		var p4 := _world_to_mini(cam_ctrl.screen_to_ground(Vector2(0, vp.y)))
-		draw_polyline(PackedVector2Array([p1, p2, p3, p4, p1]), Color(1, 1, 1, 0.85), 1.3)
+		draw_colored_polygon(PackedVector2Array([p1, p2, p3, p4]), Color(1.0, 1.0, 1.0, 0.06))
+		draw_polyline(PackedVector2Array([p1, p2, p3, p4, p1]), Color(0.88, 0.94, 1.0, 0.90), 1.4)

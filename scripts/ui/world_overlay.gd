@@ -38,31 +38,49 @@ func _draw() -> void:
 		if not vp.grow(40.0).has_point(sp):
 			continue
 
-		var bw := 58.0 if u.kind == "core" else (46.0 if u.is_hero else (38.0 if u.is_structure else 24.0))
-		var bh := 5.5 if u.is_hero else (4.5 if u.is_structure else 3.2)
+		var bw := 66.0 if u.kind == "core" else (52.0 if u.is_hero else (40.0 if u.is_structure else 25.0))
+		var bh := 6.0 if u.is_hero else (5.0 if u.is_structure else 3.4)
 		var bx := sp.x - bw * 0.5
-		var by := sp.y - 6.0
+		var by := sp.y - 7.0
 		var has_sh := u.max_shield > 0.0
 
-		var total_h := bh + (4.5 if has_sh else 2.0)
+		var total_h := bh + (5.0 if has_sh else 2.0)
 		var owner_col: Color = sim.players[u.owner].color
-		draw_rect(Rect2(bx - 5.0, by - 1.0, bw + 6.0, total_h), Color(0.02, 0.03, 0.06, 0.88))
+		draw_rect(Rect2(bx - 6.0, by - 2.0, bw + 8.0, total_h + 2.0), Color(0.015, 0.025, 0.055, 0.92))
 		if u.is_hero:
-			draw_rect(Rect2(bx - 6.0, by - 2.0, bw + 8.0, total_h + 2.0), Color("#facc15"), false, 1.5)
+			draw_rect(Rect2(bx - 7.0, by - 3.0, bw + 10.0, total_h + 4.0), Color("#f5c451"), false, 1.6)
+		else:
+			draw_rect(Rect2(bx - 6.0, by - 2.0, bw + 8.0, total_h + 2.0), Color(0.28, 0.40, 0.58, 0.45), false, 1.0)
 		# Crisp player-color team pip on the left edge of every health bar
-		draw_rect(Rect2(bx - 4.0, by, 3.5, total_h - 2.0), owner_col)
+		draw_rect(Rect2(bx - 4.5, by, 3.8, total_h - 1.5), owner_col)
 		var hp_ratio := clampf(u.hp / maxf(1.0, u.max_hp), 0.0, 1.0)
-		var hp_col := Color("#4ade80") if hp_ratio > 0.55 else (Color("#facc15") if hp_ratio > 0.25 else Color("#f87171"))
+		var hp_col := Color("#34d399") if hp_ratio > 0.55 else (Color("#fbbf24") if hp_ratio > 0.25 else Color("#fb7185"))
 		draw_rect(Rect2(bx, by, bw * hp_ratio, bh), hp_col)
+		# Subtle health segment dividers on Cores and Hero Golems
+		if u.kind == "core" or u.is_hero:
+			var step_val := 2000.0 if u.kind == "core" else 400.0
+			var segs := int(floor(u.max_hp / step_val))
+			for si in range(1, mini(segs, 10)):
+				var sx := bx + bw * (float(si) * step_val / maxf(1.0, u.max_hp))
+				if sx < bx + bw - 2.0:
+					draw_line(Vector2(sx, by), Vector2(sx, by + bh), Color(0.02, 0.03, 0.06, 0.65), 1.0)
 		if has_sh:
 			var sh_ratio := clampf(u.shield / maxf(1.0, u.max_shield), 0.0, 1.0)
-			draw_rect(Rect2(bx, by + bh + 1.0, bw * sh_ratio, 2.0), Color("#38bdf8"))
+			draw_rect(Rect2(bx, by + bh + 1.5, bw * sh_ratio, 2.5), Color("#38bdf8"))
 
-	# 2. Drag-Select Box
+	# 2. Drag-Select Box with corner accents
 	if cam_ctrl.is_dragging_box:
 		var r := Rect2(cam_ctrl.drag_start, cam_ctrl.drag_end - cam_ctrl.drag_start).abs()
-		draw_rect(r, Color(0.22, 0.74, 0.97, 0.14), true)
+		draw_rect(r, Color(0.22, 0.74, 0.97, 0.12), true)
 		draw_rect(r, Color(0.49, 0.83, 0.99, 0.92), false, 1.5)
+		var c_len := minf(10.0, minf(r.size.x, r.size.y) * 0.35)
+		if c_len > 2.0:
+			var gcol := Color("#f5c451")
+			draw_line(r.position, r.position + Vector2(c_len, 0), gcol, 2.2)
+			draw_line(r.position, r.position + Vector2(0, c_len), gcol, 2.2)
+			var br := r.position + r.size
+			draw_line(br, br - Vector2(c_len, 0), gcol, 2.2)
+			draw_line(br, br - Vector2(0, c_len), gcol, 2.2)
 
 	# 3. Crisp tactical crosshair ring when in Attack-Move or Set-Rally mode
 	if cam_ctrl.cursor_mode != "normal" and not cam_ctrl.modal_open:

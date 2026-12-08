@@ -22,6 +22,9 @@ A modern standalone **3D Isometric RTS** built in **Godot 4**, inspired by class
 
 ## Online Multiplayer, Ranked Ladder & Replays
 
+- **Modern PC RTS Interface (`scripts/ui/`)**:
+  - **Title Screen & Fullscreen Client Menu (`main_menu_view.gd`)**: Animated Obsidian Astral & Brushed Gold Title Screen over a live orbiting 3D Homeworld Sanctuary, modular 5-tab client navigation (`Play`, `Multiplayer`, `Ranked`, `Codex`, `Armory`) with concept-art portraits, and an in-game `ESC` Tactical System Menu.
+  - **Unified Command Console & Tactical Radar (`game_hud.gd`, `minimap_control.gd`)**: Bottom-center Hero Golem medallion (live HP/shield bars & quick order strip), 4 portrait unit production cards with live wave progress bars, bottom-right Monolith Forge upgrades, and tarot-style 4-card Ascension Draft showcase.
 - **ENet Lockstep Multiplayer (`scripts/net/net_session.gd`)**:
   - Host Private or Public **8-Slot Lobbies** (open slots, AI bots, or closed slots) on UDP Port `24777` with synchronized inputs, mid-match disconnect AI takeover, and periodic deterministic checksum verification (`Sync OK`).
   - Double-click `play-multiplayer-test.bat` on Windows to launch two side-by-side windows (`Host` & `Client`) for instant localhost testing.
@@ -39,6 +42,7 @@ A modern standalone **3D Isometric RTS** built in **Godot 4**, inspired by class
 3. Run headless verification tests anytime:
    ```bash
    godot --headless --script res://scripts/sim/sim_smoke_test.gd
+   godot --headless --script res://scripts/sim/ui_smoke_test.gd
    godot --headless --script res://scripts/sim/net_lockstep_smoke_test.gd
    ```
 
@@ -56,3 +60,4 @@ A modern standalone **3D Isometric RTS** built in **Godot 4**, inspired by class
 | `Z` / `X` / `C` / `V` | Switch Active Unit Line (Vanguard / Swarm / Disruptor / Marksman) |
 | `Ctrl+1..9` / `1..9` | Assign / Recall Control Groups (`1–4` & `R` during Drafts) |
 | `R` + Click / `Space` / `L` | Set Rally / Focus Base / Toggle Mouse Confinement |
+| `ESC` | Cancel Cursor Mode / Toggle Tactical System Menu |
