@@ -7,8 +7,20 @@ from PIL import Image, ImageDraw, ImageFilter
 BRAIN_DIR = r"C:\Users\robbi\.gemini\antigravity\brain\ac1fc4aa-41a7-4628-a8f9-614e95ed4b05"
 OUT_UI = r"c:\Projects\golems-revival\assets\ui"
 OUT_ICO = os.path.join(OUT_UI, "icons")
-os.makedirs(OUT_UI, exist_ok=True)
-os.makedirs(OUT_ICO, exist_ok=True)
+OUT_SPLASH = os.path.join(OUT_UI, "splashes")
+OUT_CREST = os.path.join(OUT_UI, "crests")
+OUT_ARCH = os.path.join(OUT_UI, "archetypes")
+OUT_CONCEPT = r"c:\Projects\golems-revival\assets\concept-art"
+for _d in (OUT_UI, OUT_ICO, OUT_SPLASH, OUT_CREST, OUT_ARCH, OUT_CONCEPT):
+    os.makedirs(_d, exist_ok=True)
+
+
+def find_latest_optional(prefix: str):
+    matches = glob.glob(os.path.join(BRAIN_DIR, f"{prefix}*.jpg")) + glob.glob(os.path.join(BRAIN_DIR, f"{prefix}*.png"))
+    if not matches:
+        return None
+    matches.sort(key=os.path.getmtime, reverse=True)
+    return matches[0]
 
 
 def find_latest(prefix: str) -> str:
@@ -529,8 +541,178 @@ def render_icons() -> None:
     finish(im, "ico_fullscreen")
 
 
+def process_race_splashes_and_crests() -> None:
+    print("Processing 8 Hero Deity Splashes & 10 Race Crests...")
+    import shutil
+    shutil.copyfile(os.path.join(OUT_UI, "title_hero_splash.png"), os.path.join(OUT_SPLASH, "splash_aetherian.png"))
+    shutil.copyfile(os.path.join(OUT_UI, "title_crest_emblem.png"), os.path.join(OUT_CREST, "crest_aetherian.png"))
+
+    for rid in ["nocthral", "meridian", "solari", "cryovex", "voidborn", "pyronis", "sylvanora"]:
+        sp = find_latest_optional(f"raw_splash_{rid}")
+        if sp:
+            im = Image.open(sp).convert("RGB").resize((1920, 1080), Image.LANCZOS)
+            im.save(os.path.join(OUT_SPLASH, f"splash_{rid}.png"), optimize=True)
+        cr = find_latest_optional(f"raw_crest_{rid}")
+        if cr:
+            im = chroma_key_magenta(Image.open(cr))
+            im = fit_square(mirror_h(trim_alpha(im, 6)), 256, 8)
+            im.save(os.path.join(OUT_CREST, f"crest_{rid}.png"), optimize=True)
+
+    for extra_cr in ["abyssal", "chronos"]:
+        cr = find_latest_optional(f"raw_crest_{extra_cr}")
+        if cr:
+            im = chroma_key_magenta(Image.open(cr))
+            im = fit_square(mirror_h(trim_alpha(im, 6)), 256, 8)
+            im.save(os.path.join(OUT_CREST, f"crest_{extra_cr}.png"), optimize=True)
+
+
+def sync_concept_portraits() -> None:
+    keys = [
+        "hero_nocthral", "hero_meridian", "hero_solari", "hero_cryovex", "hero_voidborn", "hero_pyronis", "hero_sylvanora",
+        "solari_sunblade", "solari_flare", "solari_mortar", "solari_lancer", "solari_core", "solari_pylon", "solari_outpost",
+        "cryovex_glacier", "cryovex_mite", "cryovex_rime", "cryovex_spire", "cryovex_core", "cryovex_pylon", "cryovex_outpost",
+        "voidborn_reaver", "voidborn_stalker", "voidborn_seer", "voidborn_weaver", "voidborn_core", "voidborn_pylon", "voidborn_outpost",
+        "pyronis_cinderknight", "pyronis_emberpup", "pyronis_magma", "pyronis_slagbow", "pyronis_core", "pyronis_pylon", "pyronis_outpost",
+        "sylvanora_oakguard", "sylvanora_thornling", "sylvanora_spore", "sylvanora_vinebow", "sylvanora_core", "sylvanora_pylon", "sylvanora_outpost",
+    ]
+    copied = 0
+    for k in keys:
+        out_p = os.path.join(OUT_CONCEPT, f"{k}.png")
+        src = find_latest_optional(k)
+        if src:
+            im = Image.open(src).convert("RGB")
+            if im.width > 1024 or im.height > 1024:
+                im = im.resize((1024, 1024), Image.LANCZOS)
+            im.save(out_p, optimize=True)
+            copied += 1
+    print(f"Synced {copied}/{len(keys)} concept PNGs into assets/concept-art/.")
+
+
+def synthesize_archetype_chromes() -> None:
+    print("Synthesizing 6 sculpted UI Chrome Archetypes...")
+    import shutil
+    ARCHETYPES = {
+        "astral_gold": {
+            "bg": (11, 17, 32, 242), "inset": (7, 11, 20, 240), "rim": (198, 161, 91, 255),
+            "hi": (240, 218, 160, 255), "gem": (46, 211, 234, 245), "chamfer": 16, "tooth": False,
+        },
+        "gothic_bone": {
+            "bg": (24, 8, 14, 242), "inset": (15, 5, 9, 240), "rim": (217, 160, 120, 255),
+            "hi": (253, 226, 200, 255), "gem": (244, 63, 94, 245), "chamfer": 20, "tooth": True,
+        },
+        "industrial_steel": {
+            "bg": (16, 20, 28, 244), "inset": (10, 13, 19, 242), "rim": (168, 182, 204, 255),
+            "hi": (245, 182, 48, 255), "gem": (56, 189, 248, 245), "chamfer": 10, "tooth": False,
+        },
+        "solar_marble": {
+            "bg": (28, 22, 9, 242), "inset": (18, 13, 6, 240), "rim": (245, 202, 42, 255),
+            "hi": (254, 244, 170, 255), "gem": (56, 189, 248, 245), "chamfer": 18, "tooth": False,
+        },
+        "glacial_crystal": {
+            "bg": (8, 22, 34, 242), "inset": (5, 14, 24, 240), "rim": (162, 198, 226, 255),
+            "hi": (224, 242, 254, 255), "gem": (34, 211, 238, 248), "chamfer": 22, "tooth": False,
+        },
+        "verdant_stone": {
+            "bg": (8, 26, 18, 242), "inset": (5, 17, 11, 240), "rim": (184, 162, 96, 255),
+            "hi": (167, 243, 208, 255), "gem": (52, 211, 153, 245), "chamfer": 14, "tooth": True,
+        },
+    }
+
+    for arch_name, cfg in ARCHETYPES.items():
+        ad = os.path.join(OUT_ARCH, arch_name)
+        os.makedirs(ad, exist_ok=True)
+        c = cfg["chamfer"]
+        bg, inset, rim, hi, gem = cfg["bg"], cfg["inset"], cfg["rim"], cfg["hi"], cfg["gem"]
+
+        if arch_name == "astral_gold":
+            for fname in ["panel_primary_9s.png", "panel_inset_9s.png", "btn_primary_9s.png", "btn_nav_9s.png",
+                          "hud_console_chassis.png", "hud_keystone_banner.png", "hud_forge_dock.png", "hud_minimap_bezel.png"]:
+                shutil.copyfile(os.path.join(OUT_UI, fname), os.path.join(ad, fname))
+            continue
+
+        # 1. panel_primary_9s (256x256)
+        pnl = Image.new("RGBA", (256, 256), (0, 0, 0, 0))
+        sh = Image.new("RGBA", (256, 256), (0, 0, 0, 0))
+        ImageDraw.Draw(sh).polygon(chamfer_poly(8, 8, 247, 247, c), fill=(0, 0, 0, 190))
+        pnl = Image.alpha_composite(pnl, sh.filter(ImageFilter.GaussianBlur(5)))
+        dp = ImageDraw.Draw(pnl)
+        dp.polygon(chamfer_poly(7, 7, 248, 248, c), fill=bg, outline=rim, width=3)
+        dp.polygon(chamfer_poly(12, 12, 243, 243, max(4, c - 4)), outline=(hi[0], hi[1], hi[2], 125), width=1)
+        for cx, cy in [(18, 18), (237, 18), (18, 237), (237, 237)]:
+            dp.polygon([(cx, cy - 6), (cx + 6, cy), (cx, cy + 6), (cx - 6, cy)], fill=rim, outline=hi)
+            dp.polygon([(cx, cy - 2), (cx + 2, cy), (cx, cy + 2), (cx - 2, cy)], fill=gem)
+        add_stone_grain(pnl, amp=2.8, seed=71).save(os.path.join(ad, "panel_primary_9s.png"), optimize=True)
+
+        # 2. panel_inset_9s (128x128)
+        pin = Image.new("RGBA", (128, 128), (0, 0, 0, 0))
+        dp = ImageDraw.Draw(pin)
+        dp.polygon(chamfer_poly(2, 2, 125, 125, max(5, c // 2)), fill=inset, outline=(rim[0], rim[1], rim[2], 165), width=2)
+        dp.polygon(chamfer_poly(5, 5, 122, 122, max(4, c // 2 - 2)), outline=(hi[0], hi[1], hi[2], 95), width=1)
+        add_stone_grain(pin, amp=2.4, seed=73).save(os.path.join(ad, "panel_inset_9s.png"), optimize=True)
+
+        # 3. btn_primary_9s (360x60)
+        bp = Image.new("RGBA", (360, 60), (0, 0, 0, 0))
+        d = ImageDraw.Draw(bp)
+        pts_o = [(24, 3), (335, 3), (356, 30), (335, 56), (24, 56), (3, 30)]
+        pts_i = [(28, 7), (331, 7), (349, 30), (331, 52), (28, 52), (10, 30)]
+        d.polygon(pts_o, fill=rim, outline=hi, width=2)
+        d.polygon(pts_i, fill=(bg[0] + 12, bg[1] + 10, bg[2] + 8, 250), outline=rim, width=2)
+        for gx in [24, 335]:
+            d.polygon([(gx, 22), (gx + 8, 30), (gx, 38), (gx - 8, 30)], fill=gem, outline=hi)
+        add_stone_grain(bp, amp=2.0, seed=75).save(os.path.join(ad, "btn_primary_9s.png"), optimize=True)
+
+        # 4. btn_nav_9s (320x58)
+        shutil.copyfile(os.path.join(OUT_UI, "btn_nav_9s.png"), os.path.join(ad, "btn_nav_9s.png"))
+
+        # 5. hud_console_chassis (1520x360)
+        ch = Image.new("RGBA", (1520, 360), (0, 0, 0, 0))
+        poly = [(36, 18), (508, 18), (538, 48), (1474, 48), (1506, 82), (1506, 344), (14, 344), (14, 44)]
+        sh = Image.new("RGBA", (1520, 360), (0, 0, 0, 0))
+        ImageDraw.Draw(sh).polygon(poly, fill=(0, 0, 0, 210))
+        ch = Image.alpha_composite(ch, sh.filter(ImageFilter.GaussianBlur(10)))
+        d = ImageDraw.Draw(ch)
+        d.polygon(poly, fill=bg, outline=rim, width=4)
+        d.polygon([(42, 26), (502, 26), (532, 56), (1468, 56), (1496, 86), (1496, 336), (24, 336), (24, 50)],
+                  outline=(hi[0], hi[1], hi[2], 115), width=1)
+        d.polygon(chamfer_poly(36, 62, 1484, 114, 8), fill=inset, outline=(gem[0], gem[1], gem[2], 115), width=1)
+        d.polygon(chamfer_poly(516, 124, 1486, 326, 10), fill=inset, outline=(rim[0], rim[1], rim[2], 140), width=2)
+        for px, py in [(36, 18), (508, 18), (1474, 48)]:
+            d.polygon([(px, py - 6), (px + 6, py), (px, py + 6), (px - 6, py)], fill=gem)
+        add_stone_grain(ch, amp=2.8, seed=79).save(os.path.join(ad, "hud_console_chassis.png"), optimize=True)
+
+        # 6. hud_keystone_banner (1080x160)
+        ks = Image.new("RGBA", (1080, 160), (0, 0, 0, 0))
+        ks_poly = [(18, 8), (1062, 8), (1020, 116), (650, 116), (620, 148), (460, 148), (430, 116), (60, 116)]
+        d = ImageDraw.Draw(ks)
+        d.polygon(ks_poly, fill=bg, outline=rim, width=3)
+        d.polygon([(450, 14), (630, 14), (608, 134), (472, 134)], fill=inset, outline=rim, width=2)
+        add_stone_grain(ks, amp=2.6, seed=81).save(os.path.join(ad, "hud_keystone_banner.png"), optimize=True)
+
+        # 7. hud_forge_dock (680x350)
+        fd = Image.new("RGBA", (680, 350), (0, 0, 0, 0))
+        d = ImageDraw.Draw(fd)
+        d.polygon([(48, 16), (664, 16), (664, 336), (16, 336), (16, 56)], fill=bg, outline=rim, width=3)
+        d.polygon([(52, 24), (656, 24), (656, 328), (24, 328), (24, 60)], outline=(hi[0], hi[1], hi[2], 115), width=1)
+        add_stone_grain(fd, amp=2.6, seed=83).save(os.path.join(ad, "hud_forge_dock.png"), optimize=True)
+
+        # 8. hud_minimap_bezel (512x512)
+        bez = Image.open(os.path.join(OUT_UI, "hud_minimap_bezel.png")).convert("RGBA")
+        arr = np.array(bez, dtype=np.float32)
+        rt = np.array([rim[0] / 198.0, rim[1] / 161.0, rim[2] / 91.0], dtype=np.float32)
+        for ch_i in range(3):
+            arr[:, :, ch_i] = np.clip(arr[:, :, ch_i] * rt[ch_i], 0, 255)
+        bez_t = Image.fromarray(arr.astype(np.uint8), "RGBA")
+        d = ImageDraw.Draw(bez_t)
+        for gx, gy in [(256, 24), (256, 488), (24, 256), (488, 256)]:
+            d.polygon([(gx, gy - 7), (gx + 7, gy), (gx, gy + 7), (gx - 7, gy)], fill=gem, outline=hi)
+        bez_t.save(os.path.join(ad, "hud_minimap_bezel.png"), optimize=True)
+
+
 if __name__ == "__main__":
     process_generated_assets()
     synthesize_architectural_ui()
     render_icons()
+    process_race_splashes_and_crests()
+    synthesize_archetype_chromes()
+    sync_concept_portraits()
     print("PREP_UI_ASSETS_OK")

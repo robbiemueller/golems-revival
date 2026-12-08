@@ -75,6 +75,30 @@ static var _foil_shader: Shader
 static var _portrait_mask_shader: Shader
 static var _grain_shader: Shader
 
+# Active Race UI Skin state (switchable at runtime from Opening Menu bottom bar or Auto-Match!)
+static var active_theme_race: String = "aetherian"
+static var active_chrome: String = "astral_gold"
+static var BG_DEEP_DYN: Color = BG_ABYSS
+static var BG_PANEL_DYN: Color = BG_PANEL
+static var BG_RECESSED_DYN: Color = BG_RECESSED
+static var GOLD_DYN: Color = GOLD
+static var GOLD_BRIGHT_DYN: Color = GOLD_BRIGHT
+static var ACCENT_DYN: Color = CYAN
+static var ACCENT_BRIGHT_DYN: Color = CYAN_BRIGHT
+
+static func apply_race_theme(race_id: String) -> void:
+	var th := RaceRegistry.get_race_theme(race_id)
+	active_theme_race = race_id if not th.is_empty() else "aetherian"
+	active_chrome = str(th.get("chrome", "astral_gold"))
+	BG_DEEP_DYN = th.get("bg_deep", BG_ABYSS) as Color
+	BG_PANEL_DYN = th.get("bg_panel", BG_PANEL) as Color
+	BG_RECESSED_DYN = th.get("bg_recessed", BG_RECESSED) as Color
+	GOLD_DYN = th.get("gold", GOLD) as Color
+	GOLD_BRIGHT_DYN = th.get("gold_bright", GOLD_BRIGHT) as Color
+	ACCENT_DYN = th.get("accent", CYAN) as Color
+	ACCENT_BRIGHT_DYN = th.get("accent_bright", CYAN_BRIGHT) as Color
+	_global_theme = null
+
 static func _load_font_res(path: String, fallback_names: PackedStringArray, weight: int) -> Font:
 	if ResourceLoader.exists(path):
 		var f := load(path)
@@ -127,16 +151,82 @@ static func _ensure_fonts() -> void:
 	font_mono = mono_var
 
 static func get_ui_tex(rel_name: String) -> Texture2D:
-	if _ui_tex_cache.has(rel_name):
-		return _ui_tex_cache[rel_name] as Texture2D
+	var cache_k := "%s:%s" % [active_chrome, rel_name]
+	if _ui_tex_cache.has(cache_k):
+		return _ui_tex_cache[cache_k] as Texture2D
+	if active_chrome != "" and active_chrome != "astral_gold":
+		var arch_path := "res://assets/ui/archetypes/%s/%s" % [active_chrome, rel_name]
+		if ResourceLoader.exists(arch_path):
+			var at := load(arch_path)
+			if at is Texture2D:
+				_ui_tex_cache[cache_k] = at
+				return at as Texture2D
 	var path := "res://assets/ui/%s" % rel_name
 	if not ResourceLoader.exists(path):
 		return null
 	var t := load(path)
 	if t is Texture2D:
-		_ui_tex_cache[rel_name] = t
+		_ui_tex_cache[cache_k] = t
 		return t as Texture2D
 	return null
+
+static func get_race_splash(race_id: String) -> Texture2D:
+	var sp := str(RaceRegistry.get_race_theme(race_id).get("splash_path", "res://assets/ui/title_hero_splash.png"))
+	if ResourceLoader.exists(sp):
+		var t := load(sp)
+		if t is Texture2D:
+			return t as Texture2D
+	return get_ui_tex("title_hero_splash.png")
+
+static func get_race_crest(race_id: String) -> Texture2D:
+	var cp := str(RaceRegistry.get_race_theme(race_id).get("crest_path", "res://assets/ui/title_crest_emblem.png"))
+	if ResourceLoader.exists(cp):
+		var t := load(cp)
+		if t is Texture2D:
+			return t as Texture2D
+	return get_ui_tex("title_crest_emblem.png")
+
+static func get_avatar_texture(avatar_id: String) -> Texture2D:
+	var parts := avatar_id.split(":")
+	if parts.size() == 2:
+		var rid := parts[0]
+		var slot := parts[1]
+		if slot == "deity" or slot == "awakened":
+			return get_unit_portrait(rid, "deity")
+		return get_unit_portrait(rid, slot)
+	return get_portrait("hero_golem")
+
+static func make_avatar_badge(avatar_id: String, border_id: String = "default", sz: Vector2 = Vector2(44, 44), accent_col: Color = GOLD_DYN) -> Control:
+	var is_mythic := (border_id == "mythic_anim")
+	var is_awakened := avatar_id.ends_with(":awakened")
+	var bcol := GOLD_BRIGHT_DYN if is_mythic else accent_col
+	var p := PanelContainer.new()
+	p.custom_minimum_size = sz
+	var sb := StyleBoxFlat.new()
+	sb.bg_color = BG_RECESSED_DYN
+	sb.border_color = bcol
+	sb.set_border_width_all(3 if is_mythic else 2)
+	sb.set_corner_radius_all(8)
+	sb.set_content_margin_all(2)
+	if is_mythic:
+		sb.shadow_size = 6
+		sb.shadow_color = Color(bcol.r, bcol.g, bcol.b, 0.55)
+	p.add_theme_stylebox_override("panel", sb)
+
+	var tr := TextureRect.new()
+	tr.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	tr.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
+	tr.texture = get_avatar_texture(avatar_id)
+	tr.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	tr.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	tr.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	if is_awakened:
+		tr.material = make_card_foil_material(GOLD_BRIGHT_DYN, 0.42)
+	elif is_mythic:
+		tr.material = make_sheen_material(GOLD_BRIGHT_DYN, 0.55, 2.8)
+	p.add_child(tr)
+	p.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	return p
 
 static func get_icon(icon_name: String) -> Texture2D:
 	return get_ui_tex("icons/%s.png" % icon_name)
@@ -164,9 +254,9 @@ static func get_global_theme() -> Theme:
 	th.set_color("font_outline_color", "Label", Color(0.0, 0.0, 0.0, 0.85))
 	th.set_constant("outline_size", "Label", 1)
 
-	var sb_n := _make_textured_or_flat_btn("btn_secondary_9s.png", 20.0, 14.0, 12, 6, Color(0.55, 0.62, 0.76, 0.96), Color(0.055, 0.086, 0.155, 0.94), BORDER_SUBTLE)
-	var sb_h := _make_textured_or_flat_btn("btn_secondary_9s.png", 20.0, 14.0, 12, 6, Color(0.72, 0.92, 1.0, 1.0), BG_CARD_HOVER, CYAN)
-	var sb_p := _make_textured_or_flat_btn("btn_secondary_9s.png", 20.0, 14.0, 12, 6, Color(0.42, 0.78, 0.96, 1.0), BG_ELEVATED, CYAN_BRIGHT)
+	var sb_n := _make_textured_or_flat_btn("btn_secondary_9s.png", 20.0, 14.0, 12, 6, ACCENT_DYN.lerp(Color(0.55, 0.62, 0.76), 0.76), BG_CARD, BORDER_SUBTLE)
+	var sb_h := _make_textured_or_flat_btn("btn_secondary_9s.png", 20.0, 14.0, 12, 6, ACCENT_BRIGHT_DYN, BG_CARD_HOVER, ACCENT_DYN)
+	var sb_p := _make_textured_or_flat_btn("btn_secondary_9s.png", 20.0, 14.0, 12, 6, ACCENT_DYN, BG_ELEVATED, ACCENT_BRIGHT_DYN)
 	var sb_d := _make_textured_or_flat_btn("btn_secondary_9s.png", 20.0, 14.0, 12, 6, Color(0.32, 0.36, 0.44, 0.55), Color(0.032, 0.045, 0.075, 0.55), Color(0.22, 0.30, 0.44, 0.22))
 	var sb_empty := StyleBoxEmpty.new()
 
@@ -201,7 +291,7 @@ static func get_global_theme() -> Theme:
 	th.set_color("caret_color", "LineEdit", CYAN_BRIGHT)
 
 	var pb_bg := _make_bar_box("bar_frame_9s.png", Color.WHITE, Color(0.02, 0.032, 0.062, 0.92), 3)
-	var pb_fill := _make_bar_box("bar_fill_9s.png", GOLD, GOLD, 2)
+	var pb_fill := _make_bar_box("bar_fill_9s.png", GOLD_DYN, GOLD_DYN, 2)
 	th.set_stylebox("background", "ProgressBar", pb_bg)
 	th.set_stylebox("fill", "ProgressBar", pb_fill)
 
@@ -225,7 +315,12 @@ static func make_panel_style(
 	top_accent: int = 0,
 	bg: Color = BG_PANEL
 ) -> StyleBox:
-	var use_inset := bg.a < 0.85 or (accent.a < 0.42 and top_accent == 0) or pad <= 10
+	var eff_bg := bg
+	if bg == BG_PANEL:
+		eff_bg = BG_PANEL_DYN
+	elif bg == BG_RECESSED:
+		eff_bg = BG_RECESSED_DYN
+	var use_inset := eff_bg.a < 0.85 or (accent.a < 0.42 and top_accent == 0) or pad <= 10
 	var tex_name := "panel_inset_9s.png" if use_inset else "panel_primary_9s.png"
 	var tex := get_ui_tex(tex_name)
 	if tex != null:
@@ -250,7 +345,7 @@ static func make_panel_style(
 		return sbt
 
 	var sb := StyleBoxFlat.new()
-	sb.bg_color = bg
+	sb.bg_color = eff_bg
 	sb.border_color = accent
 	sb.set_border_width_all(1)
 	if top_accent > 0:
@@ -332,15 +427,15 @@ static func apply_button(btn: Button, variant: String = "default", accent: Color
 			btn.add_theme_color_override("font_hover_color", Color("#FFFFFF"))
 			btn.add_theme_font_override("font", font_display)
 		"nav":
-			sb_n = _make_textured_or_flat_btn("btn_nav_9s.png", 34.0, 16.0, 20, 8, Color(0.22, 0.26, 0.36, 0.92), Color(0.04, 0.06, 0.11, 0.85), BORDER_SUBTLE)
-			sb_h = _make_textured_or_flat_btn("btn_nav_9s.png", 34.0, 16.0, 20, 8, Color(0.62, 0.52, 0.36, 0.98), Color(0.12, 0.16, 0.24, 0.94), GOLD)
-			sb_p = _make_textured_or_flat_btn("btn_nav_9s.png", 34.0, 16.0, 20, 8, Color(0.45, 0.68, 0.84, 0.98), Color(0.10, 0.18, 0.28, 0.96), CYAN)
+			sb_n = _make_textured_or_flat_btn("btn_nav_9s.png", 34.0, 16.0, 20, 8, GOLD_DYN.lerp(Color(0.20, 0.24, 0.34), 0.82), BG_RECESSED_DYN, BORDER_SUBTLE)
+			sb_h = _make_textured_or_flat_btn("btn_nav_9s.png", 34.0, 16.0, 20, 8, GOLD_DYN.lerp(Color(0.32, 0.32, 0.36), 0.35), BG_PANEL_DYN, GOLD_DYN)
+			sb_p = _make_textured_or_flat_btn("btn_nav_9s.png", 34.0, 16.0, 20, 8, ACCENT_DYN.lerp(Color.WHITE, 0.15), BG_ELEVATED, ACCENT_DYN)
 			btn.add_theme_color_override("font_color", TEXT_SECONDARY)
-			btn.add_theme_color_override("font_hover_color", GOLD_BRIGHT)
+			btn.add_theme_color_override("font_hover_color", GOLD_BRIGHT_DYN)
 			btn.add_theme_font_override("font", font_display)
 		"nav_active":
-			sb_n = _make_textured_or_flat_btn("btn_nav_9s.png", 34.0, 16.0, 20, 8, Color(0.84, 0.68, 0.40, 1.0), Color(0.22, 0.16, 0.08, 0.96), GOLD)
-			sb_h = _make_textured_or_flat_btn("btn_nav_9s.png", 34.0, 16.0, 20, 8, Color(0.96, 0.80, 0.50, 1.0), Color(0.28, 0.20, 0.10, 0.98), GOLD_BRIGHT)
+			sb_n = _make_textured_or_flat_btn("btn_nav_9s.png", 34.0, 16.0, 20, 8, GOLD_DYN.lerp(Color(0.95, 0.85, 0.65), 0.35), BG_PANEL_DYN, GOLD_DYN)
+			sb_h = _make_textured_or_flat_btn("btn_nav_9s.png", 34.0, 16.0, 20, 8, GOLD_BRIGHT_DYN, BG_ELEVATED, GOLD_BRIGHT_DYN)
 			sb_p = sb_n.duplicate()
 			btn.add_theme_color_override("font_color", Color("#FFFBEB"))
 			btn.add_theme_color_override("font_hover_color", Color("#FFFFFF"))
@@ -653,6 +748,7 @@ static func make_menu_vignette_material(is_splash: bool) -> ShaderMaterial:
 		_vignette_shader.code = """
 shader_type canvas_item;
 uniform float mode_splash = 1.0;
+uniform vec4 tint_base : source_color = vec4(0.018, 0.028, 0.062, 1.0);
 
 void fragment() {
 	vec2 uv = UV;
@@ -663,13 +759,15 @@ void fragment() {
 	float menu_alpha = clamp(0.08 + left_rail + edge_vig, 0.08, 0.92);
 	float a = mix(menu_alpha, splash_alpha, mode_splash);
 	float pulse = sin(TIME * 0.65 + uv.x * 3.0 - uv.y * 2.0) * 0.012;
-	vec3 base_col = vec3(0.018, 0.028, 0.062) + vec3(0.012, 0.022, 0.048) * (1.0 - rad) + vec3(pulse);
+	vec3 base_col = tint_base.rgb + tint_base.rgb * 0.75 * (1.0 - rad) + vec3(pulse);
 	COLOR = vec4(base_col, a);
 }
 """
 	var mat := ShaderMaterial.new()
 	mat.shader = _vignette_shader
 	mat.set_shader_parameter("mode_splash", 1.0 if is_splash else 0.0)
+	var tb := Color(BG_DEEP_DYN.r * 0.9, BG_DEEP_DYN.g * 0.9, BG_DEEP_DYN.b * 0.95, 1.0)
+	mat.set_shader_parameter("tint_base", tb)
 	return mat
 
 static func make_sheen_material(sheen_col: Color = GOLD_BRIGHT, speed: float = 0.55, interval: float = 3.2) -> ShaderMaterial:

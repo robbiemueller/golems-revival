@@ -40,6 +40,19 @@ func _process(_delta: float) -> bool:
 		assert(UiTheme.get_map_portrait("malakor") != null)
 		assert(UiTheme.get_map_portrait("meridian") != null)
 
+		# Verify 5B Race Themes, Splashes, Crests & HUD Auto-Match
+		for rid in RaceRegistry.get_starter_race_ids():
+			assert(UiTheme.get_race_splash(rid) != null)
+			assert(UiTheme.get_race_crest(rid) != null)
+		UiTheme.apply_race_theme("nocthral")
+		assert(UiTheme.active_theme_race == "nocthral")
+		UiTheme.apply_race_theme("sylvanora")
+		assert(UiTheme.active_theme_race == "sylvanora")
+		_main.profile.auto_match_hud_theme = false
+		assert(not _main.profile.auto_match_hud_theme)
+		_main.profile.auto_match_hud_theme = true
+		assert(_main.profile.auto_match_hud_theme)
+
 		# Dismiss Title Screen and exercise every Main Menu tab
 		_main.hud.dismiss_title_screen()
 		assert(not _main.hud.is_title_screen_visible())
@@ -48,7 +61,26 @@ func _process(_delta: float) -> bool:
 			_main.hud._main_menu.active_tab = tid
 			_main.hud._main_menu.refresh()
 
-		# Launch Match
+		# Exercise Sequential 1->8 Race Draft -> 8 unique picks -> Auto-launch
+		_main.hud._race_draft.open_solo_draft({
+			"seed": 77, "mode": "ffa", "difficulty": "standard", "map_id": "helios",
+			"human_race": "solari", "human_hero_skin": "monolith", "prep_seconds": 0.4,
+		}, _main.profile, _main.sound)
+		for _step in range(10):
+			if _main.hud._race_draft._picks.size() >= 8:
+				break
+			var act_slot: int = _main.hud._race_draft._active_slot()
+			if act_slot == 0:
+				_main.hud._race_draft.lock_in_race("solari")
+			else:
+				var ai_cand: String = _main.hud._race_draft._pick_best_available(false)
+				_main.hud._race_draft.lock_in_race(ai_cand)
+		var unique_picks := {}
+		for p_rid in _main.hud._race_draft._picks.values():
+			unique_picks[str(p_rid)] = true
+		assert(unique_picks.size() == 8)
+
+		# Launch explicit match config for deterministic Prep/Draft verification
 		_main._start_match({
 			"seed": 123, "mode": "ffa", "difficulty": "standard",
 			"map_id": "vaelora", "human_race": "aetherian", "human_hero_skin": "monolith",

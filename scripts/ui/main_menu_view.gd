@@ -17,6 +17,8 @@ var show_splash: bool = true
 
 var _codex_selected_race: String = "aetherian"
 var _codex_filter: String = "all" # all, unlocked, locked
+var _armory_sub: String = "avatars" # avatars, titles, vessels
+var _armory_race_filter: String = "all"
 var _lobby_queue: String = "casual" # casual, ranked, custom
 var _lobby_private: bool = true
 var _join_ip_txt: String = "127.0.0.1"
@@ -95,6 +97,10 @@ func refresh() -> void:
 	_shell_root = null
 	if profile == null:
 		profile = PlayerProfile.new()
+	if not profile.is_race_unlocked(profile.selected_ui_theme):
+		profile.selected_ui_theme = "aetherian"
+	UiTheme.apply_race_theme(profile.selected_ui_theme)
+	theme = UiTheme.get_global_theme()
 
 	if show_splash:
 		_build_splash_screen()
@@ -105,18 +111,86 @@ func _play_click() -> void:
 	if sound != null:
 		sound.play_ui_click()
 
-func _build_crest_node(sz: Vector2) -> Control:
-	var crest_tex := UiTheme.get_ui_tex("title_crest_emblem.png")
+func _build_crest_node(sz: Vector2, rid: String = "") -> Control:
+	var target_r := rid if rid != "" else UiTheme.active_theme_race
+	var crest_tex := UiTheme.get_race_crest(target_r)
 	if crest_tex != null:
 		var tr := TextureRect.new()
-		tr.texture = crest_tex
-		tr.custom_minimum_size = sz
 		tr.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 		tr.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
-		tr.material = UiTheme.make_sheen_material(UiTheme.CYAN_BRIGHT, 0.42, 4.0)
+		tr.texture = crest_tex
+		tr.custom_minimum_size = sz
+		tr.material = UiTheme.make_sheen_material(UiTheme.ACCENT_BRIGHT_DYN, 0.42, 4.0)
 		tr.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		return tr
-	return UiTheme.MonolithEmblem.new(sz, UiTheme.CYAN)
+	return UiTheme.MonolithEmblem.new(sz, UiTheme.ACCENT_DYN)
+
+func _build_theme_switcher_bar(compact: bool = false) -> PanelContainer:
+	var bar := PanelContainer.new()
+	UiTheme.apply_panel(bar, UiTheme.GOLD_DIM, 8, 8, 0, Color(UiTheme.BG_RECESSED_DYN.r, UiTheme.BG_RECESSED_DYN.g, UiTheme.BG_RECESSED_DYN.b, 0.92))
+	var h := HBoxContainer.new()
+	h.add_theme_constant_override("separation", 6)
+	bar.add_child(h)
+
+	var lbl := Label.new()
+	lbl.text = "UI THEME"
+	lbl.add_theme_font_override("font", UiTheme.font_display)
+	lbl.add_theme_font_size_override("font_size", 10)
+	lbl.add_theme_color_override("font_color", UiTheme.GOLD_BRIGHT_DYN)
+	h.add_child(lbl)
+
+	for r_spec in RaceRegistry.RACES:
+		var rid := str(r_spec["id"])
+		var unlocked := profile.is_race_unlocked(rid)
+		var is_cur := profile.selected_ui_theme == rid
+		var rac: Color = r_spec["accent_color"]
+		var chip := Button.new()
+		chip.custom_minimum_size = Vector2(36 if compact else 42, 30)
+		chip.tooltip_text = ("%s UI Theme (%s)" % [str(r_spec["short"]), str(r_spec["deity_name"])]) if unlocked else ("Locked: Unlock %s (%d VP) in Codex" % [str(r_spec["short"]), int(r_spec["cost_vp"])])
+		UiTheme.apply_button(chip, "card_active" if is_cur else ("card" if unlocked else "ghost"), rac if unlocked else UiTheme.TEXT_MUTED)
+		var ch := HBoxContainer.new()
+		ch.alignment = BoxContainer.ALIGNMENT_CENTER
+		var cr := TextureRect.new()
+		cr.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		cr.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+		cr.custom_minimum_size = Vector2(20, 20)
+		cr.texture = UiTheme.get_race_crest(rid) if unlocked else UiTheme.get_icon("ico_lock")
+		cr.modulate = Color.WHITE if unlocked else Color(0.65, 0.70, 0.80, 0.8)
+		ch.add_child(cr)
+		UiTheme.attach_card_content(chip, ch, 4, 3)
+		chip.pressed.connect(func():
+			_play_click()
+			if unlocked:
+				profile.selected_ui_theme = rid
+				profile.save_profile(steam_platform)
+				var rmap := str(r_spec["map_id"])
+				preview_map_requested.emit(rmap, rid)
+				refresh()
+			else:
+				show_splash = false
+				active_tab = "codex"
+				_codex_selected_race = rid
+				refresh()
+		)
+		h.add_child(chip)
+
+	var sp := Control.new()
+	sp.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	h.add_child(sp)
+
+	var auto_b := Button.new()
+	auto_b.text = "HUD: AUTO-MATCH" if profile.auto_match_hud_theme else "HUD: LOCKED THEME"
+	auto_b.tooltip_text = "Toggle whether in-game HUD automatically matches your drafted Race or keeps your chosen Opening UI Theme"
+	auto_b.custom_minimum_size = Vector2(142, 28)
+	UiTheme.apply_button(auto_b, "pill_active" if profile.auto_match_hud_theme else "pill", UiTheme.ACCENT_DYN)
+	auto_b.pressed.connect(func():
+		profile.auto_match_hud_theme = not profile.auto_match_hud_theme
+		profile.save_profile(steam_platform)
+		_play_click()
+		refresh()
+	)
+	h.add_child(auto_b)
+	return bar
 
 func _build_splash_screen() -> void:
 	UiTheme._ensure_fonts()
@@ -125,14 +199,15 @@ func _build_splash_screen() -> void:
 	_splash_root.mouse_filter = Control.MOUSE_FILTER_STOP
 	add_child(_splash_root)
 
-	# Full-bleed Painted Key Art Backdrop (or fallback vignette)
-	var splash_tex := UiTheme.get_ui_tex("title_hero_splash.png")
+	# Full-bleed Painted Race Deity Splash Backdrop
+	var theme_r := RaceRegistry.get_race(UiTheme.active_theme_race)
+	var splash_tex := UiTheme.get_race_splash(UiTheme.active_theme_race)
 	if splash_tex != null:
 		var key_art := TextureRect.new()
-		key_art.texture = splash_tex
-		key_art.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 		key_art.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 		key_art.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
+		key_art.texture = splash_tex
+		key_art.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 		key_art.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		_splash_root.add_child(key_art)
 
@@ -177,11 +252,11 @@ func _build_splash_screen() -> void:
 	center_v.add_child(title)
 
 	var sub := Label.new()
-	sub.text = "PRIMORDIAL ARENA  •  8-COMMANDER TACTICAL RTS"
+	sub.text = "%s  •  %s" % [str(theme_r["name"]).to_upper(), str(theme_r["deity_name"]).to_upper()]
 	sub.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	sub.add_theme_font_override("font", UiTheme.font_display)
 	sub.add_theme_font_size_override("font_size", 13)
-	sub.add_theme_color_override("font_color", UiTheme.CYAN_BRIGHT)
+	sub.add_theme_color_override("font_color", UiTheme.ACCENT_BRIGHT_DYN)
 	center_v.add_child(sub)
 
 	center_v.add_child(UiTheme.make_divider())
@@ -207,28 +282,28 @@ func _build_splash_screen() -> void:
 	key_hint.add_theme_color_override("font_color", UiTheme.TEXT_SECONDARY)
 	center_v.add_child(key_hint)
 
-	# Bottom Footer Strip
+	# Bottom Footer Strip with Live Race UI Theme Switcher!
 	var bot := HBoxContainer.new()
 	bot.anchor_top = 1.0
 	bot.anchor_bottom = 1.0
 	bot.anchor_left = 0.0
 	bot.anchor_right = 1.0
-	bot.offset_left = 28
-	bot.offset_right = -28
-	bot.offset_top = -50
-	bot.offset_bottom = -16
-	var ver := Label.new()
-	ver.text = "SEASON 1: AWAKENING  •  ASTRAL RELIQUARY EDITION"
-	ver.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	ver.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	ver.add_theme_font_size_override("font_size", 11)
-	ver.add_theme_color_override("font_color", UiTheme.TEXT_MUTED)
-	bot.add_child(ver)
+	bot.offset_left = 24
+	bot.offset_right = -24
+	bot.offset_top = -58
+	bot.offset_bottom = -12
+	bot.add_theme_constant_override("separation", 12)
+	bot.add_child(_build_theme_switcher_bar(true))
+
+	var sp_bot := Control.new()
+	sp_bot.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	sp_bot.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	bot.add_child(sp_bot)
 
 	var quit_b := Button.new()
-	quit_b.text = "QUIT TO DESKTOP"
-	quit_b.custom_minimum_size = Vector2(146, 32)
-	UiTheme.apply_button(quit_b, "ghost", UiTheme.CRIMSON)
+	quit_b.text = "QUIT"
+	quit_b.custom_minimum_size = Vector2(106, 36)
+	UiTheme.apply_button(quit_b, "danger", UiTheme.CRIMSON)
 	quit_b.pressed.connect(func(): get_tree().quit())
 	bot.add_child(quit_b)
 	_splash_root.add_child(bot)
@@ -296,6 +371,9 @@ func _build_client_shell() -> void:
 			_build_codex_tab(tab_vbox)
 		_:
 			_build_armory_tab(tab_vbox)
+
+	# Bottom Opening Client UI Theme Selector Strip
+	stage_v.add_child(_build_theme_switcher_bar(false))
 
 func _build_left_nav_rail() -> PanelContainer:
 	var rail := PanelContainer.new()
@@ -372,8 +450,8 @@ func _build_left_nav_rail() -> PanelContainer:
 	launch_b.text = "ENTER ARENA"
 	launch_b.custom_minimum_size = Vector2(0, 56)
 	launch_b.add_theme_font_size_override("font_size", 16)
-	UiTheme.apply_button(launch_b, "gold", UiTheme.GOLD)
-	launch_b.material = UiTheme.make_sheen_material(UiTheme.GOLD_BRIGHT, 0.58, 3.0)
+	UiTheme.apply_button(launch_b, "gold", UiTheme.GOLD_DYN)
+	launch_b.material = UiTheme.make_sheen_material(UiTheme.GOLD_BRIGHT_DYN, 0.58, 3.0)
 	UiTheme.bind_hover_juice(launch_b, sound, 1.03)
 	launch_b.pressed.connect(func(): _launch_current_config())
 	rv.add_child(launch_b)
@@ -461,16 +539,16 @@ func _build_account_cluster() -> HBoxContainer:
 	vp_pill.add_child(vph)
 	h.add_child(vp_pill)
 
-	# Commander Rank Plaque
+	# Commander Avatar + Title + Rank Plaque
 	var rank_name := profile.get_rank_title()
 	var rank_col := profile.get_rank_color()
 	var rank_pill := PanelContainer.new()
 	UiTheme.apply_panel(rank_pill, rank_col, 10, 6, 0, UiTheme.BG_PANEL)
 	var rh := HBoxContainer.new()
 	rh.add_theme_constant_override("separation", 8)
-	rh.add_child(UiTheme.RankCrest.new(Vector2(26, 26), rank_name, rank_col))
+	rh.add_child(UiTheme.make_avatar_badge(profile.equipped_avatar, profile.equipped_border, Vector2(28, 28), rank_col))
 	var rlbl := Label.new()
-	rlbl.text = "%s • %d MMR (%s)" % [profile.commander_name, profile.mmr, rank_name]
+	rlbl.text = "%s (%s) • %d MMR" % [profile.commander_name, profile.get_display_title(), profile.mmr]
 	rlbl.add_theme_font_override("font", UiTheme.font_semibold)
 	rlbl.add_theme_font_size_override("font_size", 12)
 	rlbl.add_theme_color_override("font_color", UiTheme.TEXT_PRIMARY)
@@ -571,35 +649,45 @@ func _build_play_tab(parent: Container) -> void:
 	map_row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	map_row.add_theme_constant_override("h_separation", 6)
 	map_row.add_theme_constant_override("v_separation", 6)
+	var short_worlds := {
+		"aetherian": "VAELORA",
+		"nocthral": "MALAKOR",
+		"meridian": "MERIDIAN-IV",
+		"helios": "HELIOS",
+		"glaciar": "GLACIAR-IX",
+		"null_threshold": "NULL RIFT",
+		"cindervault": "CINDERVAULT",
+		"verdantia": "VERDANTIA",
+	}
 	for m_spec in RaceRegistry.HOMEWORLD_MAPS:
 		var mid: String = str(m_spec["id"])
 		var active := profile.selected_map == mid
 		var mbtn := Button.new()
 		mbtn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		mbtn.custom_minimum_size = Vector2(0, 44)
-		mbtn.tooltip_text = "%s — %s" % [str(m_spec["planet"]), str(m_spec["theme"])]
-		UiTheme.apply_button(mbtn, "card_active" if active else "card", UiTheme.CYAN)
+		mbtn.tooltip_text = "%s — %s (%s)" % [str(m_spec["planet"]), str(m_spec["name"]), str(m_spec["theme"])]
+		UiTheme.apply_button(mbtn, "card_active" if active else "card", UiTheme.ACCENT_DYN)
 		var mh := HBoxContainer.new()
-		mh.add_theme_constant_override("separation", 6)
-		mh.add_child(UiTheme.make_portrait_frame(UiTheme.get_map_portrait(mid), Vector2(30, 30), UiTheme.GOLD if active else UiTheme.BORDER_SUBTLE, 5))
+		mh.add_theme_constant_override("separation", 4)
+		mh.add_child(UiTheme.make_portrait_frame(UiTheme.get_map_portrait(mid), Vector2(24, 24), UiTheme.GOLD_DYN if active else UiTheme.BORDER_SUBTLE, 4))
 		var mt_v := VBoxContainer.new()
 		mt_v.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		mt_v.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 		var mp_l := Label.new()
-		mp_l.text = "MERIDIAN-IV" if mid == "meridian" else str(m_spec["planet"]).to_upper()
+		mp_l.text = str(short_worlds.get(mid, str(m_spec["planet"]).to_upper()))
 		mp_l.clip_text = true
 		mp_l.add_theme_font_override("font", UiTheme.font_display)
-		mp_l.add_theme_font_size_override("font_size", 11)
-		mp_l.add_theme_color_override("font_color", UiTheme.GOLD_BRIGHT if active else UiTheme.TEXT_PRIMARY)
+		mp_l.add_theme_font_size_override("font_size", 10)
+		mp_l.add_theme_color_override("font_color", UiTheme.GOLD_BRIGHT_DYN if active else UiTheme.TEXT_PRIMARY)
 		var mn_l := Label.new()
 		mn_l.text = str(m_spec["name"])
 		mn_l.clip_text = true
-		mn_l.add_theme_font_size_override("font_size", 10)
+		mn_l.add_theme_font_size_override("font_size", 9)
 		mn_l.add_theme_color_override("font_color", UiTheme.TEXT_SECONDARY)
 		mt_v.add_child(mp_l)
 		mt_v.add_child(mn_l)
 		mh.add_child(mt_v)
-		UiTheme.attach_card_content(mbtn, mh, 8, 6)
+		UiTheme.attach_card_content(mbtn, mh, 5, 4)
 		UiTheme.bind_hover_juice(mbtn, sound, 1.02)
 		mbtn.pressed.connect(func():
 			profile.selected_map = mid
@@ -1241,7 +1329,7 @@ func _build_codex_tab(parent: Container) -> void:
 		rar.text = str(r_spec["archetype"])
 		rar.add_theme_font_size_override("font_size", 10)
 		rar.add_theme_color_override("font_color", UiTheme.TEXT_SECONDARY)
-		var tag_txt := "UNLOCKED" if unlocked else "LOCKED • %d VP" % int(r_spec["cost_vp"])
+		var tag_txt := "LV %d/10" % profile.get_race_level(rid) if unlocked else "LOCKED • %d VP" % int(r_spec["cost_vp"])
 		var rtg := UiTheme.make_tag(tag_txt, UiTheme.EMERALD if unlocked else UiTheme.GOLD_BRIGHT, Color(0.03, 0.05, 0.09, 0.9))
 		rv.add_child(rnm)
 		rv.add_child(rar)
@@ -1268,31 +1356,53 @@ func _build_codex_tab(parent: Container) -> void:
 	dv.add_theme_constant_override("separation", 8)
 	det.add_child(dv)
 
+	var rt_h := HBoxContainer.new()
+	rt_h.add_theme_constant_override("separation", 10)
+	rt_h.add_child(UiTheme.make_portrait_frame(UiTheme.get_unit_portrait(_codex_selected_race, "deity"), Vector2(56, 56), sel_col, 8, true))
+	var rt_v := VBoxContainer.new()
+	rt_v.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	var rt := Label.new()
 	rt.text = str(sel_r["name"]).to_upper()
 	rt.add_theme_font_override("font", UiTheme.font_display)
-	rt.add_theme_font_size_override("font_size", 19)
+	rt.add_theme_font_size_override("font_size", 18)
 	rt.add_theme_color_override("font_color", sel_col.lightened(0.2))
-	dv.add_child(rt)
-
 	var hw := Label.new()
-	hw.text = "%s  •  Homeworld: %s" % [str(sel_r["archetype"]), str(sel_r["homeworld"])]
+	hw.text = "Deity: %s  •  World: %s" % [str(sel_r["deity_name"]), str(sel_r["homeworld"])]
+	hw.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	hw.add_theme_font_size_override("font_size", 11)
 	hw.add_theme_color_override("font_color", UiTheme.TEXT_SECONDARY)
-	dv.add_child(hw)
+	rt_v.add_child(rt)
+	rt_v.add_child(hw)
+	rt_h.add_child(rt_v)
+	dv.add_child(rt_h)
 
-	var lore := Label.new()
-	lore.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	lore.text = str(sel_r["lore"])
-	lore.add_theme_font_size_override("font_size", 12)
-	lore.add_theme_color_override("font_color", UiTheme.TEXT_PRIMARY)
-	dv.add_child(lore)
+	# 10-Level Race Mastery Progress Bar
+	var rm_d := profile.get_race_mastery(_codex_selected_race)
+	var m_lvl := int(rm_d.get("level", 0))
+	var m_xp := int(rm_d.get("xp", 0))
+	var next_xp: int = PlayerProfile.MASTERY_XP_THRESHOLDS[mini(10, m_lvl + 1)]
+	var prev_xp: int = PlayerProfile.MASTERY_XP_THRESHOLDS[m_lvl]
+	var m_lbl := Label.new()
+	m_lbl.text = "RACE MASTERY LV %d/10  •  %d/%d XP  •  Next: %s" % [m_lvl, m_xp, next_xp, ("MAX AWAKENED" if m_lvl >= 10 else PlayerProfile.get_level_reward_label(m_lvl + 1, _codex_selected_race))]
+	m_lbl.add_theme_font_size_override("font_size", 10)
+	m_lbl.add_theme_color_override("font_color", UiTheme.GOLD_BRIGHT_DYN)
+	dv.add_child(m_lbl)
+	var m_bar := ProgressBar.new()
+	m_bar.show_percentage = false
+	m_bar.custom_minimum_size = Vector2(0, 6)
+	m_bar.value = 100.0 if m_lvl >= 10 else clampf(float(m_xp - prev_xp) / maxf(1.0, float(next_xp - prev_xp)) * 100.0, 0.0, 100.0)
+	UiTheme.set_progress_fill(m_bar, sel_col)
+	dv.add_child(m_bar)
 
 	var tr_p := PanelContainer.new()
 	UiTheme.apply_panel(tr_p, UiTheme.GOLD_DIM, 8, 8, 0, UiTheme.BG_RECESSED)
 	var tr := Label.new()
 	tr.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	tr.text = "RACIAL TRAIT — %s: %s" % [str(sel_r["trait_name"]).to_upper(), str(sel_r["trait_desc"])]
+	tr.text = "ARMY TRAIT — %s: %s\nDEITY PASSIVE — %s: %s\nCOUNTERS: %s" % [
+		str(sel_r["trait_name"]).to_upper(), str(sel_r["trait_desc"]),
+		str(sel_r["deity_passive_name"]).to_upper(), str(sel_r["deity_passive_desc"]),
+		str(sel_r["counter_summary"]),
+	]
 	tr.add_theme_font_size_override("font_size", 11)
 	tr.add_theme_color_override("font_color", UiTheme.GOLD_BRIGHT)
 	tr_p.add_child(tr)
@@ -1349,12 +1459,14 @@ func _build_codex_tab(parent: Container) -> void:
 		s_row.add_child(sc)
 	dv.add_child(s_row)
 
-	var act_btn := Button.new()
-	act_btn.custom_minimum_size = Vector2(0, 44)
-	act_btn.add_theme_font_size_override("font_size", 14)
+	var act_row := HBoxContainer.new()
+	act_row.add_theme_constant_override("separation", 8)
 	if is_un:
+		var act_btn := Button.new()
+		act_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		act_btn.custom_minimum_size = Vector2(0, 42)
 		var is_cur := profile.selected_race == _codex_selected_race
-		act_btn.text = "CURRENTLY SELECTED FACTION" if is_cur else "EQUIP FACTION FOR ARENA"
+		act_btn.text = "EQUIPPED FACTION" if is_cur else "EQUIP FOR ARENA"
 		act_btn.disabled = is_cur
 		UiTheme.apply_button(act_btn, "cyan", UiTheme.CYAN)
 		act_btn.pressed.connect(func():
@@ -1365,96 +1477,265 @@ func _build_codex_tab(parent: Container) -> void:
 			preview_map_requested.emit(profile.selected_map, profile.selected_race)
 			refresh()
 		)
+		act_row.add_child(act_btn)
+
+		var thm_btn := Button.new()
+		thm_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		thm_btn.custom_minimum_size = Vector2(0, 42)
+		var is_thm := profile.selected_ui_theme == _codex_selected_race
+		thm_btn.text = "ACTIVE UI SKIN" if is_thm else "EQUIP UI THEME"
+		thm_btn.disabled = is_thm
+		UiTheme.apply_button(thm_btn, "gold", UiTheme.GOLD_DYN)
+		thm_btn.pressed.connect(func():
+			profile.selected_ui_theme = _codex_selected_race
+			profile.save_profile(steam_platform)
+			_play_click()
+			preview_map_requested.emit(str(sel_r["map_id"]), _codex_selected_race)
+			refresh()
+		)
+		act_row.add_child(thm_btn)
 	else:
+		var act_btn := Button.new()
+		act_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		act_btn.custom_minimum_size = Vector2(0, 42)
 		var cost := int(sel_r["cost_vp"])
-		act_btn.text = "UNLOCK FACTION (◈ %d VP)" % cost
+		act_btn.text = "UNLOCK FACTION & UI THEME (◈ %d VP)" % cost
 		act_btn.disabled = profile.valor_points < cost
-		UiTheme.apply_button(act_btn, "gold", UiTheme.GOLD)
+		UiTheme.apply_button(act_btn, "gold", UiTheme.GOLD_DYN)
 		act_btn.pressed.connect(func():
 			if profile.unlock_race(_codex_selected_race):
 				_play_click()
 				preview_map_requested.emit(profile.selected_map, profile.selected_race)
 				refresh()
 		)
-	dv.add_child(act_btn)
+		act_row.add_child(act_btn)
+	dv.add_child(act_row)
 
 func _build_armory_tab(parent: Container) -> void:
 	var v := VBoxContainer.new()
 	v.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	v.add_theme_constant_override("separation", 12)
+	v.add_theme_constant_override("separation", 10)
 	parent.add_child(v)
 
-	v.add_child(_section_label("PRIMORDIAL HERO GOLEM VESSELS (ZERO PAY-TO-WIN COSMETICS)"))
-
-	var grid := GridContainer.new()
-	grid.columns = 2
-	grid.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	grid.add_theme_constant_override("h_separation", 12)
-	grid.add_theme_constant_override("v_separation", 12)
-	v.add_child(grid)
-
-	for sk in RaceRegistry.HERO_SKINS:
-		var sid: String = str(sk["id"])
-		var unlocked := profile.is_skin_unlocked(sid)
-		var equipped := profile.selected_hero_skin == sid
-		var cost := int(sk["cost_vp"])
-		var glow_col: Color = sk.get("glow_tint", UiTheme.CYAN)
-		var arm_col: Color = sk.get("armor_tint", UiTheme.CYAN)
-
-		var btn := Button.new()
-		btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		btn.size_flags_vertical = Control.SIZE_EXPAND_FILL
-		btn.custom_minimum_size = Vector2(0, 120)
-		btn.disabled = (not unlocked and profile.valor_points < cost) or equipped
-		UiTheme.apply_button(btn, "card_active" if equipped else "card", glow_col)
-
-		var h := HBoxContainer.new()
-		h.add_theme_constant_override("separation", 14)
-		h.add_child(UiTheme.make_portrait_frame(UiTheme.get_portrait("hero_golem"), Vector2(88, 88), glow_col, 10, true))
-
-		var bv := VBoxContainer.new()
-		bv.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		bv.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-		bv.add_theme_constant_override("separation", 4)
-		var top_r := HBoxContainer.new()
-		top_r.add_theme_constant_override("separation", 8)
-		var nm := Label.new()
-		nm.text = str(sk["name"]).to_upper()
-		nm.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		nm.add_theme_font_override("font", UiTheme.font_display)
-		nm.add_theme_font_size_override("font_size", 15)
-		nm.add_theme_color_override("font_color", glow_col.lightened(0.25))
-		top_r.add_child(nm)
-		var status_txt := "EQUIPPED" if equipped else ("EQUIP" if unlocked else "UNLOCK • %d VP" % cost)
-		var st_col := UiTheme.EMERALD if equipped else (UiTheme.CYAN_BRIGHT if unlocked else UiTheme.GOLD_BRIGHT)
-		top_r.add_child(UiTheme.make_tag(status_txt, st_col, Color(0.03, 0.05, 0.09, 0.92)))
-		bv.add_child(top_r)
-
-		var ds := Label.new()
-		ds.text = str(sk["desc"])
-		ds.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-		ds.add_theme_font_size_override("font_size", 12)
-		ds.add_theme_color_override("font_color", UiTheme.TEXT_SECONDARY)
-		bv.add_child(ds)
-
-		var sw_r := HBoxContainer.new()
-		sw_r.add_theme_constant_override("separation", 6)
-		for col_swatch in [arm_col, glow_col]:
-			var cr := ColorRect.new()
-			cr.color = col_swatch
-			cr.custom_minimum_size = Vector2(22, 8)
-			sw_r.add_child(cr)
-		bv.add_child(sw_r)
-		h.add_child(bv)
-		UiTheme.attach_card_content(btn, h, 14, 12)
-		UiTheme.bind_hover_juice(btn, sound, 1.015)
-		btn.pressed.connect(func():
-			if profile.unlock_skin(sid):
-				_play_click()
-				preview_map_requested.emit(profile.selected_map, profile.selected_race)
-				refresh()
+	# Sub-tab bar: Avatars & Borders | Titles & Banners | Deity Vessel Skins
+	var sub_h := HBoxContainer.new()
+	sub_h.add_theme_constant_override("separation", 8)
+	for st_spec in [
+		["avatars", "COMMANDER AVATARS & BORDERS"],
+		["titles", "TITLES & HERALDIC BANNERS"],
+		["vessels", "HERO DEITY VESSEL SKINS"],
+	]:
+		var sid: String = st_spec[0]
+		var sb := Button.new()
+		sb.text = st_spec[1]
+		sb.custom_minimum_size = Vector2(0, 34)
+		UiTheme.apply_button(sb, "pill_active" if _armory_sub == sid else "pill", UiTheme.GOLD_DYN)
+		sb.pressed.connect(func():
+			_armory_sub = sid
+			_play_click()
+			refresh()
 		)
-		grid.add_child(btn)
+		sub_h.add_child(sb)
+	v.add_child(sub_h)
+
+	var body_p := PanelContainer.new()
+	body_p.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	UiTheme.apply_panel(body_p, UiTheme.BORDER_SUBTLE, 12, 12, 0, Color(UiTheme.BG_PANEL_DYN.r, UiTheme.BG_PANEL_DYN.g, UiTheme.BG_PANEL_DYN.b, 0.90))
+	v.add_child(body_p)
+	var body_v := VBoxContainer.new()
+	body_v.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	body_v.add_theme_constant_override("separation", 10)
+	body_p.add_child(body_v)
+
+	if _armory_sub == "avatars":
+		var hdr_row := HBoxContainer.new()
+		hdr_row.add_theme_constant_override("separation", 8)
+		hdr_row.add_child(_section_label("UNLOCKABLE UNIT & DEITY AVATARS (EARN RACE MASTERY XP BY PLAYING):"))
+		var sp := Control.new()
+		sp.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		hdr_row.add_child(sp)
+		for b_spec in PlayerProfile.BORDER_STYLES:
+			var bid := str(b_spec["id"])
+			var b_un := profile.is_border_unlocked(bid)
+			var b_eq := profile.equipped_border == bid
+			var bb := Button.new()
+			bb.text = ("✓ %s" % str(b_spec["name"])) if b_eq else (str(b_spec["name"]) if b_un else "%s (Lv%d Mastery)" % [str(b_spec["name"]), int(b_spec["req_level"])])
+			bb.disabled = not b_un or b_eq
+			bb.custom_minimum_size = Vector2(0, 28)
+			UiTheme.apply_button(bb, "pill_active" if b_eq else "pill", b_spec["color"] as Color)
+			bb.pressed.connect(func():
+				profile.equipped_border = bid
+				profile.save_profile(steam_platform)
+				_play_click()
+				refresh()
+			)
+			hdr_row.add_child(bb)
+		body_v.add_child(hdr_row)
+
+		var av_scroll := ScrollContainer.new()
+		av_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+		body_v.add_child(av_scroll)
+
+		var av_grid := GridContainer.new()
+		av_grid.columns = 4
+		av_grid.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		av_grid.add_theme_constant_override("h_separation", 8)
+		av_grid.add_theme_constant_override("v_separation", 8)
+		av_scroll.add_child(av_grid)
+
+		for r_spec in RaceRegistry.RACES:
+			var rid := str(r_spec["id"])
+			var rac: Color = r_spec["accent_color"]
+			var cur_lvl := profile.get_race_level(rid)
+			for av in RaceRegistry.get_race_avatars(rid):
+				var aid := str(av["id"])
+				var a_un := profile.is_avatar_unlocked(aid)
+				var a_eq := profile.equipped_avatar == aid
+				var ab := Button.new()
+				ab.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+				ab.custom_minimum_size = Vector2(0, 68)
+				ab.disabled = not a_un or a_eq
+				UiTheme.apply_button(ab, "card_active" if a_eq else ("card" if a_un else "ghost"), rac if a_un else UiTheme.TEXT_MUTED)
+				var ah := HBoxContainer.new()
+				ah.add_theme_constant_override("separation", 8)
+				ah.add_child(UiTheme.make_avatar_badge(aid, "mythic_anim" if bool(av["is_awakened"]) else "default", Vector2(48, 48), rac))
+				var av_v := VBoxContainer.new()
+				av_v.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+				av_v.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+				var al1 := Label.new()
+				al1.text = str(av["name"])
+				al1.clip_text = true
+				al1.add_theme_font_override("font", UiTheme.font_semibold)
+				al1.add_theme_font_size_override("font_size", 11)
+				al1.add_theme_color_override("font_color", UiTheme.GOLD_BRIGHT_DYN if a_eq else (UiTheme.TEXT_PRIMARY if a_un else UiTheme.TEXT_SECONDARY))
+				var al2 := Label.new()
+				al2.text = "EQUIPPED" if a_eq else ("%s • UNLOCKED" % str(r_spec["short"]) if a_un else "%s Lv %d/%d" % [str(r_spec["short"]), cur_lvl, int(av["req_level"])])
+				al2.clip_text = true
+				al2.add_theme_font_size_override("font_size", 10)
+				al2.add_theme_color_override("font_color", UiTheme.EMERALD if a_eq else (rac if a_un else UiTheme.AMBER))
+				av_v.add_child(al1)
+				av_v.add_child(al2)
+				ah.add_child(av_v)
+				UiTheme.attach_card_content(ab, ah, 8, 6)
+				ab.pressed.connect(func():
+					profile.equipped_avatar = aid
+					profile.save_profile(steam_platform)
+					_play_click()
+					refresh()
+				)
+				av_grid.add_child(ab)
+	elif _armory_sub == "titles":
+		body_v.add_child(_section_label("RACE MASTERY COMMANDER TITLES (UNLOCK AT LV 6 MASTERY)"))
+		var t_grid := GridContainer.new()
+		t_grid.columns = 3
+		t_grid.size_flags_vertical = Control.SIZE_EXPAND_FILL
+		t_grid.add_theme_constant_override("h_separation", 10)
+		t_grid.add_theme_constant_override("v_separation", 10)
+		body_v.add_child(t_grid)
+
+		var def_b := Button.new()
+		def_b.custom_minimum_size = Vector2(0, 62)
+		def_b.text = "DEFAULT RANK TITLE (%s)" % profile.get_rank_title().to_upper()
+		def_b.disabled = profile.equipped_title == ""
+		UiTheme.apply_button(def_b, "card_active" if profile.equipped_title == "" else "card", UiTheme.CYAN)
+		def_b.pressed.connect(func():
+			profile.equipped_title = ""
+			profile.save_profile(steam_platform)
+			_play_click()
+			refresh()
+		)
+		t_grid.add_child(def_b)
+
+		for r_spec in RaceRegistry.RACES:
+			var rid := str(r_spec["id"])
+			var ttl := str(r_spec["mastery_title"])
+			var t_un := profile.is_title_unlocked(ttl)
+			var t_eq := profile.equipped_title == ttl
+			var tb := Button.new()
+			tb.custom_minimum_size = Vector2(0, 62)
+			tb.disabled = not t_un or t_eq
+			tb.text = "%s\n(%s)" % [ttl.to_upper(), "EQUIPPED" if t_eq else ("UNLOCKED" if t_un else "%s Lv %d/6" % [str(r_spec["short"]), profile.get_race_level(rid)])]
+			UiTheme.apply_button(tb, "card_active" if t_eq else ("card" if t_un else "ghost"), r_spec["accent_color"] as Color)
+			tb.pressed.connect(func():
+				profile.equipped_title = ttl
+				profile.save_profile(steam_platform)
+				_play_click()
+				refresh()
+			)
+			t_grid.add_child(tb)
+	else:
+		body_v.add_child(_section_label("PRIMORDIAL HERO GOLEM VESSELS (ZERO PAY-TO-WIN COSMETICS)"))
+
+		var grid := GridContainer.new()
+		grid.columns = 2
+		grid.size_flags_vertical = Control.SIZE_EXPAND_FILL
+		grid.add_theme_constant_override("h_separation", 12)
+		grid.add_theme_constant_override("v_separation", 12)
+		body_v.add_child(grid)
+
+		for sk in RaceRegistry.HERO_SKINS:
+			var sid: String = str(sk["id"])
+			var unlocked := profile.is_skin_unlocked(sid)
+			var equipped := profile.selected_hero_skin == sid
+			var cost := int(sk["cost_vp"])
+			var mast_only := bool(sk.get("mastery_only", false))
+			var glow_col: Color = sk.get("glow_tint", UiTheme.CYAN)
+			var arm_col: Color = sk.get("armor_tint", UiTheme.CYAN)
+
+			var btn := Button.new()
+			btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			btn.size_flags_vertical = Control.SIZE_EXPAND_FILL
+			btn.custom_minimum_size = Vector2(0, 102)
+			btn.disabled = (not unlocked and (mast_only or profile.valor_points < cost)) or equipped
+			UiTheme.apply_button(btn, "card_active" if equipped else "card", glow_col)
+
+			var h := HBoxContainer.new()
+			h.add_theme_constant_override("separation", 14)
+			h.add_child(UiTheme.make_portrait_frame(UiTheme.get_unit_portrait(profile.selected_race, "deity"), Vector2(78, 78), glow_col, 10, true))
+
+			var bv := VBoxContainer.new()
+			bv.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			bv.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+			bv.add_theme_constant_override("separation", 4)
+			var top_r := HBoxContainer.new()
+			top_r.add_theme_constant_override("separation", 8)
+			var nm := Label.new()
+			nm.text = str(sk["name"]).to_upper()
+			nm.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			nm.add_theme_font_override("font", UiTheme.font_display)
+			nm.add_theme_font_size_override("font_size", 14)
+			nm.add_theme_color_override("font_color", glow_col.lightened(0.25))
+			top_r.add_child(nm)
+			var status_txt := "EQUIPPED" if equipped else ("EQUIP" if unlocked else ("LV 8 MASTERY" if mast_only else "UNLOCK • %d VP" % cost))
+			var st_col := UiTheme.EMERALD if equipped else (UiTheme.CYAN_BRIGHT if unlocked else UiTheme.GOLD_BRIGHT)
+			top_r.add_child(UiTheme.make_tag(status_txt, st_col, Color(0.03, 0.05, 0.09, 0.92)))
+			bv.add_child(top_r)
+
+			var ds := Label.new()
+			ds.text = str(sk["desc"])
+			ds.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+			ds.add_theme_font_size_override("font_size", 11)
+			ds.add_theme_color_override("font_color", UiTheme.TEXT_SECONDARY)
+			bv.add_child(ds)
+
+			var sw_r := HBoxContainer.new()
+			sw_r.add_theme_constant_override("separation", 6)
+			for col_swatch in [arm_col, glow_col]:
+				var cr := ColorRect.new()
+				cr.color = col_swatch
+				cr.custom_minimum_size = Vector2(22, 8)
+				sw_r.add_child(cr)
+			bv.add_child(sw_r)
+			h.add_child(bv)
+			UiTheme.attach_card_content(btn, h, 12, 10)
+			UiTheme.bind_hover_juice(btn, sound, 1.015)
+			btn.pressed.connect(func():
+				if profile.unlock_skin(sid):
+					_play_click()
+					preview_map_requested.emit(profile.selected_map, profile.selected_race)
+					refresh()
+			)
+			grid.add_child(btn)
 
 	var tools := PanelContainer.new()
 	UiTheme.apply_panel(tools, UiTheme.GOLD_DIM, 10, 12, 0, UiTheme.BG_PANEL)
@@ -1466,7 +1747,7 @@ func _build_armory_tab(parent: Container) -> void:
 	var test_ann := Button.new()
 	test_ann.text = "TEST ANNOUNCER VOICE (%d/21 CLIPS)" % clip_cnt
 	test_ann.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	test_ann.custom_minimum_size = Vector2(0, 40)
+	test_ann.custom_minimum_size = Vector2(0, 38)
 	UiTheme.apply_button(test_ann, "cyan", UiTheme.CYAN)
 	test_ann.pressed.connect(func():
 		if sound != null:
@@ -1479,7 +1760,7 @@ func _build_armory_tab(parent: Container) -> void:
 	rep_btn.text = "WATCH LAST MATCH REPLAY" if has_rep else "NO SAVED REPLAY YET"
 	rep_btn.disabled = not has_rep
 	rep_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	rep_btn.custom_minimum_size = Vector2(0, 40)
+	rep_btn.custom_minimum_size = Vector2(0, 38)
 	UiTheme.apply_button(rep_btn, "default", UiTheme.CYAN)
 	rep_btn.pressed.connect(func():
 		_play_click()
@@ -1489,8 +1770,8 @@ func _build_armory_tab(parent: Container) -> void:
 
 	var back := Button.new()
 	back.text = "BACK TO PLAY"
-	back.custom_minimum_size = Vector2(180, 40)
-	UiTheme.apply_button(back, "gold", UiTheme.GOLD)
+	back.custom_minimum_size = Vector2(180, 38)
+	UiTheme.apply_button(back, "gold", UiTheme.GOLD_DYN)
 	back.pressed.connect(func():
 		active_tab = "play"
 		_play_click()

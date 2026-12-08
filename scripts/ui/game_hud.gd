@@ -102,6 +102,7 @@ var _replay_speed_btns: Dictionary = {}
 var _victory_shown: bool = false
 var _net_bound: bool = false
 var _is_muted: bool = false
+var _built_hud_theme: String = "aetherian"
 
 func _ready() -> void:
 	_build_ui()
@@ -160,6 +161,7 @@ func bind(
 
 	_minimap.sim = sim
 	_minimap.cam_ctrl = cam_ctrl
+	_sync_hud_theme_skin()
 	_victory_shown = false
 	_draft_ui_open = false
 	_draft_rendered_sig = ""
@@ -208,6 +210,7 @@ func hide_modal_for_network_start() -> void:
 	on_match_started()
 
 func on_match_started() -> void:
+	_sync_hud_theme_skin()
 	if _main_menu != null:
 		_main_menu.visible = false
 	if _race_draft != null:
@@ -221,6 +224,38 @@ func on_match_started() -> void:
 	if cam_ctrl != null:
 		cam_ctrl.set_menu_orbit(false)
 		cam_ctrl.set_modal_open(false)
+
+func _sync_hud_theme_skin() -> void:
+	var target_race := profile.selected_ui_theme if profile != null else "aetherian"
+	if sim != null and profile != null and profile.auto_match_hud_theme and sim.human_slot < sim.players.size():
+		target_race = sim.players[sim.human_slot].race_id
+	if profile != null and not profile.is_race_unlocked(target_race) and not (profile.auto_match_hud_theme):
+		target_race = "aetherian"
+	if target_race == _built_hud_theme and UiTheme.active_theme_race == target_race:
+		return
+	UiTheme.apply_race_theme(target_race)
+	_built_hud_theme = target_race
+	if _root != null:
+		_root.theme = UiTheme.get_global_theme()
+	if _hud_root != null:
+		for ch in _hud_root.get_children():
+			ch.queue_free()
+		_spawn_cards.clear()
+		_prep_cards.clear()
+		_upg_cards.clear()
+		_replay_speed_btns.clear()
+		_build_hud_top_bars()
+		_build_hud_prep_briefing()
+		_build_hud_scoreboard()
+		_build_hud_minimap_dock()
+		_build_hud_command_console()
+		_build_hud_forge_dock()
+		_build_replay_bar()
+		if _minimap != null:
+			_minimap.sim = sim
+			_minimap.cam_ctrl = cam_ctrl
+		_last_lb_hash = ""
+		_refresh_race_visuals()
 
 func toggle_pause_menu() -> void:
 	if (_main_menu != null and _main_menu.visible) or (_victory_layer != null and _victory_layer.visible):
@@ -240,6 +275,8 @@ func _refresh_race_visuals() -> void:
 		return
 	var human := sim.players[sim.human_slot]
 	var r_spec := RaceRegistry.get_race(human.race_id)
+	if _hero_portrait_tex != null:
+		_hero_portrait_tex.texture = UiTheme.get_unit_portrait(human.race_id, "deity")
 	if _mode_map_lbl != null:
 		var m_planet := str(RaceRegistry.get_map(sim.map.map_id)["planet"]).to_upper()
 		if sim.map.map_id == "meridian":
@@ -654,6 +691,35 @@ func show_victory_modal() -> void:
 		rew_lbl.add_theme_font_size_override("font_size", 13)
 		rew_lbl.add_theme_color_override("font_color", UiTheme.CYAN_BRIGHT)
 		title_v.add_child(rew_lbl)
+
+		var rm := profile.get_race_mastery(human.race_id)
+		var m_lvl := int(reward.get("new_level", rm.get("level", 0)))
+		var old_lvl := int(reward.get("old_level", m_lvl))
+		var m_xp := int(rm.get("xp", 0))
+		var next_xp: int = PlayerProfile.MASTERY_XP_THRESHOLDS[mini(10, m_lvl + 1)]
+		var prev_xp: int = PlayerProfile.MASTERY_XP_THRESHOLDS[m_lvl]
+		var r_short := str(RaceRegistry.get_race(human.race_id)["short"])
+		var lvl_up_tag := ("  ★ LEVEL UP %d → %d!" % [old_lvl, m_lvl]) if m_lvl > old_lvl else ""
+		var m_lbl := Label.new()
+		m_lbl.text = "%s Mastery Lv %d/10  •  +%d XP (%d/%d)%s" % [r_short, m_lvl, int(reward.get("xp_gained", 0)), m_xp, next_xp, lvl_up_tag]
+		m_lbl.add_theme_font_size_override("font_size", 12)
+		m_lbl.add_theme_color_override("font_color", UiTheme.GOLD_BRIGHT)
+		title_v.add_child(m_lbl)
+
+		var m_bar := ProgressBar.new()
+		m_bar.show_percentage = false
+		m_bar.custom_minimum_size = Vector2(0, 6)
+		m_bar.value = 100.0 if m_lvl >= 10 else clampf(float(m_xp - prev_xp) / maxf(1.0, float(next_xp - prev_xp)) * 100.0, 0.0, 100.0)
+		UiTheme.set_progress_fill(m_bar, RaceRegistry.get_race(human.race_id)["accent_color"] as Color)
+		title_v.add_child(m_bar)
+
+		var new_un: Array = reward.get("new_unlocks", [])
+		if not new_un.is_empty():
+			var un_h := HBoxContainer.new()
+			un_h.add_theme_constant_override("separation", 6)
+			for u_txt in new_un:
+				un_h.add_child(UiTheme.make_tag("UNLOCKED: %s" % str(u_txt), UiTheme.EMERALD, Color(0.02, 0.08, 0.05, 0.92)))
+			title_v.add_child(un_h)
 	top_h.add_child(title_v)
 	v.add_child(top_h)
 
@@ -1181,8 +1247,8 @@ func _build_hud_command_console() -> void:
 	console.anchor_right = 0.5
 	console.anchor_top = 1.0
 	console.anchor_bottom = 1.0
-	console.offset_left = -384
-	console.offset_right = 384
+	console.offset_left = -432
+	console.offset_right = 432
 	console.offset_top = -188
 	console.offset_bottom = -6
 	console.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -1266,7 +1332,7 @@ func _build_hud_command_console() -> void:
 	dv.add_child(main_h)
 
 	var hero_mod := VBoxContainer.new()
-	hero_mod.custom_minimum_size = Vector2(236, 0)
+	hero_mod.custom_minimum_size = Vector2(216, 0)
 	hero_mod.add_theme_constant_override("separation", 5)
 	main_h.add_child(hero_mod)
 
@@ -1369,7 +1435,7 @@ func _build_hud_command_console() -> void:
 		var acol: Color = sl["color"]
 		var btn := Button.new()
 		btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		btn.custom_minimum_size = Vector2(110, 102)
+		btn.custom_minimum_size = Vector2(124, 102)
 		btn.tooltip_text = "%s (%s) — %s" % [sl["label"], sl["rps"], sl["hint"]]
 		UiTheme.apply_button(btn, "card", acol)
 
@@ -1389,12 +1455,12 @@ func _build_hud_command_console() -> void:
 		cv.add_child(top_r)
 
 		var mid_r := HBoxContainer.new()
-		mid_r.add_theme_constant_override("separation", 6)
+		mid_r.add_theme_constant_override("separation", 4)
 		var ptex := TextureRect.new()
 		ptex.texture = UiTheme.get_portrait(lid)
 		ptex.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 		ptex.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
-		ptex.custom_minimum_size = Vector2(38, 38)
+		ptex.custom_minimum_size = Vector2(34, 34)
 		mid_r.add_child(ptex)
 
 		var nv := VBoxContainer.new()
@@ -1405,7 +1471,7 @@ func _build_hud_command_console() -> void:
 		nm_l.text = sl["label"]
 		nm_l.clip_text = true
 		nm_l.add_theme_font_override("font", UiTheme.font_display)
-		nm_l.add_theme_font_size_override("font_size", 11)
+		nm_l.add_theme_font_size_override("font_size", 10)
 		var h_l := Label.new()
 		h_l.text = str(sl["hint"]).split("•")[-1].strip_edges()
 		h_l.clip_text = true
@@ -1422,7 +1488,7 @@ func _build_hud_command_console() -> void:
 		UiTheme.set_progress_fill(wave_bar, acol)
 		cv.add_child(wave_bar)
 
-		UiTheme.attach_card_content(btn, cv, 8, 6)
+		UiTheme.attach_card_content(btn, cv, 6, 5)
 		UiTheme.bind_hover_juice(btn, sound, 1.02)
 		btn.pressed.connect(func():
 			if sim != null:
