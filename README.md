@@ -1,0 +1,45 @@
+# Golems Revival
+
+A modern standalone **3D Isometric RTS** built in **Godot 4**, inspired by classic StarCraft: Brood War UMS *Golem Revelation / Golem Madness* maps—fused with a shared **Blank-Slate Primordial Hero Golem**, synchronized **4-Card Roguelike Ascension Drafts**, and a horizontally balanced multi-race roster scaling toward **100 unlockable Races & Homeworld Arenas**.
+
+---
+
+## Core Gameplay Pillars
+
+- **Dual-Layer RTS Combat**:
+  - **4-Slot Rock-Paper-Scissors Racial Army** (`[Z]` Vanguard, `[X]` Swarm, `[C]` Disruptor, `[V]` Marksman with `+35%` counter bonuses, `T1→T6` kill-tier scaling, and 4 Base Essence Upgrades).
+  - **Shared Primordial Hero Golem**: Every player starts with the same unadorned carved stone monolith vessel (`[F1]` to select/focus), controlled with pure RTS micro (zero extra active ability clutter) and scaling League/WC3-style respawn timers keeping all upgrades.
+- **Synchronized 4-Card Roguelike Ascension Drafts**:
+  - At global match milestones (`2:30, 5:30, 9:00, 13:00...`, or `0:35` in Fast Test pace), combat pauses across all 8 players for a 15-second 4-card RNG draft (**Common / Rare / Epic / Mythic**) with Rerolls and Center Citadel card luck.
+  - Drafting cards grants auto-trigger combat procs, attack evolutions, defensive passives, and army commander auras—and **visibly evolves your 3D Hero Golem** (scale growth, energy forearm blades, gold pauldrons, rotating crown, mythic halo, elemental ground auras).
+- **3 Free Starter Races & Playable 3D Homeworld Arenas** *(plus Valor Points unlock progression toward 100 Races)*:
+  1. **The Aetherian Conclave** (*Vaelora — Twilight Relic Sanctuary*): Runic constructs with **Arcane Aegis** regenerating shields.
+  2. **The Nocthral Brood** (*Malakor — Bloodspire Catacombs*): Gothic alien beasts with **Predatory Frenzy** speed & lifesteal.
+  3. **The Meridian Directorate** (*New Terra / Meridian-IV — Iron Proving Grounds*): Alternate-universe Earth humans with **Fortified Ordnance** armor & anti-armor damage.
+- **8-Player GPU Team Recoloring**: Single `.glb` models authored with reserved Cobalt-Blue armor & Cyan energy channels are recolored cleanly on the GPU into all 8 player colors via `scripts/visuals/team_recolor.gdshader`.
+
+---
+
+## Quick Start
+
+1. Install **Godot 4.7+** (or open `project.godot` in Godot 4).
+2. Double-click `play-game.bat` (Windows) or run `project.godot` from the Godot Editor.
+3. Run headless simulation tests anytime:
+   ```bash
+   godot --headless --script res://scripts/sim/sim_smoke_test.gd
+   ```
+
+## Controls (StarCraft II Standard)
+
+| Input | Action |
+| :--- | :--- |
+| Edge-Scroll / Arrow Keys / Middle-Drag | Pan Camera |
+| Scroll Wheel | Deep Isometric Zoom |
+| Left-Click / Drag | Select Units |
+| Right-Click | Move / Focus Target / Set Rally (when Core selected) |
+| `A` + Left-Click | Attack-Move |
+| `S` / `H` | Stop / Hold Position |
+| `F1` / `F2` / `F3` | Select Hero Golem / Select All Army / Mass Attack Center |
+| `Z` / `X` / `C` / `V` | Switch Active Unit Line (Vanguard / Swarm / Disruptor / Marksman) |
+| `Ctrl+1..9` / `1..9` | Assign / Recall Control Groups (`1–4` & `R` during Drafts) |
+| `R` + Click / `Space` / `L` | Set Rally / Focus Base / Toggle Mouse Confinement |

@@ -1,0 +1,657 @@
+class_name ArenaWorld
+extends Node3D
+
+var _center_ring: MeshInstance3D
+var _center_ring_mat: StandardMaterial3D
+var _center_prog_ring: MeshInstance3D
+var _center_crystal: MeshInstance3D
+var _center_crystal_mat: StandardMaterial3D
+var _center_outer_halo: MeshInstance3D
+var _floating_spires: Array[Dictionary] = []
+var _rally_beacon: Node3D
+var _rally_mat: StandardMaterial3D
+var _clock: float = 0.0
+
+# Shared procedural textures & materials matching Twilight Relic Sanctuary (arena_hero.png)
+var _stone_floor_mat: StandardMaterial3D
+var _stone_dark_mat: StandardMaterial3D
+var _bronze_mat: StandardMaterial3D
+var _gold_rune_mat: StandardMaterial3D
+var _cyan_rune_mat: StandardMaterial3D
+var _map_id: String = "vaelora"
+
+func build_arena(sim: GolemSim) -> void:
+	for c in get_children():
+		c.queue_free()
+	_floating_spires.clear()
+	_map_id = sim.map.map_id
+
+	_init_sanctuary_materials()
+	_setup_lighting_and_sky()
+	_build_island_and_parapet(sim)
+	_build_center_citadel()
+	_build_lanes_and_bases(sim)
+	_build_pillars(sim)
+	_build_floating_background_spires()
+	_build_rally_beacon(sim)
+
+func _init_sanctuary_materials() -> void:
+	# Procedural Homeworld surface texture (Vaelora flagstones / Malakor basalt / Meridian steel plating)
+	var tex_sz := 512
+	var img := Image.create(tex_sz, tex_sz, false, Image.FORMAT_RGB8)
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 2026 if _map_id == "vaelora" else (6661 if _map_id == "malakor" else 4044)
+	var tile := 64
+	var base_col := Color(0.165, 0.205, 0.295)
+	if _map_id == "malakor":
+		base_col = Color(0.175, 0.115, 0.135)
+	elif _map_id == "meridian":
+		base_col = Color(0.20, 0.225, 0.255)
+
+	for ty in range(tex_sz / tile):
+		for tx in range(tex_sz / tile):
+			var shade := rng.randf_range(-0.028, 0.032)
+			var block_col := Color(
+				clampf(base_col.r + shade, 0.06, 0.45),
+				clampf(base_col.g + shade * 1.05, 0.06, 0.48),
+				clampf(base_col.b + shade * 1.15, 0.08, 0.55),
+			)
+			var offset_x := (tile / 2) if (ty % 2 == 1 and _map_id != "meridian") else 0
+			for py in range(tile):
+				for px in range(tile):
+					var gx := (tx * tile + px + offset_x) % tex_sz
+					var gy := ty * tile + py
+					var edge := px < 2 or py < 2 or px >= tile - 2 or py >= tile - 2
+					var bevel_hi := (px == 2 or py == 2) and not edge
+					var rivet := _map_id == "meridian" and ((px == 6 or px == tile - 7) and (py == 6 or py == tile - 7))
+					var c := block_col
+					if edge:
+						c = block_col.darkened(0.45)
+					elif rivet:
+						c = block_col.lightened(0.26)
+					elif bevel_hi:
+						c = block_col.lightened(0.14)
+					else:
+						var grain := rng.randf_range(-0.012, 0.012)
+						c = Color(c.r + grain, c.g + grain, c.b + grain)
+					img.set_pixel(gx, gy, c)
+
+	img.generate_mipmaps()
+	var flagstone_tex := ImageTexture.create_from_image(img)
+
+	_stone_floor_mat = StandardMaterial3D.new()
+	_stone_floor_mat.albedo_texture = flagstone_tex
+	_stone_floor_mat.uv1_scale = Vector3(26.0, 26.0, 26.0)
+	_stone_floor_mat.uv1_triplanar = true
+	_stone_floor_mat.roughness = 0.55 if _map_id == "meridian" else 0.76
+	_stone_floor_mat.metallic = 0.36 if _map_id == "meridian" else 0.14
+
+	_stone_dark_mat = StandardMaterial3D.new()
+	_stone_dark_mat.albedo_color = Color(0.11, 0.14, 0.21) if _map_id == "vaelora" else (Color(0.11, 0.075, 0.095) if _map_id == "malakor" else Color(0.14, 0.16, 0.19))
+	_stone_dark_mat.roughness = 0.58 if _map_id == "meridian" else 0.72
+	_stone_dark_mat.metallic = 0.42 if _map_id == "meridian" else 0.22
+
+	_bronze_mat = StandardMaterial3D.new()
+	if _map_id == "malakor":
+		_bronze_mat.albedo_color = Color(0.36, 0.24, 0.28)
+		_bronze_mat.metallic = 0.55
+		_bronze_mat.roughness = 0.44
+	elif _map_id == "meridian":
+		_bronze_mat.albedo_color = Color(0.46, 0.51, 0.56)
+		_bronze_mat.metallic = 0.82
+		_bronze_mat.roughness = 0.32
+	else:
+		_bronze_mat.albedo_color = Color(0.72, 0.54, 0.29)
+		_bronze_mat.metallic = 0.76
+		_bronze_mat.roughness = 0.34
+
+	_gold_rune_mat = StandardMaterial3D.new()
+	if _map_id == "malakor":
+		_gold_rune_mat.albedo_color = Color("#fb7185")
+		_gold_rune_mat.emission = Color("#e11d48")
+	elif _map_id == "meridian":
+		_gold_rune_mat.albedo_color = Color("#fbbf24")
+		_gold_rune_mat.emission = Color("#f59e0b")
+	else:
+		_gold_rune_mat.albedo_color = Color("#fbbf24")
+		_gold_rune_mat.emission = Color("#f59e0b")
+	_gold_rune_mat.emission_enabled = true
+	_gold_rune_mat.emission_energy_multiplier = 2.2
+
+	_cyan_rune_mat = StandardMaterial3D.new()
+	if _map_id == "malakor":
+		_cyan_rune_mat.albedo_color = Color("#f43f5e")
+		_cyan_rune_mat.emission = Color("#fb7185")
+	elif _map_id == "meridian":
+		_cyan_rune_mat.albedo_color = Color("#38bdf8")
+		_cyan_rune_mat.emission = Color("#0ea5e9")
+	else:
+		_cyan_rune_mat.albedo_color = Color("#38bdf8")
+		_cyan_rune_mat.emission = Color("#22d3ee")
+	_cyan_rune_mat.emission_enabled = true
+	_cyan_rune_mat.emission_energy_multiplier = 2.4
+
+func _setup_lighting_and_sky() -> void:
+	# Procedural Homeworld skybox (Vaelora cosmic indigo / Malakor blood-moon crimson / Meridian orbital steel)
+	var sky_w := 512
+	var sky_h := 256
+	var sky_img := Image.create(sky_w, sky_h, false, Image.FORMAT_RGB8)
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 777 if _map_id == "vaelora" else (999 if _map_id == "malakor" else 555)
+	var c_low := Color(0.035, 0.045, 0.11)
+	var c_mid := Color(0.095, 0.085, 0.22)
+	var c_neb := Color(0.055, 0.03, 0.11)
+	if _map_id == "malakor":
+		c_low = Color(0.08, 0.02, 0.04)
+		c_mid = Color(0.22, 0.05, 0.08)
+		c_neb = Color(0.16, 0.02, 0.04)
+	elif _map_id == "meridian":
+		c_low = Color(0.04, 0.06, 0.09)
+		c_mid = Color(0.11, 0.15, 0.21)
+		c_neb = Color(0.08, 0.07, 0.04)
+
+	for y in range(sky_h):
+		var v := float(y) / float(sky_h)
+		var bg := c_low.lerp(c_mid, sin(v * PI))
+		for x in range(sky_w):
+			var nebula := sin(float(x) * 0.045 + sin(float(y) * 0.06) * 2.0) * 0.5 + 0.5
+			var col := bg + c_neb * (nebula * 0.55)
+			sky_img.set_pixel(x, y, col)
+	# Crisp stars
+	for _s in range(420):
+		var sx := rng.randi() % sky_w
+		var sy := rng.randi() % sky_h
+		var br := rng.randf_range(0.55, 1.0)
+		sky_img.set_pixel(sx, sy, Color(br * 0.9, br * 0.9, br))
+
+	var sky_mat := PanoramaSkyMaterial.new()
+	sky_mat.panorama = ImageTexture.create_from_image(sky_img)
+	var sky := Sky.new()
+	sky.sky_material = sky_mat
+
+	var env := Environment.new()
+	env.background_mode = Environment.BG_SKY
+	env.sky = sky
+	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
+	env.ambient_light_color = Color(0.36, 0.45, 0.68) if _map_id == "vaelora" else (Color(0.56, 0.30, 0.34) if _map_id == "malakor" else Color(0.42, 0.48, 0.56))
+	env.ambient_light_energy = 0.80
+	env.tonemap_mode = Environment.TONE_MAPPER_ACES
+	env.glow_enabled = true
+	env.glow_intensity = 0.52
+	env.glow_bloom = 0.18
+
+	var world_env := WorldEnvironment.new()
+	world_env.environment = env
+	add_child(world_env)
+
+	# Key sun tailored to Homeworld planet atmosphere
+	var sun := DirectionalLight3D.new()
+	sun.light_color = Color(0.95, 0.96, 1.0) if _map_id == "vaelora" else (Color(1.0, 0.82, 0.80) if _map_id == "malakor" else Color(0.98, 0.96, 0.92))
+	sun.light_energy = 1.50
+	sun.shadow_enabled = true
+	sun.shadow_bias = 0.04
+	sun.directional_shadow_max_distance = 340.0
+	sun.rotation_degrees = Vector3(-50.0, 34.0, 0.0)
+	add_child(sun)
+
+	# Secondary rim bounce fill
+	var fill := DirectionalLight3D.new()
+	fill.light_color = Color(0.95, 0.76, 0.50) if _map_id != "malakor" else Color(0.95, 0.32, 0.38)
+	fill.light_energy = 0.38
+	fill.shadow_enabled = false
+	fill.rotation_degrees = Vector3(-32.0, -142.0, 0.0)
+	add_child(fill)
+
+func _build_island_and_parapet(_sim: GolemSim) -> void:
+	# Main octagonal carved flagstone island deck
+	var slab_mesh := CylinderMesh.new()
+	slab_mesh.top_radius = ArenaMap.ARENA_RADIUS
+	slab_mesh.bottom_radius = ArenaMap.ARENA_RADIUS * 0.91
+	slab_mesh.height = 8.0
+	slab_mesh.radial_segments = 16
+	var slab := MeshInstance3D.new()
+	slab.mesh = slab_mesh
+	slab.material_override = _stone_floor_mat
+	slab.position = Vector3(0.0, -4.0, 0.0)
+	add_child(slab)
+
+	# Lower tapered rock cliff underside
+	var under_mesh := CylinderMesh.new()
+	under_mesh.top_radius = ArenaMap.ARENA_RADIUS * 0.90
+	under_mesh.bottom_radius = ArenaMap.ARENA_RADIUS * 0.52
+	under_mesh.height = 16.0
+	under_mesh.radial_segments = 16
+	var under := MeshInstance3D.new()
+	under.mesh = under_mesh
+	under.material_override = _stone_dark_mat
+	under.position = Vector3(0.0, -15.5, 0.0)
+	add_child(under)
+
+	# Brushed bronze fortress parapet rim ring
+	var rim_mesh := TorusMesh.new()
+	rim_mesh.inner_radius = ArenaMap.ARENA_RADIUS - 1.5
+	rim_mesh.outer_radius = ArenaMap.ARENA_RADIUS + 0.6
+	rim_mesh.rings = 32
+	rim_mesh.ring_segments = 10
+	var rim := MeshInstance3D.new()
+	rim.mesh = rim_mesh
+	rim.material_override = _bronze_mat
+	rim.scale = Vector3(1.0, 0.42, 1.0)
+	rim.position = Vector3(0.0, 0.32, 0.0)
+	add_child(rim)
+
+	# Rhythmic bronze cliffside buttresses with glowing amber rune slits around perimeter
+	var buttress_mesh := BoxMesh.new()
+	buttress_mesh.size = Vector3(2.8, 9.0, 2.2)
+	var slit_mesh := BoxMesh.new()
+	slit_mesh.size = Vector3(0.45, 5.4, 2.35)
+	for i in range(16):
+		var a := float(i) * (TAU / 16.0)
+		var pos := Vector2(cos(a), sin(a)) * (ArenaMap.ARENA_RADIUS - 0.6)
+		var bt := MeshInstance3D.new()
+		bt.mesh = buttress_mesh
+		bt.material_override = _bronze_mat
+		bt.position = Vector3(pos.x, -3.4, pos.y)
+		bt.rotation.y = atan2(pos.x, pos.y)
+		add_child(bt)
+
+		var sl := MeshInstance3D.new()
+		sl.mesh = slit_mesh
+		sl.material_override = _gold_rune_mat
+		sl.position = Vector3(pos.x, -3.8, pos.y)
+		sl.rotation.y = atan2(pos.x, pos.y)
+		add_child(sl)
+
+func _build_center_citadel() -> void:
+	# Multi-tiered circular temple dais matching arena_hero.png
+	var tier1 := CylinderMesh.new()
+	tier1.top_radius = ArenaMap.CENTER_RADIUS
+	tier1.bottom_radius = ArenaMap.CENTER_RADIUS + 1.4
+	tier1.height = 0.55
+	tier1.radial_segments = 24
+	var d1 := MeshInstance3D.new()
+	d1.mesh = tier1
+	d1.material_override = _stone_floor_mat
+	d1.position = Vector3(0.0, 0.275, 0.0)
+	add_child(d1)
+
+	var tier2 := CylinderMesh.new()
+	tier2.top_radius = 6.2
+	tier2.bottom_radius = 7.2
+	tier2.height = 0.75
+	tier2.radial_segments = 20
+	var d2 := MeshInstance3D.new()
+	d2.mesh = tier2
+	d2.material_override = _stone_dark_mat
+	d2.position = Vector3(0.0, 0.92, 0.0)
+	add_child(d2)
+
+	# Bronze trim crown around inner altar
+	var altar_trim := TorusMesh.new()
+	altar_trim.inner_radius = 5.9
+	altar_trim.outer_radius = 6.45
+	altar_trim.rings = 28
+	altar_trim.ring_segments = 8
+	var at := MeshInstance3D.new()
+	at.mesh = altar_trim
+	at.material_override = _bronze_mat
+	at.scale = Vector3(1.0, 0.35, 1.0)
+	at.position = Vector3(0.0, 1.32, 0.0)
+	add_child(at)
+
+	# Four sweeping bronze arch prongs cradling the giant levitating golden crystal
+	var prong_mesh := BoxMesh.new()
+	prong_mesh.size = Vector3(0.95, 5.6, 1.15)
+	for i in range(4):
+		var a := float(i) * (PI * 0.5) + PI * 0.25
+		var pnode := MeshInstance3D.new()
+		pnode.mesh = prong_mesh
+		pnode.material_override = _bronze_mat
+		pnode.position = Vector3(cos(a) * 4.4, 3.6, sin(a) * 4.4)
+		pnode.rotation.y = -a + PI * 0.5
+		pnode.rotation.x = 0.28
+		add_child(pnode)
+
+	# Giant Levitating Golden Arcane Crystal at the heart of the arena!
+	var cm := PrismMesh.new()
+	cm.size = Vector3(2.8, 5.2, 2.8)
+	_center_crystal_mat = StandardMaterial3D.new()
+	_center_crystal_mat.albedo_color = Color("#fde047")
+	_center_crystal_mat.emission_enabled = true
+	_center_crystal_mat.emission = Color("#f59e0b")
+	_center_crystal_mat.emission_energy_multiplier = 2.4
+	_center_crystal_mat.roughness = 0.15
+	_center_crystal_mat.metallic = 0.2
+	_center_crystal = MeshInstance3D.new()
+	_center_crystal.mesh = cm
+	_center_crystal.material_override = _center_crystal_mat
+	_center_crystal.position = Vector3(0.0, 5.8, 0.0)
+	add_child(_center_crystal)
+
+	# Floating cyan arcane rune halo orbiting the crystal
+	var halo_m := TorusMesh.new()
+	halo_m.inner_radius = 5.4
+	halo_m.outer_radius = 5.85
+	halo_m.rings = 36
+	halo_m.ring_segments = 8
+	_center_outer_halo = MeshInstance3D.new()
+	_center_outer_halo.mesh = halo_m
+	_center_outer_halo.material_override = _cyan_rune_mat
+	_center_outer_halo.scale = Vector3(1.0, 0.22, 1.0)
+	_center_outer_halo.position = Vector3(0.0, 5.2, 0.0)
+	add_child(_center_outer_halo)
+
+	# Dynamic Center Citadel Capture Ring (outer border of dais)
+	var cring_mesh := TorusMesh.new()
+	cring_mesh.inner_radius = ArenaMap.CENTER_RADIUS - 0.65
+	cring_mesh.outer_radius = ArenaMap.CENTER_RADIUS + 0.15
+	cring_mesh.rings = 40
+	cring_mesh.ring_segments = 10
+	_center_ring_mat = StandardMaterial3D.new()
+	_center_ring_mat.albedo_color = Color("#facc15")
+	_center_ring_mat.emission_enabled = true
+	_center_ring_mat.emission = Color("#facc15")
+	_center_ring_mat.emission_energy_multiplier = 1.8
+	_center_ring = MeshInstance3D.new()
+	_center_ring.mesh = cring_mesh
+	_center_ring.material_override = _center_ring_mat
+	_center_ring.scale = Vector3(1.0, 0.3, 1.0)
+	_center_ring.position = Vector3(0.0, 0.58, 0.0)
+	add_child(_center_ring)
+
+	# Capture progress inner pulse ring
+	var pring_mesh := TorusMesh.new()
+	pring_mesh.inner_radius = ArenaMap.CENTER_RADIUS - 0.45
+	pring_mesh.outer_radius = ArenaMap.CENTER_RADIUS
+	pring_mesh.rings = 32
+	pring_mesh.ring_segments = 8
+	var pmat := StandardMaterial3D.new()
+	pmat.albedo_color = Color.WHITE
+	pmat.emission_enabled = true
+	pmat.emission = Color(0.55, 0.92, 1.0)
+	pmat.emission_energy_multiplier = 2.2
+	_center_prog_ring = MeshInstance3D.new()
+	_center_prog_ring.mesh = pring_mesh
+	_center_prog_ring.material_override = pmat
+	_center_prog_ring.position = Vector3(0.0, 0.62, 0.0)
+	_center_prog_ring.visible = false
+	add_child(_center_prog_ring)
+
+func _build_lanes_and_bases(sim: GolemSim) -> void:
+	var lane_len := ArenaMap.BASE_RING_RADIUS - ArenaMap.CENTER_RADIUS - 7.5
+	var lane_slab := BoxMesh.new()
+	lane_slab.size = Vector3(8.2, 0.16, lane_len)
+	var border_bar := BoxMesh.new()
+	border_bar.size = Vector3(0.45, 0.24, lane_len)
+	var rune_strip := BoxMesh.new()
+	rune_strip.size = Vector3(0.42, 0.18, lane_len)
+
+	var pad_mesh := CylinderMesh.new()
+	pad_mesh.top_radius = 11.4
+	pad_mesh.bottom_radius = 12.2
+	pad_mesh.height = 0.34
+	pad_mesh.radial_segments = 8
+
+	var pad_bronze := TorusMesh.new()
+	pad_bronze.inner_radius = 11.1
+	pad_bronze.outer_radius = 11.65
+	pad_bronze.rings = 16
+	pad_bronze.ring_segments = 8
+
+	for b in sim.map.bases:
+		var dir: Vector2 = b["dir"]
+		var perp := Vector2(-dir.y, dir.x)
+		var yaw := atan2(dir.x, dir.y)
+		var mid := dir * (ArenaMap.CENTER_RADIUS + lane_len * 0.5)
+
+		# Flagstone radial causeway
+		var lane := MeshInstance3D.new()
+		lane.mesh = lane_slab
+		lane.material_override = _stone_dark_mat
+		lane.position = Vector3(mid.x, 0.08, mid.y)
+		lane.rotation.y = yaw
+		add_child(lane)
+
+		# Brushed bronze lane edge curbs
+		for side: float in [-1.0, 1.0]:
+			var curb := MeshInstance3D.new()
+			curb.mesh = border_bar
+			curb.material_override = _bronze_mat
+			var cpos: Vector2 = mid + perp * (4.1 * side)
+			curb.position = Vector3(cpos.x, 0.12, cpos.y)
+			curb.rotation.y = yaw
+			add_child(curb)
+
+		# Glowing golden inlaid rune channel down the center of each lane!
+		var rune := MeshInstance3D.new()
+		rune.mesh = rune_strip
+		rune.material_override = _gold_rune_mat
+		rune.position = Vector3(mid.x, 0.11, mid.y)
+		rune.rotation.y = yaw
+		add_child(rune)
+
+		# Octagonal Base Sanctuary Platform + Bronze Rim + Team Glow Ring
+		var cp: Vector2 = b["core_pos"]
+		var pad := MeshInstance3D.new()
+		pad.mesh = pad_mesh
+		pad.material_override = _stone_dark_mat
+		pad.position = Vector3(cp.x, 0.17, cp.y)
+		add_child(pad)
+
+		var pb := MeshInstance3D.new()
+		pb.mesh = pad_bronze
+		pb.material_override = _bronze_mat
+		pb.scale = Vector3(1.0, 0.32, 1.0)
+		pb.position = Vector3(cp.x, 0.36, cp.y)
+		add_child(pb)
+
+		var pcol: Color = FactionData.PLAYER_COLORS[int(b["player_id"])]["color"]
+		var rmat := StandardMaterial3D.new()
+		rmat.albedo_color = pcol
+		rmat.emission_enabled = true
+		rmat.emission = pcol
+		rmat.emission_energy_multiplier = 1.5
+
+		var tring := TorusMesh.new()
+		tring.inner_radius = 9.4
+		tring.outer_radius = 9.85
+		tring.rings = 24
+		tring.ring_segments = 8
+		var tmesh := MeshInstance3D.new()
+		tmesh.mesh = tring
+		tmesh.material_override = rmat
+		tmesh.scale = Vector3(1.0, 0.25, 1.0)
+		tmesh.position = Vector3(cp.x, 0.36, cp.y)
+		add_child(tmesh)
+
+		# Forward Outpost Relay pad marker
+		var op: Vector2 = b["outpost_pos"]
+		var oring := TorusMesh.new()
+		oring.inner_radius = 2.5
+		oring.outer_radius = 2.9
+		oring.rings = 18
+		oring.ring_segments = 8
+		var omesh := MeshInstance3D.new()
+		omesh.mesh = oring
+		omesh.material_override = rmat
+		omesh.scale = Vector3(1.0, 0.25, 1.0)
+		omesh.position = Vector3(op.x, 0.18, op.y)
+		add_child(omesh)
+
+func _build_pillars(sim: GolemSim) -> void:
+	# Homeworld-themed Cover Pillars (Vaelora hex monoliths / Malakor jagged bone spires / Meridian armored bunkers)
+	var segs := 4 if _map_id == "meridian" else (5 if _map_id == "malakor" else 6)
+	var base_m := CylinderMesh.new()
+	base_m.top_radius = ArenaMap.PILLAR_RADIUS * 1.06
+	base_m.bottom_radius = ArenaMap.PILLAR_RADIUS * 1.15
+	base_m.height = 1.2 if _map_id == "meridian" else 1.1
+	base_m.radial_segments = segs
+
+	var shaft_m := CylinderMesh.new()
+	shaft_m.top_radius = ArenaMap.PILLAR_RADIUS * (0.28 if _map_id == "malakor" else (0.94 if _map_id == "meridian" else 0.82))
+	shaft_m.bottom_radius = ArenaMap.PILLAR_RADIUS * 0.96
+	shaft_m.height = 7.4 if _map_id == "malakor" else (3.6 if _map_id == "meridian" else 4.6)
+	shaft_m.radial_segments = segs
+
+	var glow_collar := CylinderMesh.new()
+	glow_collar.top_radius = ArenaMap.PILLAR_RADIUS * (0.65 if _map_id == "malakor" else 0.92)
+	glow_collar.bottom_radius = ArenaMap.PILLAR_RADIUS * (0.65 if _map_id == "malakor" else 0.92)
+	glow_collar.height = 0.45
+	glow_collar.radial_segments = segs
+
+	var crown_m := CylinderMesh.new()
+	crown_m.top_radius = ArenaMap.PILLAR_RADIUS * (0.05 if _map_id == "malakor" else 0.82)
+	crown_m.bottom_radius = ArenaMap.PILLAR_RADIUS * (0.45 if _map_id == "malakor" else 0.95)
+	crown_m.height = 2.1 if _map_id == "malakor" else 0.85
+	crown_m.radial_segments = segs
+
+	for p in sim.map.pillars:
+		var bs := MeshInstance3D.new()
+		bs.mesh = base_m
+		bs.material_override = _bronze_mat
+		bs.position = Vector3(p.x, 0.55, p.y)
+		add_child(bs)
+
+		var sh := MeshInstance3D.new()
+		sh.mesh = shaft_m
+		sh.material_override = _stone_dark_mat
+		sh.position = Vector3(p.x, 1.0 + shaft_m.height * 0.5, p.y)
+		add_child(sh)
+
+		var gl := MeshInstance3D.new()
+		gl.mesh = glow_collar
+		gl.material_override = _cyan_rune_mat
+		gl.position = Vector3(p.x, 1.0 + shaft_m.height * 0.78, p.y)
+		add_child(gl)
+
+		var cr := MeshInstance3D.new()
+		cr.mesh = crown_m
+		cr.material_override = _bronze_mat
+		cr.position = Vector3(p.x, 1.0 + shaft_m.height + crown_m.height * 0.4, p.y)
+		add_child(cr)
+
+func _build_floating_background_spires() -> void:
+	# Atmospheric floating monolith rocks drifting in the starry cosmic abyss around the island
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 404
+	var spire_top := CylinderMesh.new()
+	spire_top.top_radius = 4.5
+	spire_top.bottom_radius = 1.2
+	spire_top.height = 14.0
+	spire_top.radial_segments = 6
+
+	var obelisk := BoxMesh.new()
+	obelisk.size = Vector3(3.0, 9.5, 3.0)
+
+	for i in range(10):
+		var a := float(i) * (TAU / 10.0) + 0.18
+		var dist := rng.randf_range(122.0, 148.0)
+		var base_y := rng.randf_range(-16.0, 4.0)
+		var root := Node3D.new()
+		root.position = Vector3(cos(a) * dist, base_y, sin(a) * dist)
+		var sc := rng.randf_range(0.85, 1.45)
+		root.scale = Vector3(sc, sc, sc)
+
+		var rock := MeshInstance3D.new()
+		rock.mesh = spire_top
+		rock.material_override = _stone_dark_mat
+		root.add_child(rock)
+
+		var tower := MeshInstance3D.new()
+		tower.mesh = obelisk
+		tower.material_override = _bronze_mat
+		tower.position.y = 9.5
+		root.add_child(tower)
+
+		var gem := MeshInstance3D.new()
+		var gm := SphereMesh.new()
+		gm.radius = 0.85
+		gem.mesh = gm
+		gem.material_override = _cyan_rune_mat
+		gem.position.y = 15.0
+		root.add_child(gem)
+
+		add_child(root)
+		_floating_spires.append({"node": root, "base_y": base_y, "phase": float(i) * 1.1})
+
+func _build_rally_beacon(sim: GolemSim) -> void:
+	var human := sim.players[sim.human_slot]
+	_rally_beacon = Node3D.new()
+	_rally_mat = StandardMaterial3D.new()
+	_rally_mat.albedo_color = human.color
+	_rally_mat.emission_enabled = true
+	_rally_mat.emission = human.color
+	_rally_mat.emission_energy_multiplier = 2.0
+	_rally_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	_rally_mat.albedo_color.a = 0.8
+
+	var ring := MeshInstance3D.new()
+	var tm := TorusMesh.new()
+	tm.inner_radius = 0.9
+	tm.outer_radius = 1.15
+	tm.rings = 20
+	tm.ring_segments = 8
+	ring.mesh = tm
+	ring.material_override = _rally_mat
+	ring.scale = Vector3(1.0, 0.3, 1.0)
+	ring.position.y = 0.2
+	_rally_beacon.add_child(ring)
+
+	var pole := MeshInstance3D.new()
+	var pm := CylinderMesh.new()
+	pm.top_radius = 0.07
+	pm.bottom_radius = 0.07
+	pm.height = 2.6
+	pole.mesh = pm
+	pole.material_override = _rally_mat
+	pole.position.y = 1.3
+	_rally_beacon.add_child(pole)
+
+	var flag := MeshInstance3D.new()
+	var fm := PrismMesh.new()
+	fm.size = Vector3(1.0, 0.65, 0.12)
+	flag.mesh = fm
+	flag.material_override = _rally_mat
+	flag.position = Vector3(0.45, 2.25, 0.0)
+	flag.rotation.z = -PI * 0.5
+	_rally_beacon.add_child(flag)
+
+	add_child(_rally_beacon)
+
+func update_visuals(sim: GolemSim, dt: float) -> void:
+	_clock += dt
+
+	# Animate Center Citadel crystal, arcane halo, and ownership glow
+	var ccol := Color("#facc15")
+	if sim.center_owner_id >= 0:
+		ccol = sim.players[sim.center_owner_id].color
+	_center_ring_mat.albedo_color = ccol
+	_center_ring_mat.emission = ccol
+	_center_ring_mat.emission_energy_multiplier = 1.5 + sin(_clock * 3.0) * 0.45
+
+	if _center_crystal != null:
+		_center_crystal.rotation.y = _clock * 0.75
+		_center_crystal.position.y = 5.8 + sin(_clock * 2.2) * 0.38
+		_center_crystal_mat.albedo_color = ccol.lightened(0.2)
+		_center_crystal_mat.emission = ccol
+	if _center_outer_halo != null:
+		_center_outer_halo.rotation.y = -_clock * 0.55
+		_center_outer_halo.position.y = 5.2 + sin(_clock * 2.2 + 0.8) * 0.25
+
+	if sim.center_capture_progress > 0.01 and sim.center_capture_progress < 0.99:
+		_center_prog_ring.visible = true
+		var s := maxf(0.08, sim.center_capture_progress)
+		_center_prog_ring.scale = Vector3(s, 0.3, s)
+	else:
+		_center_prog_ring.visible = false
+
+	# Gentle drift on background cosmic spires
+	for sp in _floating_spires:
+		var n: Node3D = sp["node"]
+		n.position.y = float(sp["base_y"]) + sin(_clock * 0.65 + float(sp["phase"])) * 1.1
+
+	# Human rally beacon
+	var human := sim.players[sim.human_slot]
+	_rally_beacon.visible = human.alive
+	_rally_beacon.position = Vector3(human.rally_pos.x, 0.0, human.rally_pos.y)
+	_rally_beacon.rotation.y = _clock * 1.4

@@ -1,0 +1,44 @@
+[remap]
+
+importer="texture"
+type="CompressedTexture2D"
+uid="uid://cs7dcbvm1fosk"
+path.s3tc="res://.godot/imported/blade_ORM_01a25435-cde4-7817-9efa-fbfe54872ef5.jpg-ed0e25384c35f0fbc2029670a6b1c35e.s3tc.ctex"
+metadata={
+"imported_formats": ["s3tc_bptc"],
+"vram_texture": true
+}
+generator_parameters={
+"md5": "c32752daf6876087a9d09e7c688ee51d"
+}
+
+[deps]
+
+source_file="res://assets/models/blade_ORM_01a25435-cde4-7817-9efa-fbfe54872ef5.jpg"
+dest_files=["res://.godot/imported/blade_ORM_01a25435-cde4-7817-9efa-fbfe54872ef5.jpg-ed0e25384c35f0fbc2029670a6b1c35e.s3tc.ctex"]
+
+[params]
+
+compress/mode=2
+compress/high_quality=false
+compress/lossy_quality=0.7
+compress/uastc_level=0
+compress/rdo_quality_loss=0.0
+compress/hdr_compression=1
+compress/normal_map=0
+compress/channel_pack=0
+mipmaps/generate=true
+mipmaps/limit=-1
+roughness/mode=0
+roughness/src_normal=""
+process/channel_remap/red=0
+process/channel_remap/green=1
+process/channel_remap/blue=2
+process/channel_remap/alpha=3
+process/fix_alpha_border=true
+process/premult_alpha=false
+process/normal_map_invert_y=false
+process/hdr_as_srgb=false
+process/hdr_clamp_exposure=false
+process/size_limit=0
+detect_3d/compress_to=0

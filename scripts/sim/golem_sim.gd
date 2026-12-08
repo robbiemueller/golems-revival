@@ -1,0 +1,1320 @@
+class_name GolemSim
+extends RefCounted
+
+const SIM_HZ := 20.0
+const SIM_DT := 1.0 / SIM_HZ
+const MAX_UNITS_PER_PLAYER := 110
+
+const PERSONALITIES := [
+	"tactician", "center_lord", "rusher", "tactician",
+	"center_lord", "rusher", "tactician", "center_lord",
+]
+
+const SPREE_MILESTONES := [
+	{"kills": 50, "clip": "killing_spree", "label": "KILLING SPREE!"},
+	{"kills": 150, "clip": "rampage", "label": "RAMPAGE!"},
+	{"kills": 300, "clip": "dominating", "label": "DOMINATING!"},
+	{"kills": 500, "clip": "unstoppable", "label": "UNSTOPPABLE!"},
+	{"kills": 800, "clip": "godlike", "label": "GODLIKE!"},
+]
+
+class HeroBuild:
+	var max_hp_bonus: float = 0.0
+	var max_shield_bonus: float = 0.0
+	var damage_bonus: float = 0.0
+	var armor_bonus: float = 0.0
+	var move_speed_bonus: float = 0.0
+	var atk_speed_bonus: float = 0.0
+	var range_bonus: float = 0.0
+	var splash_bonus: float = 0.0
+	var chain_count: int = 0
+	var lifesteal: float = 0.0
+	var thorns: float = 0.0
+	var crit_chance: float = 0.0
+	var hero_slayer: float = 0.0
+	var nova_dmg: float = 0.0
+	var heal_pulse: float = 0.0
+	var martyr_dmg: float = 0.0
+	var aura_haste: float = 0.0
+	var aura_armor: float = 0.0
+	var aura_essence: float = 0.0
+	var scale_bonus: float = 0.0
+	var drafted_cards: Array[String] = []
+	var visual_tags: Dictionary = {} # tag -> true
+
+	func apply_card(card: Dictionary) -> void:
+		drafted_cards.append(str(card["id"]))
+		var vis: String = str(card.get("visual", ""))
+		if vis != "":
+			visual_tags[vis] = true
+		var eff: Dictionary = card.get("effects", {})
+		max_hp_bonus += float(eff.get("max_hp", 0.0))
+		max_shield_bonus += float(eff.get("max_shield", 0.0))
+		damage_bonus += float(eff.get("damage", 0.0))
+		armor_bonus += float(eff.get("armor", 0.0))
+		move_speed_bonus += float(eff.get("move_speed", 0.0))
+		atk_speed_bonus += float(eff.get("atk_speed", 0.0))
+		range_bonus += float(eff.get("range", 0.0))
+		splash_bonus += float(eff.get("splash", 0.0))
+		chain_count = maxi(chain_count, int(eff.get("chain_count", 0)))
+		lifesteal += float(eff.get("lifesteal", 0.0))
+		thorns += float(eff.get("thorns", 0.0))
+		crit_chance = minf(0.85, crit_chance + float(eff.get("crit_chance", 0.0)))
+		hero_slayer += float(eff.get("hero_slayer", 0.0))
+		nova_dmg += float(eff.get("nova_dmg", 0.0))
+		heal_pulse += float(eff.get("heal_pulse", 0.0))
+		martyr_dmg += float(eff.get("martyr_dmg", 0.0))
+		aura_haste += float(eff.get("aura_haste", 0.0))
+		aura_armor += float(eff.get("aura_armor", 0.0))
+		aura_essence += float(eff.get("aura_essence", 0.0))
+		scale_bonus = minf(1.1, scale_bonus + float(eff.get("scale", 0.0)))
+
+class UnitData:
+	var id: int
+	var owner: int
+	var team: int
+	var kind: String
+	var race_id: String = "aetherian"
+	var model_key: String = ""
+	var rps_role: String = ""
+	var tier: int = 1
+	var pos: Vector2
+	var prev_pos: Vector2
+	var vel: Vector2 = Vector2.ZERO
+	var facing: float = 0.0
+	var radius: float = 0.5
+	var hp: float = 100.0
+	var max_hp: float = 100.0
+	var shield: float = 0.0
+	var max_shield: float = 0.0
+	var shield_regen_delay: float = 0.0
+	var damage: float = 10.0
+	var armor: float = 0.0
+	var attack_range: float = 1.2
+	var attack_cd: float = 1.0
+	var attack_timer: float = 0.0
+	var move_speed: float = 4.5
+	var splash: float = 0.0
+	var is_structure: bool = false
+	var is_hero: bool = false
+	var kill_val: int = 1
+	var order: String = "idle"
+	var target_id: int = -1
+	var target_pos: Vector2 = Vector2.ZERO
+	var flash_timer: float = 0.0
+	var attack_anim: float = 0.0
+	var hit_counter: int = 0
+	var nova_timer: float = 5.0
+	var heal_timer: float = 5.0
+	var aura_haste_buff: float = 0.0
+	var aura_armor_buff: float = 0.0
+	var alive: bool = true
+
+class ProjectileData:
+	var id: int
+	var owner: int
+	var team: int
+	var attacker_role: String
+	var from_hero: bool = false
+	var pos: Vector2
+	var prev_pos: Vector2
+	var target_pos: Vector2
+	var target_id: int
+	var speed: float
+	var damage: float
+	var splash: float
+	var color: Color
+	var style: String
+	var alive: bool = true
+
+class PlayerData:
+	var id: int
+	var name: String
+	var race_id: String = "aetherian"
+	var trait_id: String = "arcane_aegis"
+	var team: int
+	var color: Color
+	var color_hex: String
+	var is_human: bool
+	var personality: String
+	var alive: bool = true
+	var kills: int = 0
+	var deaths: int = 0
+	var essence: float = 0.0 # Equal footing: 0 Essence at start!
+	var tier: int = 1
+	var active_line: String = "blade"
+	var has_chosen_start: bool = false
+	var spawn_timer: float = 0.4
+	var mini_spawn_timer: float = 6.0
+	var rally_pos: Vector2
+	var core_id: int = -1
+	var outpost_id: int = -1
+	var outpost_pos: Vector2
+	var shrine_pos: Vector2
+	# Hero Golem state
+	var hero_id: int = -1
+	var hero_respawn_timer: float = 0.0
+	var hero_build: HeroBuild = HeroBuild.new()
+	# Roguelike Draft state
+	var draft_choices: Array[Dictionary] = []
+	var draft_picked: bool = false
+	var draft_rerolls_left: int = 1
+	var bonus_rerolls: int = 0
+	var ai_draft_delay: float = 2.0
+	# Base Upgrades & stats
+	var upgrades := {"weapons": 0, "plating": 0, "cadence": 0, "outpost": 0}
+	var recent_kills: int = 0
+	var recent_kill_timer: float = 0.0
+	var highest_spree: int = 0
+	var unit_count: int = 0
+	var ai_decision_timer: float = 3.0
+	var ai_line_timer: float = 28.0
+	var ai_push_timer: float = 26.0
+
+var rng := RandomNumberGenerator.new()
+var map: ArenaMap
+var grid: SpatialGrid
+
+var mode: String = "ffa"
+var match_queue: String = "casual" # casual, ranked, custom
+var map_id: String = "vaelora"
+var human_race: String = "aetherian"
+var difficulty: String = "standard"
+var sudden_death_seconds: float = 1800.0
+var human_slot: int = 0
+var draft_schedule: Array[float] = []
+
+var tick: int = 0
+var elapsed_seconds: float = 0.0
+var prep_remaining: float = 10.0
+var battle_started: bool = false
+var sudden_death_active: bool = false
+var match_ended: bool = false
+var winner_team: int = -1
+var first_blood_taken: bool = false
+
+# Synchronized Roguelike Draft state
+var draft_active: bool = false
+var draft_round: int = 0
+var draft_time_remaining: float = 0.0
+var next_draft_index: int = 0
+
+var center_owner_id: int = -1
+var center_owner_team: int = -1
+var center_capturing_team: int = -1
+var center_capture_progress: float = 0.0
+var center_bonus_timer: float = 14.0
+
+var players: Array[PlayerData] = []
+var units: Array[UnitData] = []
+var projectiles: Array[ProjectileData] = []
+
+var _unit_by_id: Dictionary = {}
+var _next_id: int = 1
+var _cmd_queue: Array[Dictionary] = []
+var _events: Array[Dictionary] = []
+var _scratch_neighbors: Array = []
+
+func _init(config: Dictionary = {}) -> void:
+	rng.seed = int(config.get("seed", 1337))
+	mode = str(config.get("mode", "ffa"))
+	match_queue = str(config.get("match_queue", "casual"))
+	map_id = str(config.get("map_id", "vaelora"))
+	human_race = str(config.get("human_race", "aetherian"))
+	difficulty = str(config.get("difficulty", "standard"))
+	sudden_death_seconds = float(config.get("sudden_death_seconds", 1800.0))
+	human_slot = int(config.get("human_slot", 0))
+	prep_remaining = float(config.get("prep_seconds", 10.0))
+	battle_started = prep_remaining <= 0.0
+
+	if config.has("draft_schedule"):
+		for t in config["draft_schedule"]:
+			draft_schedule.append(float(t))
+	else:
+		for t in AscensionCards.DRAFT_TIMES:
+			draft_schedule.append(float(t))
+
+	map = ArenaMap.new(map_id)
+	grid = SpatialGrid.new()
+	_init_players()
+
+func _team_for_slot(slot: int) -> int:
+	if mode == "4v4":
+		return 0 if slot < 4 else 1
+	if mode == "2v2v2v2":
+		return slot / 2
+	return slot
+
+func _init_players() -> void:
+	var start_lines := ["blade", "hound", "ember", "bolt"]
+	var ai_races := RaceRegistry.get_starter_race_ids()
+	for i in range(8):
+		var b := map.bases[i]
+		var col_spec: Dictionary = FactionData.PLAYER_COLORS[i]
+		var is_hum := (i == human_slot)
+		var rid: String = human_race if is_hum else ai_races[(i + int(rng.seed % 3)) % ai_races.size()]
+		var r_spec := RaceRegistry.get_race(rid)
+
+		var p := PlayerData.new()
+		p.id = i
+		p.race_id = rid
+		p.trait_id = str(r_spec["trait_id"])
+		p.name = "You (%s)" % str(r_spec["short"]) if is_hum else "%s %s" % [col_spec["name"], str(r_spec["short"])]
+		p.team = _team_for_slot(i)
+		p.color = col_spec["color"]
+		p.color_hex = col_spec["hex"]
+		p.is_human = is_hum
+		p.personality = PERSONALITIES[i]
+		p.essence = 0.0
+		p.active_line = "blade" if is_hum else start_lines[i % 4]
+		p.has_chosen_start = false
+		p.rally_pos = b["rally_default"]
+		p.outpost_pos = b["outpost_pos"]
+		p.shrine_pos = b["shrine_pos"]
+		p.ai_decision_timer = 1.8 + float(i) * 0.65
+		p.ai_line_timer = 26.0 + float(i) * 4.0
+		p.ai_push_timer = 24.0 + float(i) * 3.5
+		players.append(p)
+
+		var core := spawn_unit(i, "core", b["core_pos"])
+		p.core_id = core.id
+		for py_pos in b["pylons"]:
+			spawn_unit(i, "pylon", py_pos)
+
+		# Every player awakens their shared Blank-Slate Base Hero Golem beside their Core!
+		var hero := spawn_unit(i, "hero_golem", b["spawn_pos"])
+		p.hero_id = hero.id
+
+func enqueue_command(cmd: Dictionary) -> void:
+	_cmd_queue.append(cmd)
+
+func consume_events() -> Array[Dictionary]:
+	if _events.is_empty():
+		return []
+	var copy := _events.duplicate()
+	_events.clear()
+	return copy
+
+func get_unit(uid: int) -> UnitData:
+	return _unit_by_id.get(uid, null)
+
+func get_next_draft_seconds() -> float:
+	if next_draft_index < draft_schedule.size():
+		return draft_schedule[next_draft_index]
+	return -1.0
+
+func step_draft(real_dt: float) -> void:
+	if not draft_active:
+		return
+	_process_commands()
+
+	# AI bots pick their preferred Ascension Card cleanly within 1.2s..3.5s
+	for p in players:
+		if not p.alive or p.is_human or p.draft_picked:
+			continue
+		p.ai_draft_delay -= real_dt
+		if p.ai_draft_delay <= 0.0:
+			var best_idx := _pick_best_ai_card(p)
+			_apply_draft_pick(p, best_idx)
+
+	draft_time_remaining = maxf(0.0, draft_time_remaining - real_dt)
+
+	var all_done := true
+	for p in players:
+		if p.alive and not p.draft_picked:
+			all_done = false
+			break
+
+	if all_done or draft_time_remaining <= 0.0:
+		# Auto-pick card 0 for anyone who timed out
+		for p in players:
+			if p.alive and not p.draft_picked and not p.draft_choices.is_empty():
+				_apply_draft_pick(p, 0)
+		draft_active = false
+		_events.append({"type": "draft_ended", "round": draft_round})
+
+func _start_synchronized_draft() -> void:
+	draft_active = true
+	draft_round += 1
+	draft_time_remaining = AscensionCards.DRAFT_PICK_SECONDS
+	for p in players:
+		if not p.alive:
+			p.draft_picked = true
+			continue
+		p.draft_picked = false
+		p.draft_rerolls_left = 1 + p.bonus_rerolls
+		p.bonus_rerolls = 0
+		p.ai_draft_delay = rng.randf_range(0.8, 2.6)
+		p.draft_choices = AscensionCards.roll_four_cards(rng, draft_round, _get_player_luck(p))
+	_events.append({"type": "draft_started", "round": draft_round})
+
+func _get_player_luck(p: PlayerData) -> float:
+	var luck := 0.0
+	if center_owner_id == p.id:
+		luck += 1.0
+	luck += minf(1.2, float(p.kills) / 250.0)
+	return luck
+
+func _pick_best_ai_card(p: PlayerData) -> int:
+	var best_i := 0
+	var best_score := -1.0
+	var rarity_val := {"common": 1.0, "rare": 2.2, "epic": 3.8, "mythic": 6.0}
+	for i in range(p.draft_choices.size()):
+		var c: Dictionary = p.draft_choices[i]
+		var sc: float = rarity_val.get(c["rarity"], 1.0) + rng.randf_range(0.0, 0.5)
+		if sc > best_score:
+			best_score = sc
+			best_i = i
+	return best_i
+
+func _apply_draft_pick(p: PlayerData, card_idx: int) -> void:
+	if p.draft_picked or card_idx < 0 or card_idx >= p.draft_choices.size():
+		return
+	var card: Dictionary = p.draft_choices[card_idx]
+	p.draft_picked = true
+	p.hero_build.apply_card(card)
+	_sync_hero_stats(p, true)
+	_events.append({
+		"type": "hero_ascended", "player_id": p.id,
+		"card_name": str(card["name"]), "rarity": str(card["rarity"]),
+	})
+
+func _sync_hero_stats(p: PlayerData, heal_gain: bool) -> void:
+	var hero := get_unit(p.hero_id)
+	if hero == null or not hero.alive:
+		return
+	var arch: Dictionary = FactionData.UNIT_ARCHETYPES["hero_golem"]
+	var hb := p.hero_build
+	var old_max_hp := hero.max_hp
+	var old_max_sh := hero.max_shield
+	hero.max_hp = roundf(float(arch["hp"]) + hb.max_hp_bonus)
+	hero.max_shield = roundf(float(arch["shield"]) + hb.max_shield_bonus)
+	if heal_gain:
+		hero.hp = minf(hero.max_hp, hero.hp + maxf(0.0, hero.max_hp - old_max_hp) + 120.0)
+		hero.shield = minf(hero.max_shield, hero.shield + maxf(0.0, hero.max_shield - old_max_sh) + 80.0)
+	hero.damage = roundf(float(arch["dmg"]) + hb.damage_bonus)
+	hero.armor = float(arch["armor"]) + hb.armor_bonus
+	hero.move_speed = float(arch["speed"]) + hb.move_speed_bonus
+	hero.attack_cd = maxf(0.28, float(arch["cd"]) / (1.0 + hb.atk_speed_bonus))
+	hero.attack_range = float(arch["range"]) + hb.range_bonus
+	hero.splash = float(arch["splash"]) + hb.splash_bonus
+	hero.radius = float(arch["radius"]) * (1.0 + hb.scale_bonus * 0.65)
+
+func step() -> void:
+	if match_ended or draft_active:
+		return
+	tick += 1
+
+	# 10-Second Starting-Unit Selection Prep Phase
+	if not battle_started:
+		_update_ai_prep()
+		_process_commands()
+		prep_remaining = maxf(0.0, prep_remaining - SIM_DT)
+		if prep_remaining <= 0.0:
+			battle_started = true
+			for p in players:
+				p.has_chosen_start = true
+				p.spawn_timer = 0.15
+			_events.append({"type": "battle_started"})
+		return
+
+	elapsed_seconds += SIM_DT
+
+	# Trigger Synchronized 4-Card Ascension Draft on Global Clock!
+	if next_draft_index < draft_schedule.size() and elapsed_seconds >= draft_schedule[next_draft_index]:
+		next_draft_index += 1
+		_start_synchronized_draft()
+		return
+
+	_update_ai()
+	_process_commands()
+
+	# Sudden Death check
+	if not sudden_death_active and sudden_death_seconds > 0.0 and elapsed_seconds >= sudden_death_seconds:
+		sudden_death_active = true
+		_events.append({"type": "sudden_death"})
+		_events.append({
+			"type": "announcer", "clip": "sudden_death", "player_id": -1,
+			"headline": "SUDDEN DEATH", "subtext": "Core shields failing • Center yield doubled!",
+			"priority": 95,
+		})
+
+	# Rebuild spatial grid & tick player/hero respawn timers
+	grid.clear()
+	for p in players:
+		p.unit_count = 0
+		if p.recent_kill_timer > 0.0:
+			p.recent_kill_timer -= SIM_DT
+			if p.recent_kill_timer <= 0.0:
+				p.recent_kills = 0
+		if p.alive:
+			p.essence += 1.2 * SIM_DT
+			# Hero Golem Respawn Timer (League / WC3 style)
+			if p.hero_respawn_timer > 0.0:
+				p.hero_respawn_timer = maxf(0.0, p.hero_respawn_timer - SIM_DT)
+				if p.hero_respawn_timer <= 0.0:
+					var base := map.bases[p.id]
+					var hero := spawn_unit(p.id, "hero_golem", base["spawn_pos"])
+					p.hero_id = hero.id
+					_sync_hero_stats(p, false)
+					hero.hp = hero.max_hp
+					hero.shield = hero.max_shield
+					_events.append({"type": "hero_respawned", "player_id": p.id, "pos": hero.pos})
+
+	for u in units:
+		if not u.alive:
+			continue
+		u.prev_pos = u.pos
+		u.aura_haste_buff = 0.0
+		u.aura_armor_buff = 0.0
+		if u.flash_timer > 0.0:
+			u.flash_timer = maxf(0.0, u.flash_timer - SIM_DT)
+		if u.attack_anim > 0.0:
+			u.attack_anim = maxf(0.0, u.attack_anim - SIM_DT)
+		if u.max_shield > 0.0 and u.shield < u.max_shield:
+			if sudden_death_active and u.kind == "core":
+				u.shield = maxf(0.0, u.shield - 25.0 * SIM_DT)
+			elif u.shield_regen_delay > 0.0:
+				u.shield_regen_delay -= SIM_DT
+			else:
+				var regen_rate := 0.075 if players[u.owner].trait_id == "arcane_aegis" else 0.05
+				u.shield = minf(u.max_shield, u.shield + u.max_shield * regen_rate * SIM_DT)
+		grid.insert(u)
+		if not u.is_structure and not u.is_hero:
+			players[u.owner].unit_count += 1
+
+	_apply_hero_auras_and_pulses()
+	_update_spawners()
+	_update_center()
+	_update_units()
+	_update_projectiles()
+	_compact_dead()
+	_check_victory()
+
+func _apply_hero_auras_and_pulses() -> void:
+	for p in players:
+		if not p.alive:
+			continue
+		var hero := get_unit(p.hero_id)
+		if hero == null or not hero.alive:
+			continue
+		var hb := p.hero_build
+
+		# Army Commander Auras (Haste & Armor)
+		if hb.aura_haste > 0.0 or hb.aura_armor > 0.0:
+			grid.query_radius(hero.pos, 13.0, _scratch_neighbors)
+			for ally_raw in _scratch_neighbors:
+				var ally: UnitData = ally_raw
+				if ally.team != hero.team or ally.is_structure:
+					continue
+				ally.aura_haste_buff = maxf(ally.aura_haste_buff, hb.aura_haste)
+				ally.aura_armor_buff = maxf(ally.aura_armor_buff, hb.aura_armor)
+
+		# Auto-trigger Frost / Cataclysm Nova Pulse
+		if hb.nova_dmg > 0.0:
+			hero.nova_timer -= SIM_DT
+			if hero.nova_timer <= 0.0:
+				hero.nova_timer = 5.5
+				var nova_r := 8.5 if hb.nova_dmg >= 150.0 else 6.2
+				var hit_any := false
+				grid.query_radius(hero.pos, nova_r, _scratch_neighbors)
+				for e_raw in _scratch_neighbors:
+					var e: UnitData = e_raw
+					if e.team == hero.team:
+						continue
+					hit_any = true
+					_apply_damage(e, hb.nova_dmg, p, hero)
+				if hit_any:
+					_events.append({
+						"type": "hit", "pos": hero.pos,
+						"color": Color("#fb923c") if hb.nova_dmg >= 150.0 else Color("#38bdf8"),
+						"radius": nova_r, "style": "blast",
+					})
+
+		# Auto-trigger Aegis Heal Pulse
+		if hb.heal_pulse > 0.0:
+			hero.heal_timer -= SIM_DT
+			if hero.heal_timer <= 0.0:
+				hero.heal_timer = 5.0
+				grid.query_radius(hero.pos, 11.0, _scratch_neighbors)
+				for a_raw in _scratch_neighbors:
+					var a: UnitData = a_raw
+					if a.team != hero.team or a.is_structure:
+						continue
+					a.shield = minf(a.max_shield, a.shield + hb.heal_pulse)
+					a.hp = minf(a.max_hp, a.hp + hb.heal_pulse * 0.5)
+				_events.append({
+					"type": "hit", "pos": hero.pos, "color": Color("#34d399"),
+					"radius": 9.5, "style": "blast",
+				})
+
+func _process_commands() -> void:
+	for cmd in _cmd_queue:
+		var pid: int = cmd.get("player_id", -1)
+		if pid < 0 or pid >= players.size():
+			continue
+		var p := players[pid]
+		if not p.alive:
+			continue
+		var ctype: String = cmd.get("type", "")
+		match ctype:
+			"draft_pick":
+				if draft_active:
+					_apply_draft_pick(p, int(cmd.get("card_index", 0)))
+			"draft_reroll":
+				if draft_active and not p.draft_picked and p.draft_rerolls_left > 0:
+					p.draft_rerolls_left -= 1
+					p.draft_choices = AscensionCards.roll_four_cards(rng, draft_round, _get_player_luck(p))
+			"set_spawn_line":
+				var line: String = cmd.get("line", "blade")
+				if FactionData.UNIT_ARCHETYPES.has(line):
+					p.active_line = line
+					p.has_chosen_start = true
+			"set_rally":
+				p.rally_pos = map.clamp_to_arena(cmd["pos"])
+			"move":
+				var tpos := map.clamp_to_arena(cmd["pos"])
+				for uid in cmd["unit_ids"]:
+					var u := get_unit(uid)
+					if u and u.alive and u.owner == pid and not u.is_structure:
+						u.order = "move"
+						u.target_id = -1
+						u.target_pos = tpos
+			"attack_move":
+				var tpos := map.clamp_to_arena(cmd["pos"])
+				for uid in cmd["unit_ids"]:
+					var u := get_unit(uid)
+					if u and u.alive and u.owner == pid and not u.is_structure:
+						u.order = "attack_move"
+						u.target_id = -1
+						u.target_pos = tpos
+			"attack_unit":
+				var target := get_unit(cmd["target_id"])
+				if target and target.alive and target.team != p.team:
+					for uid in cmd["unit_ids"]:
+						var u := get_unit(uid)
+						if u and u.alive and u.owner == pid and not u.is_structure:
+							u.order = "attack_unit"
+							u.target_id = target.id
+							u.target_pos = target.pos
+			"stop":
+				for uid in cmd["unit_ids"]:
+					var u := get_unit(uid)
+					if u and u.alive and u.owner == pid and not u.is_structure:
+						u.order = "idle"
+						u.target_id = -1
+			"hold":
+				for uid in cmd["unit_ids"]:
+					var u := get_unit(uid)
+					if u and u.alive and u.owner == pid and not u.is_structure:
+						u.order = "hold"
+						u.target_id = -1
+			"mass_attack":
+				var tpos := map.clamp_to_arena(cmd["pos"])
+				for u in units:
+					if u.alive and u.owner == pid and not u.is_structure:
+						u.order = "attack_move"
+						u.target_id = -1
+						u.target_pos = tpos + Vector2(rng.randf_range(-2.2, 2.2), rng.randf_range(-2.2, 2.2))
+			"buy_upgrade":
+				var upg_id: String = cmd.get("upgrade", "")
+				var spec := FactionData.get_upgrade_spec(upg_id)
+				if spec.is_empty():
+					continue
+				var lvl: int = p.upgrades[upg_id]
+				if lvl >= int(spec["max_lvl"]):
+					continue
+				var cost := FactionData.get_upgrade_cost(upg_id, lvl)
+				if p.essence < float(cost):
+					continue
+				p.essence -= float(cost)
+				p.upgrades[upg_id] = lvl + 1
+				if upg_id == "outpost":
+					_deploy_or_upgrade_outpost(p)
+				elif upg_id == "weapons" or upg_id == "plating":
+					_reapply_upgrades(p)
+	_cmd_queue.clear()
+
+func _deploy_or_upgrade_outpost(p: PlayerData) -> void:
+	var ex := get_unit(p.outpost_id)
+	if ex and ex.alive:
+		ex.max_hp += 450.0
+		ex.hp = minf(ex.max_hp, ex.hp + 450.0)
+		ex.max_shield += 250.0
+		ex.shield = minf(ex.max_shield, ex.shield + 250.0)
+	else:
+		var out := spawn_unit(p.id, "mini_factory", p.outpost_pos)
+		p.outpost_id = out.id
+
+func _reapply_upgrades(p: PlayerData) -> void:
+	var dmg_mult := 1.0 + float(p.upgrades["weapons"]) * 0.14
+	var hp_mult := 1.0 + float(p.upgrades["plating"]) * 0.12
+	var sh_mult := hp_mult
+	var bonus_arm := 0.0
+	if p.trait_id == "arcane_aegis":
+		sh_mult *= 1.25
+	elif p.trait_id == "predatory_frenzy":
+		hp_mult *= 1.18
+		sh_mult = 0.0
+	elif p.trait_id == "fortified_ordnance":
+		bonus_arm += 2.0
+	elif p.trait_id == "solar_radiance":
+		dmg_mult *= 1.12
+	elif p.trait_id == "permafrost_hull":
+		hp_mult *= 1.16
+		bonus_arm += 1.0
+
+	for u in units:
+		if not u.alive or u.owner != p.id or u.is_structure or u.is_hero:
+			continue
+		var arch: Dictionary = FactionData.UNIT_ARCHETYPES[u.kind]
+		var t_spec: Dictionary = FactionData.TIER_LADDER[u.tier - 1]
+		var new_hp := roundf(float(arch["hp"]) * float(t_spec["hp_mult"]) * hp_mult)
+		var new_sh := roundf(float(arch["shield"]) * float(t_spec["hp_mult"]) * sh_mult)
+		var ratio := u.hp / maxf(1.0, u.max_hp)
+		u.max_hp = new_hp
+		u.hp = maxf(1.0, roundf(new_hp * ratio))
+		u.max_shield = new_sh
+		u.shield = minf(u.shield, new_sh)
+		u.armor = float(arch["armor"]) + float(p.upgrades["plating"]) + bonus_arm
+		u.damage = roundf(float(arch["dmg"]) * float(t_spec["dmg_mult"]) * dmg_mult)
+
+func _update_spawners() -> void:
+	for p in players:
+		if not p.alive:
+			continue
+		var arch: Dictionary = FactionData.UNIT_ARCHETYPES[p.active_line]
+		var cadence := 1.0 + float(p.upgrades["cadence"]) * 0.10
+		p.spawn_timer -= SIM_DT * cadence
+		if p.spawn_timer <= 0.0:
+			p.spawn_timer = float(arch["interval"])
+			if p.unit_count < MAX_UNITS_PER_PLAYER:
+				var base := map.bases[p.id]
+				var batch := mini(int(arch["batch"]), MAX_UNITS_PER_PLAYER - p.unit_count)
+				for _k in range(batch):
+					var jitter := Vector2(rng.randf_range(-2.2, 2.2), rng.randf_range(-2.2, 2.2))
+					var u := spawn_unit(p.id, p.active_line, base["spawn_pos"] + jitter)
+					u.order = "attack_move"
+					u.target_pos = p.rally_pos + Vector2(rng.randf_range(-2.5, 2.5), rng.randf_range(-2.5, 2.5))
+
+		var outpost := get_unit(p.outpost_id)
+		if outpost and outpost.alive:
+			p.mini_spawn_timer -= SIM_DT * (1.0 + float(p.upgrades["outpost"] - 1) * 0.22)
+			if p.mini_spawn_timer <= 0.0:
+				p.mini_spawn_timer = 6.4
+				if p.unit_count < MAX_UNITS_PER_PLAYER:
+					var jitter := Vector2(rng.randf_range(-1.8, 1.8), rng.randf_range(-1.8, 1.8))
+					var u := spawn_unit(p.id, p.active_line, outpost.pos + jitter)
+					u.order = "attack_move"
+					u.target_pos = p.rally_pos
+
+func _update_center() -> void:
+	grid.query_radius(Vector2.ZERO, ArenaMap.CENTER_RADIUS, _scratch_neighbors)
+	var teams := {}
+	for u_raw in _scratch_neighbors:
+		var u: UnitData = u_raw
+		if u.is_structure:
+			continue
+		if not teams.has(u.team):
+			teams[u.team] = u.owner
+
+	if teams.size() == 1:
+		var sole_team: int = teams.keys()[0]
+		var lead_pid: int = teams[sole_team]
+		if center_owner_team != sole_team:
+			if center_capturing_team != sole_team:
+				center_capturing_team = sole_team
+				center_capture_progress = 0.0
+			center_capture_progress = minf(1.0, center_capture_progress + SIM_DT * 0.22)
+			if center_capture_progress >= 1.0:
+				center_owner_team = sole_team
+				center_owner_id = lead_pid
+				var owner_p := players[lead_pid]
+				owner_p.bonus_rerolls = mini(2, owner_p.bonus_rerolls + 1)
+				_events.append({"type": "center_captured", "player_id": lead_pid, "team": sole_team})
+				_events.append({
+					"type": "announcer", "clip": "center_captured", "player_id": lead_pid,
+					"headline": "CENTER CITADEL CAPTURED!",
+					"subtext": "%s gains +1 Draft Reroll & Higher Card Luck!" % owner_p.name,
+					"priority": 65,
+				})
+	elif teams.is_empty():
+		center_capture_progress = maxf(0.0, center_capture_progress - SIM_DT * 0.08)
+
+	if center_owner_id >= 0:
+		var owner_p := players[center_owner_id]
+		if not owner_p.alive:
+			center_owner_id = -1
+			center_owner_team = -1
+			center_capture_progress = 0.0
+			return
+		var sd_mult := 2.0 if sudden_death_active else 1.0
+		owner_p.essence += 5.5 * sd_mult * SIM_DT
+		center_bonus_timer -= SIM_DT * sd_mult
+		if center_bonus_timer <= 0.0:
+			center_bonus_timer = 14.0
+			if owner_p.unit_count < MAX_UNITS_PER_PLAYER:
+				var u := spawn_unit(owner_p.id, owner_p.active_line, Vector2(rng.randf_range(-2.5, 2.5), rng.randf_range(-2.5, 2.5)))
+				u.order = "attack_move"
+				u.target_pos = owner_p.rally_pos
+
+func _update_units() -> void:
+	const AGGRO_RANGE := 11.5
+	for u in units:
+		if not u.alive:
+			continue
+		var haste := 1.0 + u.aura_haste_buff
+		if u.attack_timer > 0.0:
+			u.attack_timer = maxf(0.0, u.attack_timer - SIM_DT * haste)
+
+		var target: UnitData = null
+		if u.target_id > 0:
+			var cand := get_unit(u.target_id)
+			if cand and cand.alive and cand.team != u.team:
+				target = cand
+			else:
+				u.target_id = -1
+
+		if target == null and u.order != "move":
+			var search_r := u.attack_range + 1.0 if (u.is_structure or u.order == "hold") else maxf(AGGRO_RANGE, u.attack_range + 2.5)
+			target = grid.find_nearest_enemy(u.pos, u.team, search_r)
+			if target:
+				u.target_id = target.id
+
+		var in_range := false
+		if target != null:
+			var delta := target.pos - u.pos
+			var edge_d := delta.length() - u.radius - target.radius
+			if edge_d <= u.attack_range:
+				in_range = true
+				u.facing = atan2(delta.x, delta.y)
+				if u.attack_timer <= 0.0:
+					_perform_attack(u, target)
+					u.attack_timer = u.attack_cd
+					u.attack_anim = 0.22
+			elif u.is_structure or u.order == "hold":
+				u.target_id = -1
+				target = null
+
+		if u.is_structure:
+			continue
+
+		var desired := Vector2.ZERO
+		var wants_move := false
+		var throttle := 1.0
+
+		if u.order == "move":
+			var d := u.pos.distance_to(u.target_pos)
+			if d > 1.8:
+				desired = map.steer_around_pillars(u.pos, u.target_pos)
+				throttle = clampf((d - 1.4) / 2.2, 0.25, 1.0)
+				wants_move = true
+			else:
+				u.order = "idle"
+		elif target != null and not in_range and u.order != "hold":
+			desired = (target.pos - u.pos).normalized()
+			wants_move = true
+		elif u.order == "attack_move" and not in_range:
+			var d := u.pos.distance_to(u.target_pos)
+			if d > 2.8:
+				desired = map.steer_around_pillars(u.pos, u.target_pos)
+				throttle = clampf((d - 2.2) / 2.5, 0.25, 1.0)
+				wants_move = true
+			else:
+				u.order = "idle"
+
+		var sep := Vector2.ZERO
+		grid.query_radius(u.pos, u.radius * 2.2, _scratch_neighbors)
+		for other_raw in _scratch_neighbors:
+			var other: UnitData = other_raw
+			if other.id == u.id:
+				continue
+			var diff: Vector2 = u.pos - other.pos
+			var min_d: float = u.radius + other.radius + 0.14
+			var d_sq: float = diff.length_squared()
+			if d_sq < min_d * min_d:
+				var dist: float = sqrt(d_sq)
+				var push: float = (min_d - dist) / min_d
+				if dist > 0.001:
+					var w: float = 2.2 if other.is_structure else 0.85
+					sep += (diff / dist) * (push * w)
+				else:
+					sep += Vector2(float((u.id % 5) - 2) * 0.15, float(((u.id >> 2) % 5) - 2) * 0.15)
+
+		var sep_scale := 2.4 if wants_move else 1.3
+		var target_vel := (desired * (u.move_speed * throttle) if wants_move else Vector2.ZERO) + sep * sep_scale
+		if target_vel.length() > u.move_speed:
+			target_vel = target_vel.normalized() * u.move_speed
+
+		u.vel = u.vel.lerp(target_vel, 0.45)
+		var spd := u.vel.length()
+		if spd > 0.22:
+			u.pos = map.push_out_of_obstacles(u.pos + u.vel * SIM_DT, u.radius)
+			if not in_range and wants_move and spd > 0.7:
+				u.facing = lerp_angle(u.facing, atan2(u.vel.x, u.vel.y), 0.35)
+		else:
+			u.vel = Vector2.ZERO
+
+func _perform_attack(attacker: UnitData, target: UnitData) -> void:
+	var owner_p := players[attacker.owner]
+	var arch: Dictionary = FactionData.UNIT_ARCHETYPES[attacker.kind]
+	var proj_style: String = arch["proj_style"]
+	var dmg := attacker.damage
+
+	# Hero Golem Crit & Hero/Core Slayer procs!
+	if attacker.is_hero:
+		attacker.hit_counter += 1
+		var hb := owner_p.hero_build
+		if hb.crit_chance > 0.0 and rng.randf() < hb.crit_chance:
+			dmg *= 2.0
+		if hb.hero_slayer > 0.0 and (target.is_hero or target.kind == "core"):
+			dmg *= (1.0 + hb.hero_slayer)
+		# If Prism Lance gave ranged attacks to Hero, fire glowing plasma bolts!
+		if attacker.attack_range >= 3.5:
+			proj_style = "plasma"
+
+		# Auto-trigger Chain Lightning bounce on every 3rd hit (or every hit at 5+ chains!)
+		if hb.chain_count > 0 and (hb.chain_count >= 5 or attacker.hit_counter % 3 == 0):
+			_trigger_chain_lightning(attacker, target, dmg * 0.65, hb.chain_count, owner_p)
+
+	if proj_style != "":
+		var proj := ProjectileData.new()
+		proj.id = _next_id
+		_next_id += 1
+		proj.owner = attacker.owner
+		proj.team = attacker.team
+		proj.attacker_role = attacker.rps_role
+		proj.from_hero = attacker.is_hero
+		proj.pos = attacker.pos
+		proj.prev_pos = attacker.pos
+		proj.target_pos = target.pos
+		proj.target_id = target.id
+		proj.speed = float(arch["proj_speed"]) if float(arch["proj_speed"]) > 0.0 else 26.0
+		proj.damage = dmg
+		proj.splash = attacker.splash
+		proj.color = owner_p.color
+		proj.style = proj_style
+		projectiles.append(proj)
+	else:
+		var rps_mult := FactionData.get_rps_multiplier(attacker.rps_role, target.rps_role)
+		if attacker.splash > 0.0:
+			grid.query_radius(target.pos, attacker.splash, _scratch_neighbors)
+			for v_raw in _scratch_neighbors:
+				var v: UnitData = v_raw
+				if v.team == attacker.team:
+					continue
+				var mult := 1.0 if v.id == target.id else 0.6
+				var rm := FactionData.get_rps_multiplier(attacker.rps_role, v.rps_role)
+				_apply_damage(v, dmg * mult * rm, owner_p, attacker)
+		else:
+			_apply_damage(target, dmg * rps_mult, owner_p, attacker)
+		_events.append({
+			"type": "hit", "pos": target.pos, "color": owner_p.color,
+			"radius": maxf(0.6, attacker.splash),
+			"style": "blast" if attacker.splash >= 1.8 else "spark",
+		})
+
+func _trigger_chain_lightning(hero: UnitData, first_target: UnitData, bounce_dmg: float, hops: int, owner_p: PlayerData) -> void:
+	var hit_ids := {}
+	var cur := first_target
+	var prev_pos := hero.pos
+	var cur_dmg := bounce_dmg
+	for _h in range(hops):
+		if cur == null or not cur.alive:
+			break
+		hit_ids[cur.id] = true
+		_apply_damage(cur, cur_dmg, owner_p, hero)
+		_events.append({"type": "hit", "pos": cur.pos, "color": Color("#38bdf8"), "radius": 0.9, "style": "spark"})
+		prev_pos = cur.pos
+		cur_dmg *= 0.8
+		var next_t: UnitData = null
+		var best_d := 6.5 * 6.5
+		grid.query_radius(prev_pos, 6.5, _scratch_neighbors)
+		for cand_raw in _scratch_neighbors:
+			var cand: UnitData = cand_raw
+			if cand.team == hero.team or hit_ids.has(cand.id):
+				continue
+			var d_sq := cand.pos.distance_squared_to(prev_pos)
+			if d_sq < best_d:
+				best_d = d_sq
+				next_t = cand
+		cur = next_t
+
+func _update_projectiles() -> void:
+	for p in projectiles:
+		if not p.alive:
+			continue
+		p.prev_pos = p.pos
+		var t_unit := get_unit(p.target_id)
+		if t_unit and t_unit.alive:
+			p.target_pos = t_unit.pos
+
+		var delta := p.target_pos - p.pos
+		var dist := delta.length()
+		var step_d := p.speed * SIM_DT
+		if dist <= step_d + 0.35:
+			p.pos = p.target_pos
+			p.alive = false
+			var owner_p := players[p.owner]
+			var hero_src := get_unit(owner_p.hero_id) if p.from_hero else null
+			if p.splash > 0.0:
+				grid.query_radius(p.pos, p.splash, _scratch_neighbors)
+				for v_raw in _scratch_neighbors:
+					var v: UnitData = v_raw
+					if v.team == p.team:
+						continue
+					var d: float = v.pos.distance_to(p.pos)
+					var falloff: float = maxf(0.4, 1.0 - d / (p.splash * 1.15))
+					var rm := FactionData.get_rps_multiplier(p.attacker_role, v.rps_role)
+					_apply_damage(v, p.damage * falloff * rm, owner_p, hero_src)
+				_events.append({
+					"type": "hit", "pos": p.pos, "color": p.color,
+					"radius": p.splash, "style": "blast",
+				})
+			elif t_unit and t_unit.alive:
+				var rm := FactionData.get_rps_multiplier(p.attacker_role, t_unit.rps_role)
+				_apply_damage(t_unit, p.damage * rm, owner_p, hero_src)
+				_events.append({
+					"type": "hit", "pos": t_unit.pos, "color": p.color,
+					"radius": 0.65, "style": "spark",
+				})
+		else:
+			p.pos += (delta / dist) * step_d
+
+func _apply_damage(victim: UnitData, raw_dmg: float, attacker: PlayerData, attacker_unit: UnitData = null) -> void:
+	if not victim.alive:
+		return
+	var eff_raw := raw_dmg
+	# Meridian Directorate Racial Trait: Fortified Ordnance (+18% vs Structures & Vanguards)
+	if attacker.trait_id == "fortified_ordnance" and (victim.is_structure or victim.rps_role == "vanguard"):
+		eff_raw *= 1.18
+
+	var eff_armor := victim.armor + victim.aura_armor_buff
+	var dmg := maxf(2.0, eff_raw - eff_armor)
+	victim.flash_timer = 0.14
+	victim.shield_regen_delay = 4.5
+
+	# Hero Lifesteal + Nocthral Brood Predatory Frenzy Lifesteal (16% on army hits)
+	if attacker_unit != null and attacker_unit.alive:
+		if attacker_unit.is_hero:
+			var ls := attacker.hero_build.lifesteal
+			if ls > 0.0:
+				attacker_unit.hp = minf(attacker_unit.max_hp, attacker_unit.hp + dmg * ls)
+		elif not attacker_unit.is_structure and attacker.trait_id == "predatory_frenzy":
+			attacker_unit.hp = minf(attacker_unit.max_hp, attacker_unit.hp + dmg * 0.16)
+
+	# Hero Thorns Reflect proc
+	if victim.is_hero and attacker_unit != null and attacker_unit.alive and not attacker_unit.is_structure:
+		var vp := players[victim.owner]
+		if vp.hero_build.thorns > 0.0:
+			var ref_dmg := dmg * vp.hero_build.thorns
+			attacker_unit.hp -= ref_dmg
+			if attacker_unit.hp <= 0.0:
+				attacker_unit.hp = 0.0
+				attacker_unit.alive = false
+				_on_unit_killed(attacker_unit, vp)
+
+	if victim.shield > 0.0:
+		var absorbed := minf(victim.shield, dmg)
+		victim.shield -= absorbed
+		dmg -= absorbed
+	if dmg > 0.0:
+		victim.hp -= dmg
+	if victim.hp <= 0.0:
+		victim.hp = 0.0
+		victim.alive = false
+		_on_unit_killed(victim, attacker)
+
+func _on_unit_killed(victim: UnitData, killer: PlayerData) -> void:
+	var vp := players[victim.owner]
+	vp.deaths += 1
+	_events.append({
+		"type": "unit_died", "pos": victim.pos, "color": vp.color,
+		"radius": victim.radius, "is_structure": victim.is_structure, "is_hero": victim.is_hero,
+	})
+
+	# Volatile Martyrs proc when an ally dies near their Hero Golem!
+	if not victim.is_structure and not victim.is_hero and vp.hero_build.martyr_dmg > 0.0:
+		var v_hero := get_unit(vp.hero_id)
+		if v_hero != null and v_hero.alive and v_hero.pos.distance_to(victim.pos) <= 14.0:
+			grid.query_radius(victim.pos, 3.2, _scratch_neighbors)
+			for e_raw in _scratch_neighbors:
+				var e: UnitData = e_raw
+				if e.team != vp.team:
+					_apply_damage(e, vp.hero_build.martyr_dmg, vp)
+			_events.append({"type": "hit", "pos": victim.pos, "color": Color("#fb923c"), "radius": 3.2, "style": "blast"})
+
+	killer.kills += victim.kill_val
+	var ess_gain := float(victim.kill_val * 10)
+	# Essence Tithe / Sovereign Command Aura bonus
+	if killer.hero_build.aura_essence > 0.0:
+		var k_hero := get_unit(killer.hero_id)
+		if k_hero != null and k_hero.alive and k_hero.pos.distance_to(victim.pos) <= 16.0:
+			ess_gain += killer.hero_build.aura_essence
+	killer.essence += ess_gain
+
+	# Hero Golem Slain -> Big Bounty + Scaling Respawn Timer!
+	if victim.is_hero:
+		killer.essence += 140.0
+		vp.hero_id = -1
+		vp.hero_respawn_timer = minf(45.0, 15.0 + floorf(elapsed_seconds / 90.0) * 5.0)
+		_events.append({
+			"type": "hero_slain", "victim_id": vp.id, "killer_id": killer.id,
+			"respawn": vp.hero_respawn_timer,
+		})
+		_events.append({
+			"type": "announcer", "clip": "mega_kill", "player_id": killer.id,
+			"headline": "HERO GOLEM SLAIN!",
+			"subtext": "%s slew %s's Primordial Golem (+140 Essence)" % [killer.name, vp.name],
+			"priority": 78,
+		})
+
+	if not first_blood_taken and not victim.is_structure:
+		first_blood_taken = true
+		_events.append({
+			"type": "announcer", "clip": "first_blood", "player_id": killer.id,
+			"headline": "FIRST BLOOD!", "subtext": "%s draws first blood" % killer.name,
+			"priority": 80,
+		})
+
+	if killer.is_human and not victim.is_structure:
+		killer.recent_kills += 1
+		killer.recent_kill_timer = 4.2
+		match killer.recent_kills:
+			2: _events.append({"type": "announcer", "clip": "double_kill", "player_id": killer.id, "headline": "DOUBLE KILL!", "priority": 30})
+			4: _events.append({"type": "announcer", "clip": "multi_kill", "player_id": killer.id, "headline": "MULTI KILL!", "priority": 40})
+			7: _events.append({"type": "announcer", "clip": "mega_kill", "player_id": killer.id, "headline": "MEGA KILL!", "priority": 52})
+			12: _events.append({"type": "announcer", "clip": "ultra_kill", "player_id": killer.id, "headline": "ULTRA KILL!", "priority": 68})
+			20: _events.append({"type": "announcer", "clip": "monster_kill", "player_id": killer.id, "headline": "M-M-MONSTER KILL!", "priority": 85})
+
+	for sp in SPREE_MILESTONES:
+		if killer.kills >= int(sp["kills"]) and killer.highest_spree < int(sp["kills"]):
+			killer.highest_spree = int(sp["kills"])
+			if killer.is_human or int(sp["kills"]) >= 300:
+				_events.append({
+					"type": "announcer", "clip": sp["clip"], "player_id": killer.id,
+					"headline": sp["label"], "subtext": "%s reached %d kills!" % [killer.name, int(sp["kills"])],
+					"priority": 62,
+				})
+
+	for i in range(FactionData.TIER_LADDER.size() - 1, -1, -1):
+		var ts: Dictionary = FactionData.TIER_LADDER[i]
+		if killer.kills >= int(ts["kills"]):
+			var new_t: int = ts["tier"]
+			if new_t > killer.tier:
+				killer.tier = new_t
+				killer.bonus_rerolls = mini(2, killer.bonus_rerolls + 1)
+				_events.append({"type": "tier_up", "player_id": killer.id, "tier": new_t, "title": ts["title"]})
+				if killer.is_human:
+					_events.append({
+						"type": "announcer", "clip": "tier_up", "player_id": killer.id,
+						"headline": "TIER %d UNLOCKED!" % new_t,
+						"subtext": "%s Constructs online (+1 Draft Reroll)" % ts["title"],
+						"priority": 72,
+					})
+			break
+
+	if victim.kind == "core":
+		vp.alive = false
+		killer.essence += 320.0
+		_events.append({"type": "core_destroyed", "victim_id": vp.id, "killer_id": killer.id, "pos": victim.pos})
+		_events.append({
+			"type": "announcer",
+			"clip": "defeat" if vp.is_human else "core_destroyed",
+			"player_id": killer.id,
+			"headline": "YOUR CORE HAS FALLEN" if vp.is_human else "GOLEM CORE DESTROYED!",
+			"subtext": "%s eliminated %s (+320 Essence)" % [killer.name, vp.name],
+			"priority": 92,
+		})
+		for u in units:
+			if u.alive and u.owner == vp.id and u.is_structure:
+				u.alive = false
+				_events.append({
+					"type": "unit_died", "pos": u.pos, "color": vp.color,
+					"radius": u.radius, "is_structure": true, "is_hero": false,
+				})
+
+func _update_ai_prep() -> void:
+	var lines := ["blade", "hound", "ember", "bolt"]
+	for p in players:
+		if not p.alive or p.is_human or p.has_chosen_start:
+			continue
+		p.ai_decision_timer -= SIM_DT
+		if p.ai_decision_timer <= 0.0:
+			var pick: String = lines[rng.randi() % 4]
+			if p.personality == "rusher" and rng.randf() < 0.6:
+				pick = "hound" if rng.randf() < 0.5 else "blade"
+			elif p.personality == "center_lord" and rng.randf() < 0.6:
+				pick = "ember" if rng.randf() < 0.5 else "blade"
+			enqueue_command({"type": "set_spawn_line", "player_id": p.id, "line": pick})
+			p.ai_decision_timer = 3.0
+
+func _update_ai() -> void:
+	var tempo := 0.78 if difficulty == "brutal" else (1.65 if difficulty == "relaxed" else 1.0)
+	var lines := ["blade", "hound", "ember", "bolt"]
+	for p in players:
+		if not p.alive or p.is_human:
+			continue
+		p.ai_decision_timer -= SIM_DT
+		p.ai_line_timer -= SIM_DT
+		p.ai_push_timer -= SIM_DT
+
+		if p.ai_line_timer <= 0.0:
+			p.ai_line_timer = rng.randf_range(22.0, 38.0) * tempo
+			var pick: String = lines[rng.randi() % 4]
+			if pick != p.active_line:
+				enqueue_command({"type": "set_spawn_line", "player_id": p.id, "line": pick})
+
+		if p.ai_decision_timer <= 0.0:
+			p.ai_decision_timer = rng.randf_range(2.6, 4.5) * tempo
+			var order := ["weapons", "plating", "cadence", "outpost"]
+			if p.personality == "rusher":
+				order = ["cadence", "weapons", "outpost", "plating"]
+			elif p.personality == "center_lord":
+				order = ["plating", "weapons", "outpost", "cadence"]
+			for uid in order:
+				var spec := FactionData.get_upgrade_spec(uid)
+				var lvl: int = p.upgrades[uid]
+				if lvl >= int(spec["max_lvl"]):
+					continue
+				if p.essence >= float(FactionData.get_upgrade_cost(uid, lvl)):
+					enqueue_command({"type": "buy_upgrade", "player_id": p.id, "upgrade": uid})
+					break
+
+		if p.ai_push_timer <= 0.0:
+			p.ai_push_timer = rng.randf_range(14.0, 24.0) * tempo
+			var my_core_pos: Vector2 = map.bases[p.id]["core_pos"]
+			var threat: UnitData = null
+			for u in units:
+				if u.alive and u.team != p.team and not u.is_structure:
+					if u.pos.distance_squared_to(my_core_pos) < 22.0 * 22.0:
+						threat = u
+						break
+			if threat != null:
+				enqueue_command({"type": "mass_attack", "player_id": p.id, "pos": threat.pos})
+				continue
+
+			if p.unit_count < 10:
+				continue
+			var enemies: Array[PlayerData] = []
+			for other in players:
+				if other.alive and other.team != p.team:
+					enemies.append(other)
+			if enemies.is_empty():
+				continue
+
+			var center_chance := 0.72 if p.personality == "center_lord" else (0.35 if p.personality == "rusher" else 0.55)
+			if rng.randf() < center_chance:
+				enqueue_command({
+					"type": "mass_attack", "player_id": p.id,
+					"pos": Vector2(rng.randf_range(-6.0, 6.0), rng.randf_range(-6.0, 6.0)),
+				})
+			elif p.unit_count >= 16:
+				var tgt := enemies[rng.randi() % enemies.size()]
+				enqueue_command({
+					"type": "mass_attack", "player_id": p.id,
+					"pos": map.bases[tgt.id]["core_pos"],
+				})
+
+func _compact_dead() -> void:
+	var alive_u: Array[UnitData] = []
+	for u in units:
+		if u.alive:
+			alive_u.append(u)
+		else:
+			_unit_by_id.erase(u.id)
+	units = alive_u
+
+	var alive_p: Array[ProjectileData] = []
+	for p in projectiles:
+		if p.alive:
+			alive_p.append(p)
+	projectiles = alive_p
+
+func _check_victory() -> void:
+	var alive_teams := {}
+	for p in players:
+		if p.alive:
+			alive_teams[p.team] = true
+	if alive_teams.size() <= 1:
+		match_ended = true
+		winner_team = alive_teams.keys()[0] if alive_teams.size() == 1 else -1
+		var human := players[human_slot]
+		var won := (human.team == winner_team)
+		_events.append({"type": "match_ended", "winner_team": winner_team})
+		_events.append({
+			"type": "announcer", "clip": "victory" if won else "defeat",
+			"player_id": human_slot,
+			"headline": "VICTORY!" if won else "DEFEAT",
+			"subtext": "Total Golem Domination" if won else "Your Core has fallen",
+			"priority": 100,
+		})
+
+func spawn_unit(owner_id: int, kind: String, pos: Vector2) -> UnitData:
+	var p := players[owner_id]
+	var arch: Dictionary = FactionData.UNIT_ARCHETYPES[kind]
+	var t_spec: Dictionary = FactionData.TIER_LADDER[p.tier - 1]
+	var is_struct: bool = arch["structure"]
+	var is_hero: bool = bool(arch.get("is_hero", false))
+	var dmg_mult := 1.0 if (is_struct or is_hero) else float(t_spec["dmg_mult"]) * (1.0 + float(p.upgrades["weapons"]) * 0.14)
+	var hp_mult := 1.0 if (is_struct or is_hero) else float(t_spec["hp_mult"]) * (1.0 + float(p.upgrades["plating"]) * 0.12)
+	var sh_mult := hp_mult
+	var spd_mult := 1.0
+	var cd_mult := 1.0
+	var bonus_arm := 0.0
+
+	if not is_struct and not is_hero:
+		match p.trait_id:
+			"arcane_aegis":
+				sh_mult *= 1.25
+			"predatory_frenzy":
+				hp_mult *= 1.18
+				sh_mult = 0.0
+				spd_mult *= 1.14
+			"fortified_ordnance":
+				bonus_arm += 2.0
+			"solar_radiance":
+				dmg_mult *= 1.12
+			"permafrost_hull":
+				hp_mult *= 1.16
+				bonus_arm += 1.0
+			"entropy_rush":
+				cd_mult *= 0.87
+				spd_mult *= 1.08
+
+	var u := UnitData.new()
+	u.id = _next_id
+	_next_id += 1
+	u.owner = owner_id
+	u.team = p.team
+	u.kind = kind
+	u.race_id = p.race_id
+	if is_hero:
+		u.model_key = kind
+	elif is_struct:
+		u.model_key = str(RaceRegistry.get_structure_spec(p.race_id, kind).get("model", kind))
+	else:
+		u.model_key = str(RaceRegistry.get_unit_spec(p.race_id, kind).get("model", kind))
+	u.rps_role = str(arch.get("rps_role", ""))
+	u.tier = p.tier
+	u.pos = map.push_out_of_obstacles(pos, float(arch["radius"]))
+	u.prev_pos = u.pos
+	u.facing = atan2(-u.pos.x, -u.pos.y)
+	u.radius = float(arch["radius"]) * (1.0 if (is_struct or is_hero) else minf(1.25, float(t_spec["scale"])))
+	u.max_hp = roundf(float(arch["hp"]) * hp_mult)
+	u.hp = u.max_hp
+	u.max_shield = roundf(float(arch["shield"]) * sh_mult)
+	u.shield = u.max_shield
+	u.damage = roundf(float(arch["dmg"]) * dmg_mult)
+	u.armor = float(arch["armor"]) + (0.0 if (is_struct or is_hero) else float(p.upgrades["plating"]) + bonus_arm)
+	u.attack_range = float(arch["range"])
+	u.attack_cd = float(arch["cd"]) * cd_mult
+	u.move_speed = float(arch["speed"]) * spd_mult
+	u.splash = float(arch["splash"])
+	u.is_structure = is_struct
+	u.is_hero = is_hero
+	u.kill_val = int(arch["kill_val"])
+
+	units.append(u)
+	_unit_by_id[u.id] = u
+	return u

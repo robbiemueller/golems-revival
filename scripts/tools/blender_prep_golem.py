@@ -1,0 +1,181 @@
+"""
+Automated Headless Blender 5.3 Prep Pipeline for Tripo .glb Models -> Godot 4.
+
+Usage:
+  "C:\\Program Files\\Blender Foundation\\Blender 5.3\\blender.exe" --background --python scripts/tools/blender_prep_golem.py
+
+Reads raw Tripo .glb files from:   assets/models-raw/<kind>.glb
+Exports game-ready .glb files to:  assets/models/<kind>.glb
+
+What it does automatically for every model:
+  1. Clears default scene and imports raw .glb
+  2. Centers XY bounding box to (0, 0) and places feet/base squarely at Z = 0
+  3. Normalizes exact RTS target height (core: 6.0m, pylon: 3.6m, blade: 2.0m, etc.)
+  4. Smart-decimates heavy Tripo meshes to RTS-friendly triangle budgets (800-unit 60 FPS!)
+  5. Applies all transforms cleanly and exports glTF Binary (.glb) with embedded PBR textures
+"""
+import os
+import sys
+import bpy
+from mathutils import Vector
+
+REPO_ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
+RAW_DIR = os.path.join(REPO_ROOT, "assets", "models-raw")
+OUT_DIR = os.path.join(REPO_ROOT, "assets", "models")
+
+# Exact metric heights & RTS triangle budgets matching Golems Revival arena scale
+SPECS = {
+    "core":                {"height": 6.0,  "max_tris": 10000},
+    "pylon":               {"height": 3.6,  "max_tris": 6000},
+    "mini_factory":        {"height": 3.4,  "max_tris": 6500},
+    "hero_golem":          {"height": 2.85, "max_tris": 7000},
+    # Starter Race #1: The Aetherian Conclave
+    "blade":               {"height": 2.0,  "max_tris": 6000},
+    "hound":               {"height": 1.25, "max_tris": 5000},
+    "ember":               {"height": 2.15, "max_tris": 6500},
+    "bolt":                {"height": 1.85, "max_tris": 6000},
+    # Starter Race #2: The Nocthral Brood (Gothic Alien Beasts)
+    "nocthral_ravager":    {"height": 2.15, "max_tris": 6000},
+    "nocthral_skitter":    {"height": 1.20, "max_tris": 5000},
+    "nocthral_blightmaw":  {"height": 2.10, "max_tris": 6500},
+    "nocthral_spinefiend": {"height": 2.05, "max_tris": 6000},
+    # Starter Race #3: The Meridian Directorate (Alternate-Universe Humans)
+    "meridian_trooper":    {"height": 1.95, "max_tris": 6000},
+    "meridian_striker":    {"height": 1.35, "max_tris": 5500},
+    "meridian_pyromech":   {"height": 2.25, "max_tris": 6500},
+    "meridian_strider":    {"height": 2.30, "max_tris": 6000},
+    # Race-specific base structures
+    "aetherian_outpost":   {"height": 3.4,  "max_tris": 6500},
+    "nocthral_core":       {"height": 6.2,  "max_tris": 10000},
+    "nocthral_pylon":      {"height": 3.8,  "max_tris": 6000},
+    "nocthral_outpost":    {"height": 3.0,  "max_tris": 6500},
+    "meridian_core":       {"height": 5.6,  "max_tris": 10000},
+    "meridian_pylon":      {"height": 3.2,  "max_tris": 6000},
+    "meridian_outpost":    {"height": 3.0,  "max_tris": 6500},
+}
+
+# Accept common Tripo download filenames too (e.g. blade_golem.glb -> blade.glb)
+ALIASES = {
+    "golem_core": "core",
+    "defense_pylon": "pylon",
+    "blade_golem": "blade",
+    "hound_golem": "hound",
+    "ember_golem": "ember",
+    "bolt_golem": "bolt",
+}
+
+
+def reset_scene():
+    bpy.ops.wm.read_factory_settings(use_empty=True)
+
+
+def get_world_bbox(mesh_objs):
+    min_v = Vector((float("inf"), float("inf"), float("inf")))
+    max_v = Vector((float("-inf"), float("-inf"), float("-inf")))
+    for obj in mesh_objs:
+        for corner in obj.bound_box:
+            wc = obj.matrix_world @ Vector(corner)
+            min_v.x = min(min_v.x, wc.x)
+            min_v.y = min(min_v.y, wc.y)
+            min_v.z = min(min_v.z, wc.z)
+            max_v.x = max(max_v.x, wc.x)
+            max_v.y = max(max_v.y, wc.y)
+            max_v.z = max(max_v.z, wc.z)
+    return min_v, max_v
+
+
+def count_tris(mesh_objs):
+    total = 0
+    for obj in mesh_objs:
+        mesh = obj.data
+        for poly in mesh.polygons:
+            total += max(1, len(poly.vertices) - 2)
+    return total
+
+
+def process_model(in_path: str, kind: str):
+    spec = SPECS.get(kind, {"height": 2.0, "max_tris": 6500})
+    out_path = os.path.join(OUT_DIR, f"{kind}.glb")
+    print(f"[BlenderPrep] Processing {os.path.basename(in_path)} -> {kind}.glb (target H={spec['height']}m)")
+
+    reset_scene()
+    bpy.ops.import_scene.gltf(filepath=in_path)
+    bpy.context.view_layer.update()
+
+    mesh_objs = [o for o in bpy.context.scene.objects if o.type == "MESH"]
+    if not mesh_objs:
+        print(f"  [WARN] No mesh objects found in {in_path}, skipping.")
+        return
+
+    # Decimate heavy meshes gently while preserving UVs (skip if rigged/armature present to avoid skin corruption)
+    has_armature = any(o.type == "ARMATURE" for o in bpy.context.scene.objects)
+    tris = count_tris(mesh_objs)
+    if not has_armature and tris > spec["max_tris"]:
+        ratio = max(0.08, spec["max_tris"] / float(tris))
+        print(f"  Decimating {tris} tris -> ~{spec['max_tris']} tris (ratio={ratio:.3f})")
+        for obj in mesh_objs:
+            bpy.context.view_layer.objects.active = obj
+            mod = obj.modifiers.new(name="RTS_Decimate", type="DECIMATE")
+            mod.ratio = ratio
+            bpy.ops.object.modifier_apply(modifier=mod.name)
+
+    # Normalize height & place feet squarely at Z=0, centered at XY=(0,0)
+    root_objs = [o for o in bpy.context.scene.objects if o.parent is None]
+    min_v, max_v = get_world_bbox(mesh_objs)
+    cur_h = max(0.001, max_v.z - min_v.z)
+    scale_f = spec["height"] / cur_h
+    center_xy = Vector(((min_v.x + max_v.x) * 0.5, (min_v.y + max_v.y) * 0.5, min_v.z))
+
+    for obj in root_objs:
+        obj.location -= center_xy
+    bpy.context.view_layer.update()
+
+    for obj in root_objs:
+        obj.scale *= scale_f
+        obj.location *= scale_f
+    bpy.context.view_layer.update()
+
+    # Apply transforms if static mesh (keeps rigged armatures clean)
+    if not has_armature:
+        bpy.ops.object.select_all(action="SELECT")
+        bpy.ops.object.transform_apply(location=True, rotation=True, scale=True)
+
+    final_min, final_max = get_world_bbox(mesh_objs)
+    final_tris = count_tris(mesh_objs)
+    print(
+        f"  Done: H={final_max.z - final_min.z:.2f}m, Z=[{final_min.z:.2f}, {final_max.z:.2f}], tris={final_tris}"
+    )
+
+    os.makedirs(OUT_DIR, exist_ok=True)
+    bpy.ops.export_scene.gltf(
+        filepath=out_path,
+        export_format="GLB",
+        export_yup=True,
+        export_apply=False,
+        export_texcoords=True,
+        export_normals=True,
+        export_materials="EXPORT",
+    )
+
+
+def main():
+    os.makedirs(RAW_DIR, exist_ok=True)
+    os.makedirs(OUT_DIR, exist_ok=True)
+
+    files = sorted(
+        f for f in os.listdir(RAW_DIR) if f.lower().endswith((".glb", ".gltf"))
+    )
+    if not files:
+        print(f"[BlenderPrep] No .glb files found in {RAW_DIR}. Drop raw Tripo .glb files there and re-run!")
+        return
+
+    for fname in files:
+        stem = os.path.splitext(fname)[0].lower()
+        kind = ALIASES.get(stem, stem)
+        process_model(os.path.join(RAW_DIR, fname), kind)
+
+    print("[BlenderPrep] All models prepped cleanly for Godot 4!")
+
+
+if __name__ == "__main__":
+    main()

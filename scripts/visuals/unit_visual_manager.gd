@@ -1,0 +1,736 @@
+class_name UnitVisualManager
+extends Node3D
+
+# Automatically loads any Tripo/Blender .glb dropped into res://assets/models/<kind>.glb!
+var _custom_scenes: Dictionary = {}
+var _unit_nodes: Dictionary = {} # id -> {root, body, sel_ring, core_crystal, owner_mat}
+var _proj_nodes: Dictionary = {} # id -> MeshInstance3D
+var _vfx_rings: Array[Dictionary] = []
+
+# Shared meshes & materials per player for high-FPS batching
+var _stone_dark_mat: StandardMaterial3D
+var _stone_mid_mat: StandardMaterial3D
+var _stone_light_mat: StandardMaterial3D
+var _gold_mat: StandardMaterial3D
+var _flash_mat: StandardMaterial3D
+var _sel_ring_mat: StandardMaterial3D
+var _team_mats: Array[StandardMaterial3D] = []
+var _team_armor_mats: Array[StandardMaterial3D] = []
+var _team_ring_mats: Array[StandardMaterial3D] = []
+var _recolor_shader: Shader
+var _recolor_mat_cache: Dictionary = {} # "kind_owner_surface" -> ShaderMaterial (GPU-batched!)
+var _evo_mats: Dictionary = {} # tag -> StandardMaterial3D
+var _proj_mesh: SphereMesh
+var _ring_mesh: TorusMesh
+var _base_ring_mesh: TorusMesh
+var _gold_ring_mat: StandardMaterial3D
+var _clock: float = 0.0
+
+func _init() -> void:
+	_init_shared_resources()
+
+func _init_shared_resources() -> void:
+	_stone_dark_mat = StandardMaterial3D.new()
+	_stone_dark_mat.albedo_color = Color(0.14, 0.18, 0.25)
+	_stone_dark_mat.roughness = 0.65
+	_stone_dark_mat.metallic = 0.35
+
+	_stone_mid_mat = StandardMaterial3D.new()
+	_stone_mid_mat.albedo_color = Color(0.24, 0.30, 0.41)
+	_stone_mid_mat.roughness = 0.55
+	_stone_mid_mat.metallic = 0.42
+
+	_stone_light_mat = StandardMaterial3D.new()
+	_stone_light_mat.albedo_color = Color(0.38, 0.46, 0.60)
+	_stone_light_mat.roughness = 0.45
+	_stone_light_mat.metallic = 0.5
+
+	_gold_mat = StandardMaterial3D.new()
+	_gold_mat.albedo_color = Color("#e2b857")
+	_gold_mat.metallic = 0.78
+	_gold_mat.roughness = 0.28
+
+	_flash_mat = StandardMaterial3D.new()
+	_flash_mat.albedo_color = Color(1.0, 0.85, 0.85)
+	_flash_mat.emission_enabled = true
+	_flash_mat.emission = Color(1.0, 0.55, 0.55)
+	_flash_mat.emission_energy_multiplier = 2.0
+
+	_sel_ring_mat = StandardMaterial3D.new()
+	_sel_ring_mat.albedo_color = Color("#ffffff")
+	_sel_ring_mat.emission_enabled = true
+	_sel_ring_mat.emission = Color("#ffffff")
+	_sel_ring_mat.emission_energy_multiplier = 2.6
+
+	_gold_ring_mat = StandardMaterial3D.new()
+	_gold_ring_mat.albedo_color = Color("#facc15")
+	_gold_ring_mat.emission_enabled = true
+	_gold_ring_mat.emission = Color("#facc15")
+	_gold_ring_mat.emission_energy_multiplier = 1.85
+	_gold_ring_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	_gold_ring_mat.albedo_color.a = 0.88
+
+	var evo_specs := {
+		"aura_fire": Color("#fb923c"),
+		"aura_storm": Color("#38bdf8"),
+		"aura_bulwark": Color("#34d399"),
+		"crown": Color("#facc15"),
+		"titan": Color("#c084fc"),
+	}
+	for tag_raw in evo_specs.keys():
+		var tag: String = str(tag_raw)
+		var col: Color = evo_specs[tag]
+		var em := StandardMaterial3D.new()
+		em.albedo_color = col
+		em.emission_enabled = true
+		em.emission = col
+		em.emission_energy_multiplier = 2.1
+		em.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		em.albedo_color.a = 0.78
+		_evo_mats[tag] = em
+
+	for c_spec in FactionData.PLAYER_COLORS:
+		var col: Color = c_spec["color"]
+		# Bright emissive energy core / blades
+		var m := StandardMaterial3D.new()
+		m.albedo_color = col
+		m.emission_enabled = true
+		m.emission = col
+		m.emission_energy_multiplier = 1.9
+		m.roughness = 0.25
+		_team_mats.append(m)
+
+		# Bold satin-metallic team-colored armor plating (StarCraft II readability!)
+		var armor_m := StandardMaterial3D.new()
+		armor_m.albedo_color = col.darkened(0.14)
+		armor_m.metallic = 0.35
+		armor_m.roughness = 0.42
+		armor_m.emission_enabled = true
+		armor_m.emission = col
+		armor_m.emission_energy_multiplier = 0.32
+		_team_armor_mats.append(armor_m)
+
+		# Crisp grounded player-color base ring (visible even zoomed far out!)
+		var ring_m := StandardMaterial3D.new()
+		ring_m.albedo_color = col
+		ring_m.emission_enabled = true
+		ring_m.emission = col
+		ring_m.emission_energy_multiplier = 1.15
+		ring_m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		ring_m.albedo_color.a = 0.72
+		_team_ring_mats.append(ring_m)
+
+	_proj_mesh = SphereMesh.new()
+	_proj_mesh.radius = 0.24
+	_proj_mesh.height = 0.48
+	_proj_mesh.radial_segments = 8
+	_proj_mesh.rings = 6
+
+	_ring_mesh = TorusMesh.new()
+	_ring_mesh.inner_radius = 0.82
+	_ring_mesh.outer_radius = 1.0
+	_ring_mesh.rings = 20
+	_ring_mesh.ring_segments = 8
+
+	_base_ring_mesh = TorusMesh.new()
+	_base_ring_mesh.inner_radius = 0.62
+	_base_ring_mesh.outer_radius = 0.92
+	_base_ring_mesh.rings = 18
+	_base_ring_mesh.ring_segments = 6
+
+	if ResourceLoader.exists("res://scripts/visuals/team_recolor.gdshader"):
+		_recolor_shader = load("res://scripts/visuals/team_recolor.gdshader") as Shader
+
+	# Probe for any drop-in Tripo/Blender .glb models (all archetypes + all Race-specific models!)
+	var probe_keys := {}
+	for k in FactionData.UNIT_ARCHETYPES.keys():
+		probe_keys[str(k)] = true
+	for r in RaceRegistry.RACES:
+		for u_spec in r["units"]:
+			probe_keys[str(u_spec["model"])] = true
+	for set_raw in RaceRegistry.STRUCTURE_SETS.values():
+		var sset: Dictionary = set_raw
+		for s_raw in sset.values():
+			var sspec: Dictionary = s_raw
+			probe_keys[str(sspec["model"])] = true
+	for key_raw in probe_keys.keys():
+		var mkey: String = str(key_raw)
+		var path := "res://assets/models/%s.glb" % mkey
+		if ResourceLoader.exists(path):
+			var scn := load(path)
+			if scn is PackedScene:
+				_custom_scenes[mkey] = scn
+
+func clear_all() -> void:
+	for rec in _unit_nodes.values():
+		(rec["root"] as Node3D).queue_free()
+	_unit_nodes.clear()
+	for pnode in _proj_nodes.values():
+		(pnode as Node3D).queue_free()
+	_proj_nodes.clear()
+	for v in _vfx_rings:
+		(v["node"] as Node3D).queue_free()
+	_vfx_rings.clear()
+
+func add_ground_ping(world_pos: Vector2, color: Color) -> void:
+	_spawn_ring(world_pos, color, 1.35, 0.15, 0.36)
+
+func ingest_events(events: Array[Dictionary]) -> void:
+	for ev in events:
+		match ev.get("type", ""):
+			"hit":
+				var r := maxf(0.75, float(ev["radius"]))
+				_spawn_ring(ev["pos"], ev["color"], 0.2, r, 0.28 if ev["style"] == "blast" else 0.18)
+			"unit_died":
+				var r := 4.5 if ev["is_structure"] else maxf(1.0, float(ev["radius"]) * 2.0)
+				_spawn_ring(ev["pos"], ev["color"], 0.3, r, 0.55 if ev["is_structure"] else 0.32)
+			"core_destroyed":
+				_spawn_ring(ev["pos"], Color("#ff4d5e"), 0.5, 9.5, 0.85)
+			"hero_respawned":
+				_spawn_ring(ev["pos"], Color("#facc15"), 0.4, 5.2, 0.65)
+
+func _spawn_ring(pos: Vector2, col: Color, start_r: float, end_r: float, dur: float) -> void:
+	if _vfx_rings.size() > 80:
+		return
+	var mat := StandardMaterial3D.new()
+	mat.albedo_color = col
+	mat.emission_enabled = true
+	mat.emission = col
+	mat.emission_energy_multiplier = 2.4
+	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+
+	var m := MeshInstance3D.new()
+	m.mesh = _ring_mesh
+	m.material_override = mat
+	m.position = Vector3(pos.x, 0.22, pos.y)
+	m.scale = Vector3(start_r, 0.25, start_r)
+	add_child(m)
+
+	_vfx_rings.append({
+		"node": m, "mat": mat, "start": start_r, "end": end_r, "age": 0.0, "dur": dur,
+	})
+
+func sync_visuals(sim: GolemSim, alpha: float, dt: float, selected_ids: Dictionary) -> void:
+	_clock += dt
+	var alive_ids := {}
+
+	for u in sim.units:
+		if not u.alive:
+			continue
+		alive_ids[u.id] = true
+		var rec: Dictionary
+		if _unit_nodes.has(u.id):
+			rec = _unit_nodes[u.id]
+		else:
+			rec = _create_unit_node(u)
+			_unit_nodes[u.id] = rec
+
+		var root: Node3D = rec["root"]
+		var body: Node3D = rec["body"]
+		var sel_ring: MeshInstance3D = rec["sel_ring"]
+
+		var p2 := u.prev_pos.lerp(u.pos, alpha)
+		root.position = Vector3(p2.x, 0.12, p2.y)
+		if not u.is_structure:
+			body.rotation.y = u.facing
+			var walking := u.vel.length_squared() > 0.65
+			var bob := absf(sin(_clock * 10.0 + float(u.id))) * 0.14 if walking else 0.0
+			var lunge := sin((u.attack_anim / 0.22) * PI) * 0.24 if u.attack_anim > 0.0 else 0.0
+			body.position = Vector3(0.0, bob, lunge)
+			if u.is_hero:
+				var hb := sim.players[u.owner].hero_build
+				var hsc := 1.0 + hb.scale_bonus
+				body.scale = Vector3(hsc, hsc, hsc)
+				_sync_hero_evolutions(rec, u.owner, hb)
+			else:
+				var sc := minf(1.32, 0.88 + float(u.tier - 1) * 0.07)
+				body.scale = Vector3(sc, sc, sc)
+		else:
+			var crystal: Node3D = rec["crystal"]
+			if crystal != null:
+				if u.model_key.begins_with("meridian_"):
+					# Mechanical: slow radar/turret sweep, no floating bob
+					crystal.rotation.y = sin(_clock * 0.6 + float(u.id)) * 1.1
+				else:
+					crystal.rotation.y = _clock * 1.6
+					crystal.position.y = float(rec["crystal_y"]) + sin(_clock * 2.8 + float(u.id)) * 0.22
+
+		# Selection ring visibility
+		sel_ring.visible = selected_ids.has(u.id)
+
+		# Subtle hit flash tint on primary mesh if damaged
+		var primary: MeshInstance3D = rec["primary"]
+		if primary != null:
+			primary.material_override = _flash_mat if u.flash_timer > 0.0 else rec["base_mat"]
+
+	# Cleanup dead unit visuals
+	var to_remove: Array = []
+	for uid in _unit_nodes.keys():
+		if not alive_ids.has(uid):
+			to_remove.append(uid)
+	for uid in to_remove:
+		(_unit_nodes[uid]["root"] as Node3D).queue_free()
+		_unit_nodes.erase(uid)
+
+	# Sync projectiles
+	var alive_projs := {}
+	for pr in sim.projectiles:
+		if not pr.alive:
+			continue
+		alive_projs[pr.id] = true
+		var pnode: MeshInstance3D
+		if _proj_nodes.has(pr.id):
+			pnode = _proj_nodes[pr.id]
+		else:
+			pnode = MeshInstance3D.new()
+			pnode.mesh = _proj_mesh
+			pnode.material_override = _team_mats[pr.owner]
+			if pr.style == "ember":
+				pnode.scale = Vector3(1.5, 1.5, 1.5)
+			add_child(pnode)
+			_proj_nodes[pr.id] = pnode
+		var pp := pr.prev_pos.lerp(pr.pos, alpha)
+		pnode.position = Vector3(pp.x, 1.15, pp.y)
+
+	var dead_p: Array = []
+	for pid in _proj_nodes.keys():
+		if not alive_projs.has(pid):
+			dead_p.append(pid)
+	for pid in dead_p:
+		(_proj_nodes[pid] as Node3D).queue_free()
+		_proj_nodes.erase(pid)
+
+	# Animate VFX rings
+	for i in range(_vfx_rings.size() - 1, -1, -1):
+		var v := _vfx_rings[i]
+		v["age"] = float(v["age"]) + dt
+		var t := float(v["age"]) / float(v["dur"])
+		if t >= 1.0:
+			(v["node"] as Node3D).queue_free()
+			_vfx_rings.remove_at(i)
+		else:
+			var r := lerpf(float(v["start"]), float(v["end"]), t)
+			(v["node"] as Node3D).scale = Vector3(r, 0.22, r)
+			var mat: StandardMaterial3D = v["mat"]
+			mat.albedo_color.a = 1.0 - t
+
+func _create_unit_node(u: GolemSim.UnitData) -> Dictionary:
+	var root := Node3D.new()
+	var body := Node3D.new()
+	root.add_child(body)
+
+	var team_mat := _team_mats[u.owner]
+	var armor_mat := _team_armor_mats[u.owner]
+	var primary: MeshInstance3D = null
+	var base_mat: Material = armor_mat
+	var crystal: Node3D = null
+	var crystal_y := 0.0
+
+	# Always-on team-color base ring under every combat unit (Gold halo ring for Hero Golems!)
+	if not u.is_structure:
+		var team_ring := MeshInstance3D.new()
+		team_ring.mesh = _base_ring_mesh
+		team_ring.material_override = _team_ring_mats[u.owner]
+		var tr := maxf(0.68, u.radius * 1.15)
+		team_ring.scale = Vector3(tr, 0.2, tr)
+		team_ring.position.y = 0.05
+		root.add_child(team_ring)
+		if u.is_hero:
+			var gold_ring := MeshInstance3D.new()
+			gold_ring.mesh = _ring_mesh
+			gold_ring.material_override = _gold_ring_mat
+			var gr := maxf(1.15, u.radius * 1.38)
+			gold_ring.scale = Vector3(gr, 0.25, gr)
+			gold_ring.position.y = 0.07
+			root.add_child(gold_ring)
+
+	# Crisp bright white selection ring sitting cleanly outside the team ring when selected
+	var sel_ring := MeshInstance3D.new()
+	sel_ring.mesh = _ring_mesh
+	sel_ring.material_override = _sel_ring_mat
+	var sr := maxf(0.95, u.radius * 1.52)
+	sel_ring.scale = Vector3(sr, 0.24, sr)
+	sel_ring.position.y = 0.09
+	sel_ring.visible = false
+	root.add_child(sel_ring)
+
+	# Drop-in Tripo / Blender .glb check first (cached GPU ShaderMaterial 8-player recolor!)
+	var mkey: String = u.model_key if u.model_key != "" else u.kind
+	if _custom_scenes.has(mkey):
+		var inst: Node3D = (_custom_scenes[mkey] as PackedScene).instantiate()
+		_apply_team_materials_recursive(inst, mkey, u.owner, armor_mat, team_mat, FactionData.PLAYER_COLORS[u.owner]["color"])
+		_start_embedded_anim(inst)
+		body.add_child(inst)
+	else:
+		match mkey:
+			"core":
+				primary = _add_cyl(body, 2.7, 3.2, 1.35, 8, Vector3(0, 0.68, 0), _stone_dark_mat)
+				base_mat = _stone_dark_mat
+				_add_cyl(body, 1.9, 2.4, 1.6, 8, Vector3(0, 1.95, 0), armor_mat)
+				_add_torus(body, 2.05, 2.3, Vector3(0, 1.48, 0), _gold_mat)
+				# Floating rotating Nexus Crystal
+				var cm := PrismMesh.new()
+				cm.size = Vector3(1.8, 2.7, 1.8)
+				var cnode := MeshInstance3D.new()
+				cnode.mesh = cm
+				cnode.material_override = team_mat
+				cnode.position = Vector3(0, 4.6, 0)
+				body.add_child(cnode)
+				crystal = cnode
+				crystal_y = 4.6
+			"pylon":
+				primary = _add_cyl(body, 1.0, 1.35, 0.75, 6, Vector3(0, 0.38, 0), armor_mat)
+				base_mat = armor_mat
+				var cm := PrismMesh.new()
+				cm.size = Vector3(1.1, 2.6, 1.1)
+				var cnode := MeshInstance3D.new()
+				cnode.mesh = cm
+				cnode.material_override = team_mat
+				cnode.position = Vector3(0, 2.2, 0)
+				body.add_child(cnode)
+				crystal = cnode
+				crystal_y = 2.2
+			# --- Nocthral Brood structures: organic bone hive ---
+			"nocthral_core":
+				primary = _add_cyl(body, 2.4, 3.3, 1.1, 7, Vector3(0, 0.55, 0), _stone_dark_mat)
+				base_mat = _stone_dark_mat
+				for si in range(7):
+					var sa := float(si) * TAU / 7.0
+					var spire := _add_cyl(body, 0.05, 0.42, 4.6, 5, Vector3(cos(sa) * 2.3, 2.9, sin(sa) * 2.3), _stone_light_mat if si % 2 == 0 else armor_mat)
+					spire.rotation = Vector3(sin(sa) * 0.32, 0.0, -cos(sa) * 0.32)
+				var heart := _add_sphere(body, 1.25, Vector3(0, 3.4, 0), team_mat)
+				crystal = heart
+				crystal_y = 3.4
+			"nocthral_pylon":
+				primary = _add_cyl(body, 0.55, 1.25, 0.7, 5, Vector3(0, 0.35, 0), _stone_dark_mat)
+				base_mat = _stone_dark_mat
+				var spine_t := _add_cyl(body, 0.32, 0.62, 2.6, 5, Vector3(0, 1.95, 0), armor_mat)
+				spine_t.rotation.z = 0.12
+				_add_cyl(body, 0.03, 0.22, 1.1, 4, Vector3(-0.45, 2.6, 0.2), _stone_light_mat)
+				_add_cyl(body, 0.03, 0.22, 1.1, 4, Vector3(0.45, 2.4, -0.2), _stone_light_mat)
+				var maw := _add_sphere(body, 0.5, Vector3(0, 3.45, 0), team_mat)
+				crystal = maw
+				crystal_y = 3.45
+			"nocthral_outpost":
+				primary = _add_cyl(body, 1.3, 1.75, 0.5, 6, Vector3(0, 0.25, 0), _stone_dark_mat)
+				base_mat = _stone_dark_mat
+				for ri in range(5):
+					var ra := float(ri) * TAU / 5.0
+					var rib := _add_cyl(body, 0.04, 0.2, 2.2, 4, Vector3(cos(ra) * 1.1, 1.4, sin(ra) * 1.1), _stone_light_mat)
+					rib.rotation = Vector3(-sin(ra) * 0.45, 0.0, cos(ra) * 0.45)
+				var egg := _add_sphere(body, 0.62, Vector3(0, 1.05, 0), team_mat)
+				crystal = egg
+				crystal_y = 1.05
+			# --- Meridian Directorate structures: welded steel fortifications ---
+			"meridian_core":
+				primary = _add_cyl(body, 2.8, 3.2, 1.6, 8, Vector3(0, 0.8, 0), _stone_mid_mat)
+				base_mat = _stone_mid_mat
+				_add_cyl(body, 2.2, 2.6, 1.4, 8, Vector3(0, 2.3, 0), armor_mat)
+				_add_cyl(body, 2.35, 2.35, 0.18, 8, Vector3(0, 3.08, 0), _stone_dark_mat)
+				_add_box(body, Vector3(1.4, 0.9, 0.3), Vector3(0, 1.0, 3.05), team_mat)
+				_add_cyl(body, 0.06, 0.06, 2.6, 6, Vector3(-1.5, 4.3, -0.9), _stone_light_mat)
+				var dish := _add_cyl(body, 0.85, 0.2, 0.32, 10, Vector3(1.2, 3.75, -0.8), _stone_light_mat)
+				crystal = dish
+				crystal_y = 3.75
+			"meridian_pylon":
+				primary = _add_box(body, Vector3(2.0, 1.1, 2.0), Vector3(0, 0.55, 0), _stone_mid_mat)
+				base_mat = _stone_mid_mat
+				var turret := Node3D.new()
+				turret.position = Vector3(0, 1.55, 0)
+				_add_box(turret, Vector3(1.2, 0.8, 1.3), Vector3.ZERO, armor_mat)
+				_add_box(turret, Vector3(0.16, 0.16, 2.0), Vector3(-0.26, 0.1, 1.2), _stone_dark_mat)
+				_add_box(turret, Vector3(0.16, 0.16, 2.0), Vector3(0.26, 0.1, 1.2), _stone_dark_mat)
+				_add_box(turret, Vector3(0.5, 0.12, 0.9), Vector3(0, 0.1, 0.9), team_mat)
+				body.add_child(turret)
+				crystal = turret
+				crystal_y = 1.55
+			"meridian_outpost":
+				primary = _add_box(body, Vector3(2.6, 0.4, 2.6), Vector3(0, 0.2, 0), _stone_mid_mat)
+				base_mat = _stone_mid_mat
+				_add_box(body, Vector3(0.5, 1.8, 2.2), Vector3(-1.05, 1.3, 0), armor_mat)
+				_add_box(body, Vector3(0.5, 1.8, 2.2), Vector3(1.05, 1.3, 0), armor_mat)
+				_add_box(body, Vector3(2.6, 0.3, 2.2), Vector3(0, 2.35, 0), _stone_dark_mat)
+				var lights := _add_box(body, Vector3(1.4, 0.08, 1.4), Vector3(0, 0.45, 0), team_mat)
+				crystal = lights
+				crystal_y = 0.45
+			"mini_factory", "aetherian_outpost":
+				primary = _add_cyl(body, 1.5, 1.8, 0.6, 8, Vector3(0, 0.3, 0), _stone_dark_mat)
+				base_mat = _stone_dark_mat
+				_add_box(body, Vector3(0.55, 2.4, 0.55), Vector3(-1.05, 1.5, 0), armor_mat)
+				_add_box(body, Vector3(0.55, 2.4, 0.55), Vector3(1.05, 1.5, 0), armor_mat)
+				var portal := _add_torus(body, 0.65, 0.92, Vector3(0, 1.75, 0), team_mat)
+				portal.rotation.x = PI * 0.5
+				crystal = portal
+				crystal_y = 1.75
+			"hero_golem":
+				# Unadorned Carved Monolith Stone Vessel fallback (until hero_golem.glb is loaded)
+				primary = _add_box(body, Vector3(1.12, 1.55, 0.82), Vector3(0, 1.38, 0), _stone_light_mat)
+				base_mat = _stone_light_mat
+				_add_box(body, Vector3(0.54, 0.50, 0.54), Vector3(0, 2.38, 0), _stone_mid_mat)
+				_add_box(body, Vector3(0.32, 0.12, 0.56), Vector3(0, 2.40, 0.06), team_mat)
+				_add_box(body, Vector3(0.38, 0.52, 0.86), Vector3(0, 1.50, 0.04), team_mat)
+				_add_box(body, Vector3(0.48, 1.18, 0.48), Vector3(-0.84, 1.35, 0), _stone_mid_mat)
+				_add_box(body, Vector3(0.48, 1.18, 0.48), Vector3(0.84, 1.35, 0), _stone_mid_mat)
+				_add_box(body, Vector3(0.44, 0.88, 0.46), Vector3(-0.34, 0.44, 0), _stone_dark_mat)
+				_add_box(body, Vector3(0.44, 0.88, 0.46), Vector3(0.34, 0.44, 0), _stone_dark_mat)
+			"blade":
+				# Broad team-armored warrior monolith + bright plasma blades
+				primary = _add_box(body, Vector3(0.86, 1.15, 0.66), Vector3(0, 0.85, 0), armor_mat)
+				base_mat = armor_mat
+				_add_box(body, Vector3(1.28, 0.46, 0.62), Vector3(0, 1.32, 0), armor_mat)
+				_add_box(body, Vector3(0.46, 0.42, 0.46), Vector3(0, 1.7, 0), _stone_dark_mat)
+				_add_box(body, Vector3(0.36, 0.36, 0.72), Vector3(0, 1.0, 0), team_mat)
+				_add_box(body, Vector3(0.16, 0.18, 1.2), Vector3(-0.68, 0.92, 0.48), team_mat)
+				_add_box(body, Vector3(0.16, 0.18, 1.2), Vector3(0.68, 0.92, 0.48), team_mat)
+			"hound":
+				# Fast team-plated razor hound + glowing dorsal ridge
+				primary = _add_box(body, Vector3(0.58, 0.46, 1.1), Vector3(0, 0.46, 0), armor_mat)
+				base_mat = armor_mat
+				_add_box(body, Vector3(0.28, 0.38, 0.98), Vector3(0, 0.76, -0.05), team_mat)
+				_add_box(body, Vector3(0.4, 0.28, 0.46), Vector3(0, 0.54, 0.62), _stone_dark_mat)
+			"ember":
+				# Heavy team-armored pyromancer + bright molten core
+				primary = _add_cyl(body, 0.68, 0.78, 1.28, 8, Vector3(0, 0.78, 0), armor_mat)
+				base_mat = armor_mat
+				_add_sphere(body, 0.48, Vector3(0, 0.98, 0.28), team_mat)
+				_add_box(body, Vector3(0.32, 0.34, 0.88), Vector3(-0.66, 0.88, 0.35), _stone_dark_mat)
+				_add_box(body, Vector3(0.32, 0.34, 0.88), Vector3(0.66, 0.88, 0.35), _stone_dark_mat)
+			"bolt":
+				# Quad-legged team-armored Dragoon walker + bright glowing orb dome
+				primary = _add_cyl(body, 0.72, 0.52, 0.58, 6, Vector3(0, 0.62, 0), armor_mat)
+				base_mat = armor_mat
+				_add_sphere(body, 0.48, Vector3(0, 1.22, 0), team_mat)
+				_add_box(body, Vector3(0.18, 0.6, 0.18), Vector3(-0.56, 0.32, 0.48), _stone_dark_mat)
+				_add_box(body, Vector3(0.18, 0.6, 0.18), Vector3(0.56, 0.32, 0.48), _stone_dark_mat)
+				_add_box(body, Vector3(0.18, 0.6, 0.18), Vector3(-0.56, 0.32, -0.48), _stone_dark_mat)
+				_add_box(body, Vector3(0.18, 0.6, 0.18), Vector3(0.56, 0.32, -0.48), _stone_dark_mat)
+			# --- Starter Race #2: The Nocthral Brood (Gothic Alien Beasts) ---
+			"nocthral_ravager":
+				primary = _add_box(body, Vector3(0.95, 1.15, 0.72), Vector3(0, 0.92, 0), _stone_dark_mat)
+				base_mat = _stone_dark_mat
+				_add_box(body, Vector3(1.38, 0.42, 0.68), Vector3(0, 1.48, 0.05), armor_mat)
+				_add_cyl(body, 0.06, 0.22, 0.72, 5, Vector3(-0.52, 1.88, 0.18), _stone_light_mat)
+				_add_cyl(body, 0.06, 0.22, 0.72, 5, Vector3(0.52, 1.88, 0.18), _stone_light_mat)
+				_add_box(body, Vector3(0.18, 0.24, 1.25), Vector3(-0.74, 0.85, 0.56), team_mat)
+				_add_box(body, Vector3(0.18, 0.24, 1.25), Vector3(0.74, 0.85, 0.56), team_mat)
+			"nocthral_skitter":
+				primary = _add_box(body, Vector3(0.52, 0.40, 1.18), Vector3(0, 0.42, 0), _stone_dark_mat)
+				base_mat = _stone_dark_mat
+				_add_cyl(body, 0.06, 0.22, 0.65, 5, Vector3(0, 0.72, -0.15), armor_mat)
+				_add_sphere(body, 0.24, Vector3(0, 0.55, 0.52), team_mat)
+			"nocthral_blightmaw":
+				primary = _add_sphere(body, 0.72, Vector3(0, 0.95, -0.1), armor_mat)
+				base_mat = armor_mat
+				_add_sphere(body, 0.52, Vector3(0, 1.38, -0.22), team_mat)
+				_add_box(body, Vector3(0.86, 0.58, 0.95), Vector3(0, 0.55, 0.35), _stone_dark_mat)
+			"nocthral_spinefiend":
+				primary = _add_cyl(body, 0.42, 0.56, 1.55, 6, Vector3(0, 0.88, 0), _stone_dark_mat)
+				base_mat = _stone_dark_mat
+				_add_box(body, Vector3(1.02, 0.36, 0.52), Vector3(0, 1.48, 0), armor_mat)
+				_add_box(body, Vector3(0.24, 0.26, 1.48), Vector3(0.48, 1.22, 0.55), team_mat)
+			# --- Starter Race #3: The Meridian Directorate (Alternate-Universe Humans) ---
+			"meridian_trooper":
+				primary = _add_box(body, Vector3(0.82, 1.12, 0.62), Vector3(0, 0.88, 0), armor_mat)
+				base_mat = armor_mat
+				_add_sphere(body, 0.28, Vector3(0, 1.62, 0), _stone_light_mat)
+				_add_box(body, Vector3(0.28, 0.12, 0.32), Vector3(0, 1.64, 0.14), team_mat)
+				_add_box(body, Vector3(0.18, 0.95, 0.72), Vector3(-0.62, 0.88, 0.28), _stone_light_mat)
+				_add_box(body, Vector3(0.20, 0.20, 1.12), Vector3(0.58, 0.95, 0.42), team_mat)
+			"meridian_striker":
+				primary = _add_box(body, Vector3(0.66, 0.36, 1.38), Vector3(0, 0.55, 0), armor_mat)
+				base_mat = armor_mat
+				_add_box(body, Vector3(0.42, 0.44, 0.46), Vector3(0, 0.92, -0.08), _stone_dark_mat)
+				_add_box(body, Vector3(0.56, 0.16, 0.28), Vector3(0, 0.55, -0.74), team_mat)
+			"meridian_pyromech":
+				primary = _add_box(body, Vector3(1.08, 1.18, 0.92), Vector3(0, 1.12, 0), armor_mat)
+				base_mat = armor_mat
+				_add_cyl(body, 0.28, 0.28, 0.95, 8, Vector3(-0.34, 1.25, -0.56), team_mat)
+				_add_cyl(body, 0.28, 0.28, 0.95, 8, Vector3(0.34, 1.25, -0.56), team_mat)
+				_add_box(body, Vector3(0.24, 0.26, 1.15), Vector3(-0.74, 1.05, 0.48), _stone_dark_mat)
+				_add_box(body, Vector3(0.24, 0.26, 1.15), Vector3(0.74, 1.05, 0.48), _stone_dark_mat)
+			"meridian_strider":
+				primary = _add_box(body, Vector3(0.92, 0.62, 0.98), Vector3(0, 1.48, 0), armor_mat)
+				base_mat = armor_mat
+				_add_box(body, Vector3(0.22, 1.28, 0.26), Vector3(-0.42, 0.64, 0), _stone_dark_mat)
+				_add_box(body, Vector3(0.22, 1.28, 0.26), Vector3(0.42, 0.64, 0), _stone_dark_mat)
+				_add_box(body, Vector3(0.14, 0.16, 1.65), Vector3(-0.38, 1.56, 0.82), team_mat)
+				_add_box(body, Vector3(0.14, 0.16, 1.65), Vector3(0.38, 1.56, 0.82), team_mat)
+
+	var evo_root: Node3D = null
+	var evo_auras: Node3D = null
+	if u.is_hero:
+		evo_root = Node3D.new()
+		body.add_child(evo_root)
+		evo_auras = Node3D.new()
+		root.add_child(evo_auras)
+
+	add_child(root)
+	return {
+		"root": root,
+		"body": body,
+		"sel_ring": sel_ring,
+		"primary": primary,
+		"base_mat": base_mat,
+		"crystal": crystal,
+		"crystal_y": crystal_y,
+		"evo_root": evo_root,
+		"evo_auras": evo_auras,
+		"evo_tags": {},
+		"evo_crown": null,
+	}
+
+func _sync_hero_evolutions(rec: Dictionary, owner_id: int, hb: GolemSim.HeroBuild) -> void:
+	var evo_root: Node3D = rec["evo_root"]
+	var evo_auras: Node3D = rec["evo_auras"]
+	if evo_root == null or evo_auras == null:
+		return
+	var applied: Dictionary = rec["evo_tags"]
+	var team_mat := _team_mats[owner_id]
+
+	for tag_raw in hb.visual_tags.keys():
+		var tag: String = str(tag_raw)
+		if applied.has(tag):
+			continue
+		applied[tag] = true
+		match tag:
+			"blades":
+				# Twin glowing energy blades forged onto the Hero Golem's forearms
+				_add_box(evo_root, Vector3(0.18, 0.22, 1.65), Vector3(-1.02, 1.22, 0.62), team_mat)
+				_add_box(evo_root, Vector3(0.18, 0.22, 1.65), Vector3(1.02, 1.22, 0.62), team_mat)
+			"pauldrons":
+				# Monumental armored shoulder crests & gold trim
+				_add_box(evo_root, Vector3(0.68, 0.52, 0.78), Vector3(-0.98, 2.15, 0.0), _team_armor_mats[owner_id])
+				_add_box(evo_root, Vector3(0.68, 0.52, 0.78), Vector3(0.98, 2.15, 0.0), _team_armor_mats[owner_id])
+				_add_box(evo_root, Vector3(0.72, 0.14, 0.82), Vector3(-0.98, 2.42, 0.0), _gold_mat)
+				_add_box(evo_root, Vector3(0.72, 0.14, 0.82), Vector3(0.98, 2.42, 0.0), _gold_mat)
+			"crown":
+				# Floating golden deity halo above the Hero Golem's head
+				var crown_node := Node3D.new()
+				crown_node.position = Vector3(0.0, 3.05, 0.0)
+				_add_torus(crown_node, 0.52, 0.64, Vector3.ZERO, _evo_mats["crown"])
+				_add_box(crown_node, Vector3(0.16, 0.42, 0.16), Vector3(0.0, 0.18, 0.58), _gold_mat)
+				_add_box(crown_node, Vector3(0.16, 0.42, 0.16), Vector3(0.0, 0.18, -0.58), _gold_mat)
+				evo_root.add_child(crown_node)
+				rec["evo_crown"] = crown_node
+			"titan":
+				# Radiant mythic back halo ring
+				var halo := _add_torus(evo_root, 1.15, 1.32, Vector3(0.0, 2.05, -0.55), _evo_mats["titan"])
+				halo.rotation.x = PI * 0.5
+			"aura_fire":
+				var r := _add_torus(evo_auras, 2.2, 2.45, Vector3(0.0, 0.12, 0.0), _evo_mats["aura_fire"])
+				r.scale.y = 0.25
+			"aura_storm":
+				var r := _add_torus(evo_auras, 2.65, 2.88, Vector3(0.0, 0.14, 0.0), _evo_mats["aura_storm"])
+				r.scale.y = 0.25
+			"aura_bulwark":
+				var r := _add_torus(evo_auras, 3.1, 3.3, Vector3(0.0, 0.10, 0.0), _evo_mats["aura_bulwark"])
+				r.scale.y = 0.25
+
+	# Animate crown & pulsing ground auras smoothly
+	var crown_n: Node3D = rec["evo_crown"]
+	if crown_n != null:
+		crown_n.rotation.y = _clock * 2.2
+		crown_n.position.y = 3.05 + sin(_clock * 3.5) * 0.12
+	if evo_auras.get_child_count() > 0:
+		evo_auras.rotation.y = _clock * 0.85
+		var pulse := 1.0 + sin(_clock * 4.2) * 0.06
+		evo_auras.scale = Vector3(pulse, 1.0, pulse)
+
+func _start_embedded_anim(node: Node) -> void:
+	if node is AnimationPlayer:
+		var ap := node as AnimationPlayer
+		var list := ap.get_animation_list()
+		if not list.is_empty():
+			ap.play(list[0])
+		return
+	for child in node.get_children():
+		_start_embedded_anim(child)
+
+func _apply_team_materials_recursive(node: Node, kind: String, owner_id: int, armor_mat: Material, glow_mat: Material, team_col: Color) -> void:
+	if node is MeshInstance3D:
+		var mi := node as MeshInstance3D
+		if mi.mesh != null:
+			for s in range(mi.mesh.get_surface_count()):
+				var mat := mi.get_active_material(s)
+				if mat == null:
+					continue
+				var mname := mat.resource_name.to_lower()
+				if "teamglow" in mname or "team_glow" in mname:
+					mi.set_surface_override_material(s, glow_mat)
+				elif "teamarmor" in mname or "team_armor" in mname:
+					mi.set_surface_override_material(s, armor_mat)
+				elif _recolor_shader != null and mat is BaseMaterial3D:
+					var cache_key := "%s_%d_%d" % [kind, owner_id, s]
+					var sm: ShaderMaterial
+					if _recolor_mat_cache.has(cache_key):
+						sm = _recolor_mat_cache[cache_key]
+					else:
+						var bmat := mat as BaseMaterial3D
+						sm = ShaderMaterial.new()
+						sm.shader = _recolor_shader
+						if bmat.albedo_texture != null:
+							sm.set_shader_parameter("albedo_tex", bmat.albedo_texture)
+							sm.set_shader_parameter("has_albedo_tex", true)
+						else:
+							sm.set_shader_parameter("base_albedo", bmat.albedo_color)
+							sm.set_shader_parameter("has_albedo_tex", false)
+						if bmat.normal_enabled and bmat.normal_texture != null:
+							sm.set_shader_parameter("normal_tex", bmat.normal_texture)
+							sm.set_shader_parameter("has_normal_tex", true)
+						sm.set_shader_parameter("metallic_val", bmat.metallic)
+						sm.set_shader_parameter("roughness_val", bmat.roughness)
+						sm.set_shader_parameter("team_armor_color", team_col.darkened(0.06))
+						sm.set_shader_parameter("team_glow_color", team_col.lightened(0.20))
+						_recolor_mat_cache[cache_key] = sm
+					mi.set_surface_override_material(s, sm)
+	for child in node.get_children():
+		_apply_team_materials_recursive(child, kind, owner_id, armor_mat, glow_mat, team_col)
+
+func _add_box(parent: Node3D, sz: Vector3, pos: Vector3, mat: Material) -> MeshInstance3D:
+	var m := MeshInstance3D.new()
+	var bm := BoxMesh.new()
+	bm.size = sz
+	m.mesh = bm
+	m.material_override = mat
+	m.position = pos
+	parent.add_child(m)
+	return m
+
+func _add_cyl(parent: Node3D, tr: float, br: float, h: float, segs: int, pos: Vector3, mat: Material) -> MeshInstance3D:
+	var m := MeshInstance3D.new()
+	var cm := CylinderMesh.new()
+	cm.top_radius = tr
+	cm.bottom_radius = br
+	cm.height = h
+	cm.radial_segments = segs
+	m.mesh = cm
+	m.material_override = mat
+	m.position = pos
+	parent.add_child(m)
+	return m
+
+func _add_sphere(parent: Node3D, r: float, pos: Vector3, mat: Material) -> MeshInstance3D:
+	var m := MeshInstance3D.new()
+	var sm := SphereMesh.new()
+	sm.radius = r
+	sm.height = r * 2.0
+	sm.radial_segments = 12
+	sm.rings = 8
+	m.mesh = sm
+	m.material_override = mat
+	m.position = pos
+	parent.add_child(m)
+	return m
+
+func _add_torus(parent: Node3D, ir: float, orad: float, pos: Vector3, mat: Material) -> MeshInstance3D:
+	var m := MeshInstance3D.new()
+	var tm := TorusMesh.new()
+	tm.inner_radius = ir
+	tm.outer_radius = orad
+	tm.rings = 24
+	tm.ring_segments = 8
+	m.mesh = tm
+	m.material_override = mat
+	m.position = pos
+	parent.add_child(m)
+	return m

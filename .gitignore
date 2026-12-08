@@ -1,0 +1,12 @@
+.godot/
+.env
+*.tmp
+*.log
+export_presets.cfg
+.DS_Store
+Thumbs.db
+assets/models-raw/
+export_templates/
+feature_profiles/
+script_templates/
+text_editor_themes/

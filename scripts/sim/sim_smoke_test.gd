@@ -1,0 +1,116 @@
+extends SceneTree
+
+func _init() -> void:
+	# 1. Verify initial state: 8 Cores + 16 Pylons + 8 Shared Blank-Slate Hero Golems = 32 units, 0 Essence
+	var sim := GolemSim.new({
+		"seed": 42, "mode": "ffa", "prep_seconds": 10.0,
+		"draft_schedule": [20.0, 60.0],
+	})
+	assert(sim.players.size() == 8)
+	assert(not sim.battle_started)
+	assert(sim.units.size() == 32)
+	for p in sim.players:
+		assert(p.essence == 0.0)
+		var hero := sim.get_unit(p.hero_id)
+		assert(hero != null and hero.alive and hero.is_hero and hero.kind == "hero_golem")
+
+	# 2. Verify explicit +35% RPS counter triangle
+	assert(is_equal_approx(FactionData.get_rps_multiplier("vanguard", "swarm"), 1.35))
+	assert(is_equal_approx(FactionData.get_rps_multiplier("swarm", "marksman"), 1.35))
+	assert(is_equal_approx(FactionData.get_rps_multiplier("disruptor", "swarm"), 1.35))
+	assert(is_equal_approx(FactionData.get_rps_multiplier("marksman", "vanguard"), 1.35))
+	assert(is_equal_approx(FactionData.get_rps_multiplier("marksman", "disruptor"), 1.35))
+	assert(is_equal_approx(FactionData.get_rps_multiplier("vanguard", "vanguard"), 1.0))
+
+	# 3. Pick starting unit during prep and run past 10s
+	sim.enqueue_command({"type": "set_spawn_line", "player_id": 0, "line": "hound"})
+	for _i in range(220):
+		sim.step()
+	assert(sim.battle_started)
+	assert(sim.players[0].active_line == "hound")
+	assert(sim.units.size() > 32)
+
+	# 4. Run forward until Synchronized Global 4-Card Roguelike Draft triggers at 20s!
+	for _i in range(420):
+		if sim.draft_active:
+			break
+		sim.step()
+		sim.consume_events()
+	assert(sim.draft_active)
+	assert(sim.draft_round == 1)
+	assert(sim.players[0].draft_choices.size() == 4)
+	assert(sim.players[0].draft_rerolls_left == 1)
+
+	# Test Reroll + Pick + AI auto-drafting completion
+	sim.enqueue_command({"type": "draft_reroll", "player_id": 0})
+	sim.step_draft(0.1)
+	assert(sim.players[0].draft_rerolls_left == 0)
+	assert(sim.players[0].draft_choices.size() == 4)
+
+	var chosen_card_id: String = str(sim.players[0].draft_choices[0]["id"])
+	sim.enqueue_command({"type": "draft_pick", "player_id": 0, "card_index": 0})
+	for _k in range(60):
+		if not sim.draft_active:
+			break
+		sim.step_draft(0.1)
+	assert(not sim.draft_active)
+	assert(sim.players[0].hero_build.drafted_cards.size() == 1)
+	assert(sim.players[0].hero_build.drafted_cards[0] == chosen_card_id)
+
+	# 5. Verify Base Upgrades + Hero Respawn keeping all drafted Ascension Cards!
+	sim.players[0].essence = 300.0
+	sim.enqueue_command({"type": "buy_upgrade", "player_id": 0, "upgrade": "weapons"})
+	sim.enqueue_command({"type": "buy_upgrade", "player_id": 0, "upgrade": "outpost"})
+	sim.step()
+	assert(sim.players[0].upgrades["weapons"] == 1)
+	assert(sim.players[0].upgrades["outpost"] == 1)
+
+	# Slay player 0's Hero Golem and confirm respawn timer starts & revives with card intact
+	var h0 := sim.get_unit(sim.players[0].hero_id)
+	assert(h0 != null)
+	sim._apply_damage(h0, 99999.0, sim.players[1])
+	assert(not h0.alive)
+	assert(sim.players[0].hero_respawn_timer >= 14.9)
+	for _r in range(340):
+		sim.step()
+		sim.consume_events()
+	var h0_new := sim.get_unit(sim.players[0].hero_id)
+	assert(h0_new != null and h0_new.alive and h0_new.is_hero)
+	assert(sim.players[0].hero_build.drafted_cards.size() == 1)
+
+	# 6. Verify all 3 Starter Races, Racial Traits, and 3 Homeworld Maps!
+	var sim_mal := GolemSim.new({"seed": 7, "map_id": "malakor", "human_race": "nocthral", "prep_seconds": 0.0})
+	assert(sim_mal.map.map_id == "malakor")
+	assert(sim_mal.map.pillars.size() == 12) # 8 inner bloodspires + 4 outer obelisks
+	var rav := sim_mal.spawn_unit(0, "blade", Vector2(0, 0))
+	assert(rav.model_key == "nocthral_ravager")
+	assert(rav.max_shield == 0.0) # Predatory Frenzy trait: 0 shields, +18% HP, +14% speed!
+	assert(rav.move_speed > float(FactionData.UNIT_ARCHETYPES["blade"]["speed"]) * 1.1)
+	# Race-unique base structures
+	assert(sim_mal.get_unit(sim_mal.players[0].core_id).model_key == "nocthral_core")
+	assert(sim.get_unit(sim.players[0].core_id).model_key == "core")
+	assert(RaceRegistry.get_structure_spec("meridian", "pylon")["model"] == "meridian_pylon")
+	assert(RaceRegistry.get_structure_spec("voidborn", "core")["model"] == "nocthral_core")
+
+	var sim_mer := GolemSim.new({"seed": 8, "map_id": "meridian", "human_race": "meridian", "prep_seconds": 0.0})
+	assert(sim_mer.map.map_id == "meridian")
+	var trp := sim_mer.spawn_unit(0, "blade", Vector2(0, 0))
+	assert(trp.model_key == "meridian_trooper")
+	assert(trp.armor >= float(FactionData.UNIT_ARCHETYPES["blade"]["armor"]) + 2.0)
+
+	# 7. Verify Valor Points & 100-Race Unlock Flow in PlayerProfile
+	var prof := PlayerProfile.new()
+	assert(prof.is_race_unlocked("aetherian"))
+	assert(prof.is_race_unlocked("nocthral"))
+	assert(prof.is_race_unlocked("meridian"))
+	assert(not prof.is_race_unlocked("solari"))
+	prof.valor_points = 600
+	assert(prof.unlock_race("solari"))
+	assert(prof.is_race_unlocked("solari"))
+	assert(prof.valor_points == 100)
+
+	print("GODOT_SIM_SMOKE_OK units=%d tick=%d round=%d cards=%d races=%d maps=%d" % [
+		sim.units.size(), sim.tick, sim.draft_round, sim.players[0].hero_build.drafted_cards.size(),
+		RaceRegistry.RACES.size(), RaceRegistry.HOMEWORLD_MAPS.size()
+	])
+	quit(0)
