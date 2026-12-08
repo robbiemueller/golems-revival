@@ -1,31 +1,35 @@
 class_name UiTheme
 extends RefCounted
 
-# Centralized Modern PC RTS Design System ("Obsidian Astral & Brushed Gold")
+# Approved AAA UI Architecture: "Astral Reliquary" (Hextech x Hades II x Protoss)
 
-const BG_ABYSS := Color(0.020, 0.031, 0.067, 1.0)
-const BG_PANEL := Color(0.039, 0.061, 0.110, 0.93)
-const BG_ELEVATED := Color(0.067, 0.102, 0.176, 0.96)
-const BG_CARD := Color(0.055, 0.084, 0.149, 0.95)
-const BG_CARD_HOVER := Color(0.094, 0.145, 0.245, 0.98)
-const BG_CARD_ACTIVE := Color(0.105, 0.215, 0.345, 0.97)
-const BG_INPUT := Color(0.028, 0.044, 0.082, 0.96)
+const BG_ABYSS := Color("#060912")
+const BG_PANEL := Color(0.043, 0.067, 0.125, 0.94)
+const BG_RECESSED := Color(0.027, 0.043, 0.082, 0.96)
+const BG_ELEVATED := Color(0.078, 0.122, 0.215, 0.97)
+const BG_CARD := Color(0.055, 0.086, 0.155, 0.95)
+const BG_CARD_HOVER := Color(0.098, 0.152, 0.258, 0.98)
+const BG_CARD_ACTIVE := Color(0.115, 0.220, 0.345, 0.98)
+const BG_INPUT := Color(0.025, 0.040, 0.078, 0.96)
 
-const GOLD := Color("#f5c451")
-const GOLD_BRIGHT := Color("#fde047")
-const GOLD_DIM := Color(0.68, 0.52, 0.20, 0.55)
-const CYAN := Color("#38bdf8")
-const CYAN_BRIGHT := Color("#7dd3fc")
-const CYAN_DIM := Color(0.22, 0.56, 0.82, 0.42)
-const EMERALD := Color("#34d399")
-const CRIMSON := Color("#f43f5e")
-const VIOLET := Color("#c084fc")
-const AMBER := Color("#fb923c")
+const GOLD := Color("#C6A15B")
+const GOLD_BRIGHT := Color("#ECD49A")
+const GOLD_DARK := Color("#6E5324")
+const GOLD_DIM := Color(0.78, 0.63, 0.36, 0.48)
 
-const TEXT_PRIMARY := Color("#f1f5f9")
-const TEXT_SECONDARY := Color("#94a3b8")
-const TEXT_MUTED := Color("#64748b")
-const BORDER_SUBTLE := Color(0.30, 0.42, 0.62, 0.36)
+const CYAN := Color("#2ED3EA")
+const CYAN_BRIGHT := Color("#7DD3FC")
+const CYAN_DIM := Color(0.18, 0.72, 0.88, 0.42)
+
+const EMERALD := Color("#34D399")
+const CRIMSON := Color("#F43F5E")
+const VIOLET := Color("#C084FC")
+const AMBER := Color("#F2B642")
+
+const TEXT_PRIMARY := Color("#F0EAE0")
+const TEXT_SECONDARY := Color("#A3B1C6")
+const TEXT_MUTED := Color("#64748B")
+const BORDER_SUBTLE := Color(0.45, 0.38, 0.24, 0.55)
 
 const PORTRAIT_FILES := {
 	"hero_golem": "hero_golem.png",
@@ -64,45 +68,88 @@ static var font_body: Font
 static var font_mono: Font
 static var _global_theme: Theme
 static var _portrait_cache: Dictionary = {}
+static var _ui_tex_cache: Dictionary = {}
 static var _vignette_shader: Shader
+static var _sheen_shader: Shader
+static var _foil_shader: Shader
+static var _portrait_mask_shader: Shader
+static var _grain_shader: Shader
+
+static func _load_font_res(path: String, fallback_names: PackedStringArray, weight: int) -> Font:
+	if ResourceLoader.exists(path):
+		var f := load(path)
+		if f is Font:
+			return f as Font
+	var sf := SystemFont.new()
+	sf.font_names = fallback_names
+	sf.font_weight = weight
+	sf.antialiasing = TextServer.FONT_ANTIALIASING_GRAY
+	sf.hinting = TextServer.HINTING_LIGHT
+	return sf
 
 static func _ensure_fonts() -> void:
 	if _fonts_ready:
 		return
 	_fonts_ready = true
 
-	var base_sys := SystemFont.new()
-	base_sys.font_names = PackedStringArray(["Bahnschrift", "Segoe UI", "Trebuchet MS", "Verdana", "DejaVu Sans"])
-	base_sys.font_weight = 400
-	base_sys.antialiasing = TextServer.FONT_ANTIALIASING_GRAY
-	base_sys.hinting = TextServer.HINTING_LIGHT
-	font_body = base_sys
+	var cinzel_base := _load_font_res("res://assets/fonts/Cinzel.ttf", PackedStringArray(["Georgia", "Cinzel", "Times New Roman"]), 700)
+	var inter_base := _load_font_res("res://assets/fonts/Inter.ttf", PackedStringArray(["Segoe UI", "Inter", "Trebuchet MS"]), 400)
+	var mono_base := _load_font_res("res://assets/fonts/JetBrainsMono.ttf", PackedStringArray(["Consolas", "Cascadia Mono", "Courier New"]), 600)
 
-	var semi_sys := SystemFont.new()
-	semi_sys.font_names = PackedStringArray(["Bahnschrift", "Segoe UI Semibold", "Segoe UI", "Trebuchet MS", "DejaVu Sans"])
-	semi_sys.font_weight = 600
-	semi_sys.antialiasing = TextServer.FONT_ANTIALIASING_GRAY
-	font_semibold = semi_sys
+	var body_var := FontVariation.new()
+	body_var.base_font = inter_base
+	body_var.variation_opentype = {"wght": 450}
+	body_var.opentype_features = {"tnum": 1}
+	font_body = body_var
 
-	var disp_sys := SystemFont.new()
-	disp_sys.font_names = PackedStringArray(["Bahnschrift", "Segoe UI Bold", "Trebuchet MS", "Impact", "DejaVu Sans"])
-	disp_sys.font_weight = 700
-	disp_sys.antialiasing = TextServer.FONT_ANTIALIASING_GRAY
+	var semi_var := FontVariation.new()
+	semi_var.base_font = inter_base
+	semi_var.variation_opentype = {"wght": 650}
+	semi_var.opentype_features = {"tnum": 1}
+	font_semibold = semi_var
 
 	var disp_var := FontVariation.new()
-	disp_var.base_font = disp_sys
-	disp_var.spacing_glyph = 1
+	disp_var.base_font = cinzel_base
+	disp_var.variation_opentype = {"wght": 700}
+	disp_var.spacing_glyph = 2
 	font_display = disp_var
 
 	var hero_var := FontVariation.new()
-	hero_var.base_font = disp_sys
+	hero_var.base_font = cinzel_base
+	hero_var.variation_opentype = {"wght": 800}
 	hero_var.spacing_glyph = 4
 	font_hero = hero_var
 
-	var mono_sys := SystemFont.new()
-	mono_sys.font_names = PackedStringArray(["Consolas", "Cascadia Mono", "Courier New", "DejaVu Sans Mono"])
-	mono_sys.font_weight = 600
-	font_mono = mono_sys
+	var mono_var := FontVariation.new()
+	mono_var.base_font = mono_base
+	mono_var.variation_opentype = {"wght": 650}
+	mono_var.opentype_features = {"tnum": 1}
+	font_mono = mono_var
+
+static func get_ui_tex(rel_name: String) -> Texture2D:
+	if _ui_tex_cache.has(rel_name):
+		return _ui_tex_cache[rel_name] as Texture2D
+	var path := "res://assets/ui/%s" % rel_name
+	if not ResourceLoader.exists(path):
+		return null
+	var t := load(path)
+	if t is Texture2D:
+		_ui_tex_cache[rel_name] = t
+		return t as Texture2D
+	return null
+
+static func get_icon(icon_name: String) -> Texture2D:
+	return get_ui_tex("icons/%s.png" % icon_name)
+
+static func make_icon_rect(icon_name: String, sz: Vector2 = Vector2(18, 18), tint: Color = Color.WHITE) -> TextureRect:
+	var tr := TextureRect.new()
+	tr.texture = get_icon(icon_name)
+	tr.custom_minimum_size = sz
+	tr.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	tr.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	tr.modulate = tint
+	tr.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	return tr
 
 static func get_global_theme() -> Theme:
 	_ensure_fonts()
@@ -113,34 +160,31 @@ static func get_global_theme() -> Theme:
 	th.default_font = font_body
 	th.default_font_size = 13
 
-	# Labels
 	th.set_color("font_color", "Label", TEXT_PRIMARY)
-	th.set_color("font_outline_color", "Label", Color(0.0, 0.0, 0.0, 0.72))
+	th.set_color("font_outline_color", "Label", Color(0.0, 0.0, 0.0, 0.85))
 	th.set_constant("outline_size", "Label", 1)
 
-	# Standard Buttons
-	var sb_norm := _make_btn_box(Color(0.067, 0.100, 0.172, 0.94), BORDER_SUBTLE, 1, 7, 10, 6)
-	var sb_hov := _make_btn_box(Color(0.105, 0.160, 0.275, 0.98), CYAN, 1, 7, 10, 6)
-	var sb_prs := _make_btn_box(Color(0.045, 0.072, 0.130, 0.98), CYAN_BRIGHT, 2, 7, 10, 6)
-	var sb_dis := _make_btn_box(Color(0.035, 0.048, 0.082, 0.55), Color(0.22, 0.30, 0.44, 0.22), 1, 7, 10, 6)
+	var sb_n := _make_textured_or_flat_btn("btn_secondary_9s.png", 20.0, 14.0, 12, 6, Color(0.55, 0.62, 0.76, 0.96), Color(0.055, 0.086, 0.155, 0.94), BORDER_SUBTLE)
+	var sb_h := _make_textured_or_flat_btn("btn_secondary_9s.png", 20.0, 14.0, 12, 6, Color(0.72, 0.92, 1.0, 1.0), BG_CARD_HOVER, CYAN)
+	var sb_p := _make_textured_or_flat_btn("btn_secondary_9s.png", 20.0, 14.0, 12, 6, Color(0.42, 0.78, 0.96, 1.0), BG_ELEVATED, CYAN_BRIGHT)
+	var sb_d := _make_textured_or_flat_btn("btn_secondary_9s.png", 20.0, 14.0, 12, 6, Color(0.32, 0.36, 0.44, 0.55), Color(0.032, 0.045, 0.075, 0.55), Color(0.22, 0.30, 0.44, 0.22))
 	var sb_empty := StyleBoxEmpty.new()
 
 	for cls in ["Button", "OptionButton"]:
-		th.set_stylebox("normal", cls, sb_norm)
-		th.set_stylebox("hover", cls, sb_hov)
-		th.set_stylebox("pressed", cls, sb_prs)
-		th.set_stylebox("disabled", cls, sb_dis)
+		th.set_stylebox("normal", cls, sb_n)
+		th.set_stylebox("hover", cls, sb_h)
+		th.set_stylebox("pressed", cls, sb_p)
+		th.set_stylebox("disabled", cls, sb_d)
 		th.set_stylebox("focus", cls, sb_empty)
 		th.set_font("font", cls, font_semibold)
 		th.set_font_size("font_size", cls, 12)
 		th.set_color("font_color", cls, TEXT_PRIMARY)
-		th.set_color("font_hover_color", cls, Color("#ffffff"))
+		th.set_color("font_hover_color", cls, GOLD_BRIGHT)
 		th.set_color("font_pressed_color", cls, CYAN_BRIGHT)
 		th.set_color("font_disabled_color", cls, TEXT_MUTED)
 
-	# PopupMenu for OptionButton dropdowns
-	var pop_bg := make_panel_style(CYAN_DIM, 8, 6, 0, Color(0.035, 0.055, 0.105, 0.98))
-	var pop_hov := _make_btn_box(Color(0.11, 0.22, 0.36, 0.96), CYAN, 1, 5, 8, 5)
+	var pop_bg := make_panel_style(GOLD_DIM, 8, 8, 0, Color(0.035, 0.055, 0.105, 0.98))
+	var pop_hov := _make_textured_or_flat_btn("btn_secondary_9s.png", 18.0, 12.0, 8, 5, Color(0.45, 0.72, 0.94, 0.96), Color(0.11, 0.22, 0.36, 0.96), CYAN)
 	th.set_stylebox("panel", "PopupMenu", pop_bg)
 	th.set_stylebox("hover", "PopupMenu", pop_hov)
 	th.set_font("font", "PopupMenu", font_body)
@@ -148,34 +192,24 @@ static func get_global_theme() -> Theme:
 	th.set_color("font_color", "PopupMenu", TEXT_PRIMARY)
 	th.set_color("font_hover_color", "PopupMenu", Color("#ffffff"))
 
-	# LineEdit
-	var le_norm := _make_btn_box(BG_INPUT, BORDER_SUBTLE, 1, 7, 10, 6)
-	var le_foc := _make_btn_box(Color(0.038, 0.064, 0.120, 0.98), CYAN, 2, 7, 10, 6)
-	th.set_stylebox("normal", "LineEdit", le_norm)
-	th.set_stylebox("focus", "LineEdit", le_foc)
+	var le_n := _make_textured_or_flat_btn("panel_inset_9s.png", 16.0, 16.0, 10, 6, Color.WHITE, BG_INPUT, BORDER_SUBTLE)
+	var le_f := _make_textured_or_flat_btn("panel_inset_9s.png", 16.0, 16.0, 10, 6, Color(0.75, 0.95, 1.0, 1.0), Color(0.038, 0.064, 0.120, 0.98), CYAN)
+	th.set_stylebox("normal", "LineEdit", le_n)
+	th.set_stylebox("focus", "LineEdit", le_f)
 	th.set_color("font_color", "LineEdit", TEXT_PRIMARY)
 	th.set_color("font_placeholder_color", "LineEdit", TEXT_MUTED)
 	th.set_color("caret_color", "LineEdit", CYAN_BRIGHT)
 
-	# ProgressBar
-	var pb_bg := StyleBoxFlat.new()
-	pb_bg.bg_color = Color(0.02, 0.032, 0.062, 0.92)
-	pb_bg.border_color = Color(0.28, 0.38, 0.56, 0.42)
-	pb_bg.set_border_width_all(1)
-	pb_bg.set_corner_radius_all(4)
-	var pb_fill := StyleBoxFlat.new()
-	pb_fill.bg_color = GOLD
-	pb_fill.set_corner_radius_all(3)
+	var pb_bg := _make_bar_box("bar_frame_9s.png", Color.WHITE, Color(0.02, 0.032, 0.062, 0.92), 3)
+	var pb_fill := _make_bar_box("bar_fill_9s.png", GOLD, GOLD, 2)
 	th.set_stylebox("background", "ProgressBar", pb_bg)
 	th.set_stylebox("fill", "ProgressBar", pb_fill)
 
-	# HSeparator
 	var hsep := StyleBoxLine.new()
-	hsep.color = Color(0.32, 0.46, 0.70, 0.28)
+	hsep.color = Color(0.78, 0.63, 0.36, 0.32)
 	hsep.thickness = 1
 	th.set_stylebox("separator", "HSeparator", hsep)
 
-	# Tooltips
 	var tt_bg := make_panel_style(GOLD_DIM, 8, 8, 0, Color(0.032, 0.048, 0.095, 0.98))
 	th.set_stylebox("panel", "TooltipPanel", tt_bg)
 	th.set_color("font_color", "TooltipLabel", TEXT_PRIMARY)
@@ -185,12 +219,36 @@ static func get_global_theme() -> Theme:
 	return _global_theme
 
 static func make_panel_style(
-	accent: Color = BORDER_SUBTLE,
+	accent: Color = GOLD_DIM,
 	radius: int = 10,
 	pad: int = 12,
 	top_accent: int = 0,
 	bg: Color = BG_PANEL
-) -> StyleBoxFlat:
+) -> StyleBox:
+	var use_inset := bg.a < 0.85 or (accent.a < 0.42 and top_accent == 0) or pad <= 10
+	var tex_name := "panel_inset_9s.png" if use_inset else "panel_primary_9s.png"
+	var tex := get_ui_tex(tex_name)
+	if tex != null:
+		var sbt := StyleBoxTexture.new()
+		sbt.texture = tex
+		var tm := 12.0 if use_inset else 32.0
+		sbt.texture_margin_left = tm
+		sbt.texture_margin_right = tm
+		sbt.texture_margin_top = tm
+		sbt.texture_margin_bottom = tm
+		sbt.content_margin_left = maxi(pad, 16)
+		sbt.content_margin_right = maxi(pad, 16)
+		sbt.content_margin_top = maxi(pad, 6)
+		sbt.content_margin_bottom = maxi(pad, 6)
+		var ov := 0.0 if use_inset else 5.0
+		sbt.expand_margin_left = ov
+		sbt.expand_margin_right = ov
+		sbt.expand_margin_top = ov
+		sbt.expand_margin_bottom = ov
+		if bg.a < 0.99:
+			sbt.modulate_color = Color(1.0, 1.0, 1.0, clampf(bg.a + 0.06, 0.68, 1.0))
+		return sbt
+
 	var sb := StyleBoxFlat.new()
 	sb.bg_color = bg
 	sb.border_color = accent
@@ -200,13 +258,13 @@ static func make_panel_style(
 	sb.set_corner_radius_all(radius)
 	sb.set_content_margin_all(pad)
 	sb.shadow_size = 10
-	sb.shadow_color = Color(0.0, 0.0, 0.0, 0.52)
+	sb.shadow_color = Color(0.0, 0.0, 0.0, 0.56)
 	sb.shadow_offset = Vector2(0, 4)
 	return sb
 
 static func apply_panel(
 	panel: PanelContainer,
-	accent: Color = BORDER_SUBTLE,
+	accent: Color = GOLD_DIM,
 	radius: int = 10,
 	pad: int = 12,
 	top_accent: int = 0,
@@ -214,22 +272,35 @@ static func apply_panel(
 ) -> void:
 	panel.add_theme_stylebox_override("panel", make_panel_style(accent, radius, pad, top_accent, bg))
 
-static func _make_btn_box(
-	bg: Color,
-	border: Color,
-	bw: int,
-	radius: int,
+static func _make_textured_or_flat_btn(
+	tex_name: String,
+	mx: float,
+	my: float,
 	pad_x: int,
 	pad_y: int,
-	top_w: int = -1
-) -> StyleBoxFlat:
+	mod_col: Color,
+	fallback_bg: Color,
+	fallback_border: Color
+) -> StyleBox:
+	var tex := get_ui_tex(tex_name)
+	if tex != null:
+		var sbt := StyleBoxTexture.new()
+		sbt.texture = tex
+		sbt.texture_margin_left = mx
+		sbt.texture_margin_right = mx
+		sbt.texture_margin_top = my
+		sbt.texture_margin_bottom = my
+		sbt.content_margin_left = pad_x
+		sbt.content_margin_right = pad_x
+		sbt.content_margin_top = pad_y
+		sbt.content_margin_bottom = pad_y
+		sbt.modulate_color = mod_col
+		return sbt
 	var sb := StyleBoxFlat.new()
-	sb.bg_color = bg
-	sb.border_color = border
-	sb.set_border_width_all(bw)
-	if top_w >= 0:
-		sb.border_width_top = top_w
-	sb.set_corner_radius_all(radius)
+	sb.bg_color = fallback_bg
+	sb.border_color = fallback_border
+	sb.set_border_width_all(1)
+	sb.set_corner_radius_all(6)
 	sb.content_margin_left = pad_x
 	sb.content_margin_right = pad_x
 	sb.content_margin_top = pad_y
@@ -238,75 +309,94 @@ static func _make_btn_box(
 
 static func apply_button(btn: Button, variant: String = "default", accent: Color = CYAN) -> void:
 	_ensure_fonts()
-	var sb_n: StyleBoxFlat
-	var sb_h: StyleBoxFlat
-	var sb_p: StyleBoxFlat
-	var sb_d := _make_btn_box(Color(0.032, 0.045, 0.075, 0.55), Color(0.24, 0.32, 0.45, 0.22), 1, 7, 10, 6)
+	var sb_n: StyleBox
+	var sb_h: StyleBox
+	var sb_p: StyleBox
+	var sb_d := _make_textured_or_flat_btn("btn_secondary_9s.png", 20.0, 14.0, 12, 6, Color(0.32, 0.36, 0.44, 0.55), Color(0.03, 0.04, 0.07, 0.55), Color(0.24, 0.32, 0.45, 0.22))
 
 	match variant:
 		"gold":
-			sb_n = _make_btn_box(Color(0.32, 0.22, 0.06, 0.96), GOLD, 2, 8, 16, 10)
-			sb_h = _make_btn_box(Color(0.42, 0.29, 0.08, 0.99), GOLD_BRIGHT, 2, 8, 16, 10)
-			sb_p = _make_btn_box(Color(0.24, 0.16, 0.04, 0.99), GOLD_BRIGHT, 2, 8, 16, 10)
-			btn.add_theme_color_override("font_color", Color("#fef9c3"))
-			btn.add_theme_color_override("font_hover_color", Color("#ffffff"))
+			sb_n = _make_textured_or_flat_btn("btn_primary_9s.png", 68.0, 12.0, 34, 6, Color(0.98, 0.96, 0.92, 1.0), Color(0.32, 0.22, 0.06, 0.96), GOLD)
+			sb_h = _make_textured_or_flat_btn("btn_primary_9s.png", 68.0, 12.0, 34, 6, Color(1.12, 1.08, 1.02, 1.0), Color(0.42, 0.29, 0.08, 0.99), GOLD_BRIGHT)
+			sb_p = _make_textured_or_flat_btn("btn_primary_9s.png", 68.0, 12.0, 34, 6, Color(0.86, 0.82, 0.76, 1.0), Color(0.24, 0.16, 0.04, 0.99), GOLD_BRIGHT)
+			btn.add_theme_color_override("font_color", Color("#FFFBEB"))
+			btn.add_theme_color_override("font_hover_color", Color("#FFFFFF"))
+			btn.add_theme_color_override("font_outline_color", Color(0.10, 0.06, 0.01, 0.95))
+			btn.add_theme_constant_override("outline_size", 3)
 			btn.add_theme_font_override("font", font_display)
 		"cyan":
-			sb_n = _make_btn_box(Color(0.08, 0.24, 0.38, 0.96), CYAN, 2, 8, 14, 8)
-			sb_h = _make_btn_box(Color(0.12, 0.34, 0.52, 0.99), CYAN_BRIGHT, 2, 8, 14, 8)
-			sb_p = _make_btn_box(Color(0.06, 0.18, 0.30, 0.99), CYAN_BRIGHT, 2, 8, 14, 8)
-			btn.add_theme_color_override("font_color", Color("#e0f2fe"))
-			btn.add_theme_color_override("font_hover_color", Color("#ffffff"))
+			sb_n = _make_textured_or_flat_btn("btn_secondary_9s.png", 20.0, 14.0, 14, 8, Color(0.45, 0.85, 1.0, 0.98), Color(0.08, 0.24, 0.38, 0.96), CYAN)
+			sb_h = _make_textured_or_flat_btn("btn_secondary_9s.png", 20.0, 14.0, 14, 8, Color(0.68, 0.95, 1.0, 1.0), Color(0.12, 0.34, 0.52, 0.99), CYAN_BRIGHT)
+			sb_p = _make_textured_or_flat_btn("btn_secondary_9s.png", 20.0, 14.0, 14, 8, Color(0.35, 0.72, 0.90, 1.0), Color(0.06, 0.18, 0.30, 0.99), CYAN_BRIGHT)
+			btn.add_theme_color_override("font_color", Color("#E0F2FE"))
+			btn.add_theme_color_override("font_hover_color", Color("#FFFFFF"))
+			btn.add_theme_font_override("font", font_display)
+		"nav":
+			sb_n = _make_textured_or_flat_btn("btn_nav_9s.png", 34.0, 16.0, 20, 8, Color(0.22, 0.26, 0.36, 0.92), Color(0.04, 0.06, 0.11, 0.85), BORDER_SUBTLE)
+			sb_h = _make_textured_or_flat_btn("btn_nav_9s.png", 34.0, 16.0, 20, 8, Color(0.62, 0.52, 0.36, 0.98), Color(0.12, 0.16, 0.24, 0.94), GOLD)
+			sb_p = _make_textured_or_flat_btn("btn_nav_9s.png", 34.0, 16.0, 20, 8, Color(0.45, 0.68, 0.84, 0.98), Color(0.10, 0.18, 0.28, 0.96), CYAN)
+			btn.add_theme_color_override("font_color", TEXT_SECONDARY)
+			btn.add_theme_color_override("font_hover_color", GOLD_BRIGHT)
+			btn.add_theme_font_override("font", font_display)
+		"nav_active":
+			sb_n = _make_textured_or_flat_btn("btn_nav_9s.png", 34.0, 16.0, 20, 8, Color(0.84, 0.68, 0.40, 1.0), Color(0.22, 0.16, 0.08, 0.96), GOLD)
+			sb_h = _make_textured_or_flat_btn("btn_nav_9s.png", 34.0, 16.0, 20, 8, Color(0.96, 0.80, 0.50, 1.0), Color(0.28, 0.20, 0.10, 0.98), GOLD_BRIGHT)
+			sb_p = sb_n.duplicate()
+			btn.add_theme_color_override("font_color", Color("#FFFBEB"))
+			btn.add_theme_color_override("font_hover_color", Color("#FFFFFF"))
 			btn.add_theme_font_override("font", font_display)
 		"danger":
-			sb_n = _make_btn_box(Color(0.24, 0.06, 0.10, 0.92), CRIMSON, 1, 8, 14, 8)
-			sb_h = _make_btn_box(Color(0.36, 0.09, 0.14, 0.98), Color("#fb7185"), 2, 8, 14, 8)
-			sb_p = _make_btn_box(Color(0.18, 0.04, 0.08, 0.98), CRIMSON, 2, 8, 14, 8)
-			btn.add_theme_color_override("font_color", Color("#ffe4e6"))
-			btn.add_theme_color_override("font_hover_color", Color("#ffffff"))
+			sb_n = _make_textured_or_flat_btn("btn_secondary_9s.png", 20.0, 14.0, 14, 8, Color(0.95, 0.42, 0.48, 0.96), Color(0.24, 0.06, 0.10, 0.92), CRIMSON)
+			sb_h = _make_textured_or_flat_btn("btn_secondary_9s.png", 20.0, 14.0, 14, 8, Color(1.08, 0.52, 0.58, 1.0), Color(0.36, 0.09, 0.14, 0.98), Color("#FB7185"))
+			sb_p = _make_textured_or_flat_btn("btn_secondary_9s.png", 20.0, 14.0, 14, 8, Color(0.76, 0.32, 0.38, 1.0), Color(0.18, 0.04, 0.08, 0.98), CRIMSON)
+			btn.add_theme_color_override("font_color", Color("#FFE4E6"))
+			btn.add_theme_color_override("font_hover_color", Color("#FFFFFF"))
 		"card":
-			sb_n = _make_btn_box(BG_CARD, BORDER_SUBTLE, 1, 9, 10, 8)
-			sb_h = _make_btn_box(BG_CARD_HOVER, accent, 2, 9, 10, 8)
-			sb_p = _make_btn_box(BG_ELEVATED, accent.lightened(0.25), 2, 9, 10, 8)
+			var tint_n := accent.lerp(Color(0.55, 0.62, 0.76), 0.72)
+			var tint_h := accent.lerp(Color.WHITE, 0.25)
+			sb_n = _make_textured_or_flat_btn("btn_secondary_9s.png", 20.0, 14.0, 12, 8, Color(tint_n.r, tint_n.g, tint_n.b, 0.94), BG_CARD, BORDER_SUBTLE)
+			sb_h = _make_textured_or_flat_btn("btn_secondary_9s.png", 20.0, 14.0, 12, 8, Color(tint_h.r, tint_h.g, tint_h.b, 0.98), BG_CARD_HOVER, accent)
+			sb_p = _make_textured_or_flat_btn("btn_secondary_9s.png", 20.0, 14.0, 12, 8, Color(accent.r, accent.g, accent.b, 0.98), BG_ELEVATED, accent.lightened(0.2))
 		"card_active":
-			sb_n = _make_btn_box(BG_CARD_ACTIVE, accent, 2, 9, 10, 8, 3)
-			sb_h = _make_btn_box(BG_CARD_ACTIVE.lightened(0.08), accent.lightened(0.2), 2, 9, 10, 8, 3)
-			sb_p = _make_btn_box(BG_ELEVATED, accent.lightened(0.3), 2, 9, 10, 8, 3)
+			var act_t := accent.lerp(Color.WHITE, 0.18)
+			sb_n = _make_textured_or_flat_btn("btn_secondary_9s.png", 20.0, 14.0, 12, 8, Color(act_t.r, act_t.g, act_t.b, 1.0), BG_CARD_ACTIVE, accent)
+			sb_h = _make_textured_or_flat_btn("btn_secondary_9s.png", 20.0, 14.0, 12, 8, Color(act_t.r, act_t.g, act_t.b, 1.0).lightened(0.14), BG_CARD_ACTIVE.lightened(0.08), accent.lightened(0.2))
+			sb_p = _make_textured_or_flat_btn("btn_secondary_9s.png", 20.0, 14.0, 12, 8, accent, BG_ELEVATED, accent.lightened(0.3))
 		"tab":
-			sb_n = _make_btn_box(Color(0.0, 0.0, 0.0, 0.0), Color(0.0, 0.0, 0.0, 0.0), 0, 6, 12, 6)
-			sb_h = _make_btn_box(Color(0.08, 0.13, 0.22, 0.72), BORDER_SUBTLE, 0, 6, 12, 6)
-			sb_p = _make_btn_box(Color(0.10, 0.18, 0.30, 0.85), CYAN_DIM, 0, 6, 12, 6)
+			sb_n = _make_textured_or_flat_btn("btn_nav_9s.png", 34.0, 16.0, 12, 6, Color(0.18, 0.22, 0.30, 0.65), Color(0, 0, 0, 0), Color(0, 0, 0, 0))
+			sb_h = _make_textured_or_flat_btn("btn_nav_9s.png", 34.0, 16.0, 12, 6, Color(0.45, 0.40, 0.28, 0.85), Color(0.08, 0.13, 0.22, 0.72), BORDER_SUBTLE)
+			sb_p = _make_textured_or_flat_btn("btn_nav_9s.png", 34.0, 16.0, 12, 6, Color(0.55, 0.70, 0.85, 0.90), Color(0.10, 0.18, 0.30, 0.85), CYAN_DIM)
 			btn.add_theme_color_override("font_color", TEXT_SECONDARY)
-			btn.add_theme_color_override("font_hover_color", TEXT_PRIMARY)
+			btn.add_theme_color_override("font_hover_color", GOLD_BRIGHT)
 			btn.add_theme_font_override("font", font_display)
 		"tab_active":
-			sb_n = _make_btn_box(Color(0.09, 0.16, 0.28, 0.88), GOLD, 0, 6, 12, 6)
-			sb_n.border_width_bottom = 3
-			sb_h = sb_n.duplicate()
+			sb_n = _make_textured_or_flat_btn("btn_nav_9s.png", 34.0, 16.0, 12, 6, Color(0.84, 0.68, 0.40, 1.0), Color(0.12, 0.18, 0.28, 0.9), GOLD)
+			sb_h = _make_textured_or_flat_btn("btn_nav_9s.png", 34.0, 16.0, 12, 6, Color(0.96, 0.80, 0.50, 1.0), Color(0.15, 0.22, 0.34, 0.95), GOLD_BRIGHT)
 			sb_p = sb_n.duplicate()
 			btn.add_theme_color_override("font_color", GOLD_BRIGHT)
-			btn.add_theme_color_override("font_hover_color", Color("#ffffff"))
+			btn.add_theme_color_override("font_hover_color", Color("#FFFFFF"))
 			btn.add_theme_font_override("font", font_display)
 		"pill":
-			sb_n = _make_btn_box(Color(0.055, 0.086, 0.148, 0.90), BORDER_SUBTLE, 1, 14, 10, 4)
-			sb_h = _make_btn_box(Color(0.095, 0.148, 0.250, 0.96), accent, 1, 14, 10, 4)
-			sb_p = _make_btn_box(Color(0.045, 0.070, 0.125, 0.98), accent, 2, 14, 10, 4)
+			sb_n = _make_textured_or_flat_btn("btn_secondary_9s.png", 20.0, 14.0, 12, 4, Color(0.52, 0.60, 0.74, 0.94), Color(0.055, 0.086, 0.148, 0.90), BORDER_SUBTLE)
+			sb_h = _make_textured_or_flat_btn("btn_secondary_9s.png", 20.0, 14.0, 12, 4, accent.lerp(Color.WHITE, 0.28), Color(0.095, 0.148, 0.250, 0.96), accent)
+			sb_p = _make_textured_or_flat_btn("btn_secondary_9s.png", 20.0, 14.0, 12, 4, accent, Color(0.045, 0.070, 0.125, 0.98), accent)
 			btn.add_theme_color_override("font_color", TEXT_SECONDARY)
-			btn.add_theme_color_override("font_hover_color", Color("#ffffff"))
+			btn.add_theme_color_override("font_hover_color", Color("#FFFFFF"))
 		"pill_active":
-			sb_n = _make_btn_box(Color(0.10, 0.24, 0.38, 0.96), accent, 2, 14, 10, 4)
-			sb_h = _make_btn_box(Color(0.13, 0.30, 0.46, 0.98), accent.lightened(0.2), 2, 14, 10, 4)
-			sb_p = _make_btn_box(Color(0.08, 0.20, 0.32, 0.98), accent, 2, 14, 10, 4)
-			btn.add_theme_color_override("font_color", Color("#ffffff"))
-			btn.add_theme_color_override("font_hover_color", Color("#ffffff"))
+			sb_n = _make_textured_or_flat_btn("btn_secondary_9s.png", 20.0, 14.0, 12, 4, accent.lerp(Color.WHITE, 0.18), Color(0.10, 0.24, 0.38, 0.96), accent)
+			sb_h = _make_textured_or_flat_btn("btn_secondary_9s.png", 20.0, 14.0, 12, 4, accent.lerp(Color.WHITE, 0.34), Color(0.13, 0.30, 0.46, 0.98), accent.lightened(0.2))
+			sb_p = sb_n.duplicate()
+			btn.add_theme_color_override("font_color", Color("#FFFFFF"))
+			btn.add_theme_color_override("font_hover_color", Color("#FFFFFF"))
 		"ghost":
-			sb_n = _make_btn_box(Color(0.03, 0.05, 0.09, 0.40), BORDER_SUBTLE, 1, 6, 8, 4)
-			sb_h = _make_btn_box(Color(0.09, 0.14, 0.23, 0.85), accent, 1, 6, 8, 4)
-			sb_p = _make_btn_box(Color(0.05, 0.08, 0.14, 0.92), accent, 1, 6, 8, 4)
+			sb_n = _make_textured_or_flat_btn("panel_inset_9s.png", 16.0, 16.0, 10, 4, Color(0.85, 0.88, 0.95, 0.85), Color(0.03, 0.05, 0.09, 0.45), BORDER_SUBTLE)
+			sb_h = _make_textured_or_flat_btn("btn_secondary_9s.png", 20.0, 14.0, 10, 4, accent.lerp(Color.WHITE, 0.25), Color(0.09, 0.14, 0.23, 0.85), accent)
+			sb_p = _make_textured_or_flat_btn("panel_inset_9s.png", 16.0, 16.0, 10, 4, accent, Color(0.05, 0.08, 0.14, 0.92), accent)
 		_:
-			sb_n = _make_btn_box(Color(0.067, 0.100, 0.172, 0.94), BORDER_SUBTLE, 1, 7, 10, 6)
-			sb_h = _make_btn_box(Color(0.105, 0.160, 0.275, 0.98), accent, 1, 7, 10, 6)
-			sb_p = _make_btn_box(Color(0.045, 0.072, 0.130, 0.98), accent, 2, 7, 10, 6)
+			var acc_n := accent.lerp(Color(0.55, 0.62, 0.76), 0.72)
+			sb_n = _make_textured_or_flat_btn("btn_secondary_9s.png", 20.0, 14.0, 12, 6, Color(acc_n.r, acc_n.g, acc_n.b, 0.96), Color(0.067, 0.100, 0.172, 0.94), BORDER_SUBTLE)
+			sb_h = _make_textured_or_flat_btn("btn_secondary_9s.png", 20.0, 14.0, 12, 6, accent.lerp(Color.WHITE, 0.25), Color(0.105, 0.160, 0.275, 0.98), accent)
+			sb_p = _make_textured_or_flat_btn("btn_secondary_9s.png", 20.0, 14.0, 12, 6, accent, Color(0.045, 0.072, 0.130, 0.98), accent)
 
 	btn.add_theme_stylebox_override("normal", sb_n)
 	btn.add_theme_stylebox_override("hover", sb_h)
@@ -314,15 +404,25 @@ static func apply_button(btn: Button, variant: String = "default", accent: Color
 	btn.add_theme_stylebox_override("disabled", sb_d)
 	btn.add_theme_stylebox_override("focus", StyleBoxEmpty.new())
 
+static func _make_bar_box(tex_name: String, mod_col: Color, fallback_col: Color, radius: int) -> StyleBox:
+	var tex := get_ui_tex(tex_name)
+	if tex != null:
+		var sbt := StyleBoxTexture.new()
+		sbt.texture = tex
+		sbt.texture_margin_left = 10.0
+		sbt.texture_margin_right = 10.0
+		sbt.texture_margin_top = 6.0
+		sbt.texture_margin_bottom = 6.0
+		sbt.modulate_color = mod_col
+		return sbt
+	var sb := StyleBoxFlat.new()
+	sb.bg_color = fallback_col
+	sb.set_corner_radius_all(radius)
+	return sb
+
 static func set_progress_fill(bar: ProgressBar, fill_col: Color, bg_col: Color = Color(0.02, 0.032, 0.062, 0.92), radius: int = 3) -> void:
-	var bg := StyleBoxFlat.new()
-	bg.bg_color = bg_col
-	bg.set_corner_radius_all(radius)
-	var fl := StyleBoxFlat.new()
-	fl.bg_color = fill_col
-	fl.set_corner_radius_all(radius)
-	bar.add_theme_stylebox_override("background", bg)
-	bar.add_theme_stylebox_override("fill", fl)
+	bar.add_theme_stylebox_override("background", _make_bar_box("bar_frame_9s.png", Color.WHITE, bg_col, radius))
+	bar.add_theme_stylebox_override("fill", _make_bar_box("bar_fill_9s.png", fill_col, fill_col, radius))
 
 static func get_portrait(key: String) -> Texture2D:
 	if _portrait_cache.has(key):
@@ -360,11 +460,39 @@ static func get_structure_portrait(race_id: String, kind: String) -> Texture2D:
 static func get_map_portrait(map_id: String) -> Texture2D:
 	return get_portrait("map_%s" % map_id)
 
-static func make_portrait_frame(tex: Texture2D, sz: Vector2, border_col: Color = CYAN_DIM, radius: int = 8) -> PanelContainer:
+static func make_portrait_frame(tex: Texture2D, sz: Vector2, border_col: Color = GOLD_DIM, radius: int = 8, use_medallion: bool = false) -> Control:
+	if use_medallion:
+		var holder := Control.new()
+		holder.custom_minimum_size = sz
+		holder.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		var inner_pad := int(roundf(minf(sz.x, sz.y) * 0.16))
+		var tr := TextureRect.new()
+		tr.texture = tex
+		tr.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+		tr.offset_left = inner_pad
+		tr.offset_right = -inner_pad
+		tr.offset_top = inner_pad
+		tr.offset_bottom = -inner_pad
+		tr.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		tr.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
+		tr.material = make_portrait_mask_material(false)
+		tr.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		holder.add_child(tr)
+		var med_tex := get_ui_tex("portrait_medallion_frame.png")
+		if med_tex != null:
+			var bezel := TextureRect.new()
+			bezel.texture = med_tex
+			bezel.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+			bezel.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+			bezel.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+			bezel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+			holder.add_child(bezel)
+		return holder
+
 	var p := PanelContainer.new()
 	p.custom_minimum_size = sz
 	var sb := StyleBoxFlat.new()
-	sb.bg_color = Color(0.025, 0.040, 0.075, 0.96)
+	sb.bg_color = BG_RECESSED
 	sb.border_color = border_col
 	sb.set_border_width_all(2)
 	sb.set_corner_radius_all(radius)
@@ -387,7 +515,7 @@ static func make_keycap(key_txt: String, accent: Color = CYAN) -> PanelContainer
 	var p := PanelContainer.new()
 	p.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	var sb := StyleBoxFlat.new()
-	sb.bg_color = Color(0.02, 0.035, 0.068, 0.95)
+	sb.bg_color = BG_RECESSED
 	sb.border_color = accent
 	sb.set_border_width_all(1)
 	sb.border_width_bottom = 2
@@ -415,9 +543,9 @@ static func make_tag(txt: String, fg: Color, bg: Color) -> PanelContainer:
 	p.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	var sb := StyleBoxFlat.new()
 	sb.bg_color = bg
-	sb.border_color = Color(fg.r, fg.g, fg.b, 0.45)
+	sb.border_color = Color(fg.r, fg.g, fg.b, 0.50)
 	sb.set_border_width_all(1)
-	sb.set_corner_radius_all(10)
+	sb.set_corner_radius_all(9)
 	sb.content_margin_left = 8
 	sb.content_margin_right = 8
 	sb.content_margin_top = 2
@@ -433,7 +561,16 @@ static func make_tag(txt: String, fg: Color, bg: Color) -> PanelContainer:
 	p.add_child(l)
 	return p
 
-static func make_divider(col: Color = BORDER_SUBTLE) -> HSeparator:
+static func make_divider(col: Color = GOLD_DIM) -> Control:
+	var tex := get_ui_tex("divider_ornament.png")
+	if tex != null:
+		var tr := TextureRect.new()
+		tr.texture = tex
+		tr.custom_minimum_size = Vector2(0, 14)
+		tr.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		tr.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+		tr.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		return tr
 	var sep := HSeparator.new()
 	var line := StyleBoxLine.new()
 	line.color = col
@@ -495,6 +632,8 @@ static func animate_fade_scale_in(ctrl: Control, dur: float = 0.20) -> void:
 	tw.tween_property(ctrl, "modulate:a", 1.0, dur).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
 	tw.tween_property(ctrl, "scale", Vector2.ONE, dur).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
 
+# --- 5 GL-Compatibility UI Shaders (zero instance uniform, zero hint_screen_texture) ---
+
 static func make_menu_vignette_material(is_splash: bool) -> ShaderMaterial:
 	if _vignette_shader == null:
 		_vignette_shader = Shader.new()
@@ -504,25 +643,123 @@ uniform float mode_splash = 1.0;
 
 void fragment() {
 	vec2 uv = UV;
-	float rad = length((uv - vec2(0.5, 0.48)) * vec2(1.15, 1.0));
-	float splash_alpha = smoothstep(0.18, 0.88, rad) * 0.62 + 0.30;
-
-	// Main menu clears center-right so the live orbiting 3D Sanctuary shines through
-	float left_panel = (1.0 - smoothstep(0.18, 0.72, uv.x)) * 0.72;
-	float top_band = (1.0 - smoothstep(0.0, 0.16, uv.y)) * 0.78;
-	float bot_band = smoothstep(0.76, 1.0, uv.y) * 0.68;
-	float edge_vig = smoothstep(0.45, 1.0, rad) * 0.32;
-	float menu_alpha = clamp(0.14 + left_panel + top_band + bot_band + edge_vig, 0.14, 0.90);
-
+	float rad = length((uv - vec2(0.54, 0.48)) * vec2(1.05, 1.0));
+	float splash_alpha = smoothstep(0.22, 0.92, rad) * 0.52 + 0.14;
+	float left_rail = (1.0 - smoothstep(0.16, 0.42, uv.x)) * 0.78;
+	float edge_vig = smoothstep(0.42, 1.0, rad) * 0.28;
+	float menu_alpha = clamp(0.08 + left_rail + edge_vig, 0.08, 0.92);
 	float a = mix(menu_alpha, splash_alpha, mode_splash);
-	float pulse = sin(TIME * 0.65 + uv.x * 3.0 - uv.y * 2.0) * 0.015;
-	vec3 base_col = vec3(0.020, 0.032, 0.070) + vec3(0.015, 0.028, 0.055) * (1.0 - rad) + vec3(pulse);
+	float pulse = sin(TIME * 0.65 + uv.x * 3.0 - uv.y * 2.0) * 0.012;
+	vec3 base_col = vec3(0.018, 0.028, 0.062) + vec3(0.012, 0.022, 0.048) * (1.0 - rad) + vec3(pulse);
 	COLOR = vec4(base_col, a);
 }
 """
 	var mat := ShaderMaterial.new()
 	mat.shader = _vignette_shader
 	mat.set_shader_parameter("mode_splash", 1.0 if is_splash else 0.0)
+	return mat
+
+static func make_sheen_material(sheen_col: Color = GOLD_BRIGHT, speed: float = 0.55, interval: float = 3.2) -> ShaderMaterial:
+	if _sheen_shader == null:
+		_sheen_shader = Shader.new()
+		_sheen_shader.code = """
+shader_type canvas_item;
+uniform vec4 sheen_color : source_color = vec4(0.95, 0.85, 0.55, 1.0);
+uniform float sheen_speed = 0.55;
+uniform float sheen_interval = 3.2;
+uniform float sheen_width = 0.18;
+uniform float sheen_strength = 0.42;
+
+void fragment() {
+	vec4 tex = texture(TEXTURE, UV) * COLOR;
+	float diag = UV.x * 0.85 + UV.y * 0.35;
+	float phase = mod(TIME * sheen_speed, sheen_interval) - 0.35;
+	float band = smoothstep(sheen_width, 0.0, abs(diag - phase));
+	float luma = dot(tex.rgb, vec3(0.299, 0.587, 0.114));
+	float mask = smoothstep(0.32, 0.75, luma);
+	COLOR = vec4(tex.rgb + sheen_color.rgb * band * mask * sheen_strength, tex.a);
+}
+"""
+	var mat := ShaderMaterial.new()
+	mat.shader = _sheen_shader
+	mat.set_shader_parameter("sheen_color", sheen_col)
+	mat.set_shader_parameter("sheen_speed", speed)
+	mat.set_shader_parameter("sheen_interval", interval)
+	return mat
+
+static func make_card_foil_material(rarity_col: Color = GOLD_BRIGHT, strength: float = 0.38) -> ShaderMaterial:
+	if _foil_shader == null:
+		_foil_shader = Shader.new()
+		_foil_shader.code = """
+shader_type canvas_item;
+uniform sampler2D foil_mask : filter_linear, repeat_enable;
+uniform vec4 rarity_tint : source_color = vec4(0.98, 0.82, 0.32, 1.0);
+uniform float foil_strength = 0.38;
+
+void fragment() {
+	vec4 base = texture(TEXTURE, UV) * COLOR;
+	vec3 m = texture(foil_mask, UV * 1.4).rgb;
+	float angle = UV.x * 2.1 + UV.y * 1.5 + TIME * 0.42;
+	vec3 prism = 0.5 + 0.5 * cos(6.28318 * (angle + vec3(0.0, 0.33, 0.67)));
+	vec3 foil = mix(prism, rarity_tint.rgb, 0.55);
+	float luma = dot(base.rgb, vec3(0.299, 0.587, 0.114));
+	float mask = smoothstep(0.26, 0.72, luma) * (0.45 + 0.55 * m.g);
+	float sweep = smoothstep(0.20, 0.0, abs(fract(angle * 0.25) - 0.5));
+	COLOR = vec4(base.rgb + foil * mask * foil_strength * (0.5 + 0.8 * sweep), base.a);
+}
+"""
+	var mat := ShaderMaterial.new()
+	mat.shader = _foil_shader
+	mat.set_shader_parameter("foil_mask", get_ui_tex("ui_rune_foil_mask.png"))
+	mat.set_shader_parameter("rarity_tint", rarity_col)
+	mat.set_shader_parameter("foil_strength", strength)
+	return mat
+
+static func make_portrait_mask_material(is_circle: bool = false) -> ShaderMaterial:
+	if _portrait_mask_shader == null:
+		_portrait_mask_shader = Shader.new()
+		_portrait_mask_shader.code = """
+shader_type canvas_item;
+uniform float oct_blend = 1.0;
+
+void fragment() {
+	vec4 tex = texture(TEXTURE, UV) * COLOR;
+	vec2 p = abs(UV * 2.0 - 1.0);
+	float d_circ = length(p);
+	float d_oct = max(max(p.x, p.y), (p.x + p.y) * 0.7071);
+	float d = mix(d_circ, d_oct, oct_blend);
+	float mask = 1.0 - smoothstep(0.94, 0.995, d);
+	float inner_ao = smoothstep(0.66, 0.98, d) * 0.28;
+	COLOR = vec4(tex.rgb * (1.0 - inner_ao), tex.a * mask);
+}
+"""
+	var mat := ShaderMaterial.new()
+	mat.shader = _portrait_mask_shader
+	mat.set_shader_parameter("oct_blend", 0.0 if is_circle else 1.0)
+	return mat
+
+static func make_panel_grain_material() -> ShaderMaterial:
+	if _grain_shader == null:
+		_grain_shader = Shader.new()
+		_grain_shader.code = """
+shader_type canvas_item;
+uniform float grain_strength = 0.025;
+
+float h12(vec2 p) {
+	vec3 p3 = fract(vec3(p.xyx) * 0.1031);
+	p3 += dot(p3, p3.yzx + 33.33);
+	return fract((p3.x + p3.y) * p3.z);
+}
+
+void fragment() {
+	vec4 col = texture(TEXTURE, UV) * COLOR;
+	float g = (h12(floor(UV * 512.0)) - 0.5) * grain_strength;
+	col.rgb += vec3(g);
+	COLOR = col;
+}
+"""
+	var mat := ShaderMaterial.new()
+	mat.shader = _grain_shader
 	return mat
 
 class MonolithEmblem:
@@ -543,13 +780,8 @@ class MonolithEmblem:
 	func _draw() -> void:
 		var c := size * 0.5
 		var r := minf(size.x, size.y) * 0.44
-		var pulse := 0.82 + 0.18 * sin(_t * 2.2)
-
-		# Outer celestial halo
-		draw_arc(c, r, 0.0, TAU, 36, Color(UiTheme.GOLD.r, UiTheme.GOLD.g, UiTheme.GOLD.b, 0.42), 1.5)
-		draw_arc(c, r * 0.80, -PI * 0.2, PI * 1.2, 24, Color(accent.r, accent.g, accent.b, 0.55), 1.5)
-
-		# Geometric Monolith diamond spire
+		var pulse := 0.85 + 0.15 * sin(_t * 2.2)
+		draw_arc(c, r, 0.0, TAU, 36, Color(UiTheme.GOLD.r, UiTheme.GOLD.g, UiTheme.GOLD.b, 0.45), 1.6)
 		var outer := PackedVector2Array([
 			c + Vector2(0, -r * 0.86),
 			c + Vector2(r * 0.48, -r * 0.08),
@@ -560,20 +792,6 @@ class MonolithEmblem:
 		var ring_pts := outer.duplicate()
 		ring_pts.append(outer[0])
 		draw_polyline(ring_pts, UiTheme.GOLD, 2.0)
-
-		# Flanking chevrons
-		draw_polyline(PackedVector2Array([
-			c + Vector2(-r * 0.72, -r * 0.28),
-			c + Vector2(-r * 0.92, 0),
-			c + Vector2(-r * 0.72, r * 0.28),
-		]), Color(UiTheme.GOLD.r, UiTheme.GOLD.g, UiTheme.GOLD.b, 0.8), 2.0)
-		draw_polyline(PackedVector2Array([
-			c + Vector2(r * 0.72, -r * 0.28),
-			c + Vector2(r * 0.92, 0),
-			c + Vector2(r * 0.72, r * 0.28),
-		]), Color(UiTheme.GOLD.r, UiTheme.GOLD.g, UiTheme.GOLD.b, 0.8), 2.0)
-
-		# Pulsing Core Crystal
 		var core := PackedVector2Array([
 			c + Vector2(0, -r * 0.38 * pulse),
 			c + Vector2(r * 0.22 * pulse, 0),
@@ -611,7 +829,6 @@ class RankCrest:
 		var outline := hex.duplicate()
 		outline.append(hex[0])
 		draw_polyline(outline, crest_color, 2.0)
-
 		var inner := PackedVector2Array([
 			c + Vector2(0, -r * 0.56),
 			c + Vector2(r * 0.44, 0),
@@ -619,8 +836,6 @@ class RankCrest:
 			c + Vector2(-r * 0.44, 0),
 		])
 		draw_colored_polygon(inner, Color(crest_color.r, crest_color.g, crest_color.b, 0.38))
-
-		# Division chevron pips (1..3 visible bars/diamonds)
 		var tier := _tier_index()
 		var pips := mini(3, maxi(1, (tier + 1) / 3))
 		for p in range(pips):
@@ -635,7 +850,7 @@ class ArcaneGlyph:
 	var visual_tag: String = ""
 	var accent: Color = UiTheme.CYAN
 
-	func _init(sz := Vector2(56, 56), p_cat := "Offense", p_vis := "", p_acc := UiTheme.CYAN) -> void:
+	func _init(sz := Vector2(64, 64), p_cat := "Offense", p_vis := "", p_acc := UiTheme.CYAN) -> void:
 		custom_minimum_size = sz
 		cat = p_cat
 		visual_tag = p_vis
@@ -645,15 +860,15 @@ class ArcaneGlyph:
 	func _draw() -> void:
 		var c := size * 0.5
 		var r := minf(size.x, size.y) * 0.42
-		draw_circle(c, r, Color(accent.r * 0.14, accent.g * 0.14, accent.b * 0.18, 0.92))
+		draw_circle(c, r, Color(accent.r * 0.14, accent.g * 0.14, accent.b * 0.18, 0.85))
 		draw_arc(c, r, 0.0, TAU, 32, Color(accent.r, accent.g, accent.b, 0.72), 1.8)
-		draw_arc(c, r * 0.74, 0.0, TAU, 24, Color(accent.r, accent.g, accent.b, 0.28), 1.0)
+		draw_arc(c, r * 0.72, 0.0, TAU, 24, Color(UiTheme.GOLD.r, UiTheme.GOLD.g, UiTheme.GOLD.b, 0.36), 1.0)
 
 		var fg := accent.lightened(0.35)
 		if visual_tag == "blades" or "Offense" in cat or "Shape" in cat:
-			draw_line(c + Vector2(-r * 0.45, r * 0.45), c + Vector2(r * 0.48, -r * 0.48), fg, 2.6)
-			draw_line(c + Vector2(-r * 0.45, -r * 0.45), c + Vector2(r * 0.48, r * 0.48), fg, 2.6)
-			draw_circle(c, r * 0.14, UiTheme.GOLD_BRIGHT)
+			draw_line(c + Vector2(-r * 0.46, r * 0.46), c + Vector2(r * 0.48, -r * 0.48), fg, 2.8)
+			draw_line(c + Vector2(-r * 0.46, -r * 0.46), c + Vector2(r * 0.48, r * 0.48), fg, 2.8)
+			draw_circle(c, r * 0.15, UiTheme.GOLD_BRIGHT)
 		elif visual_tag == "pauldrons" or visual_tag == "aura_bulwark" or "Defense" in cat:
 			var sh := PackedVector2Array([
 				c + Vector2(-r * 0.42, -r * 0.36),
@@ -662,7 +877,7 @@ class ArcaneGlyph:
 				c + Vector2(0, r * 0.52),
 				c + Vector2(-r * 0.38, r * 0.14),
 			])
-			draw_colored_polygon(sh, Color(accent.r, accent.g, accent.b, 0.32))
+			draw_colored_polygon(sh, Color(accent.r, accent.g, accent.b, 0.35))
 			var sp := sh.duplicate()
 			sp.append(sh[0])
 			draw_polyline(sp, fg, 2.2)
@@ -676,7 +891,7 @@ class ArcaneGlyph:
 				c + Vector2(r * 0.46, -r * 0.20),
 				c + Vector2(r * 0.46, r * 0.30),
 			])
-			draw_colored_polygon(cr, Color(UiTheme.GOLD.r, UiTheme.GOLD.g, UiTheme.GOLD.b, 0.35))
+			draw_colored_polygon(cr, Color(UiTheme.GOLD.r, UiTheme.GOLD.g, UiTheme.GOLD.b, 0.38))
 			var cp := cr.duplicate()
 			cp.append(cr[0])
 			draw_polyline(cp, UiTheme.GOLD_BRIGHT, 2.2)
@@ -686,7 +901,7 @@ class ArcaneGlyph:
 				c + Vector2(-r * 0.22, -r * 0.02),
 				c + Vector2(r * 0.08, -r * 0.02),
 				c + Vector2(-r * 0.14, r * 0.52),
-			]), fg, 2.8)
+			]), fg, 3.0)
 		else:
 			var gem := PackedVector2Array([
 				c + Vector2(0, -r * 0.52),

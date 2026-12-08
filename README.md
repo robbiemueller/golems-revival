@@ -22,9 +22,9 @@ A modern standalone **3D Isometric RTS** built in **Godot 4**, inspired by class
 
 ## Online Multiplayer, Ranked Ladder & Replays
 
-- **Modern PC RTS Interface (`scripts/ui/`)**:
-  - **Title Screen & Fullscreen Client Menu (`main_menu_view.gd`)**: Animated Obsidian Astral & Brushed Gold Title Screen over a live orbiting 3D Homeworld Sanctuary, modular 5-tab client navigation (`Play`, `Multiplayer`, `Ranked`, `Codex`, `Armory`) with concept-art portraits, and an in-game `ESC` Tactical System Menu.
-  - **Unified Command Console & Tactical Radar (`game_hud.gd`, `minimap_control.gd`)**: Bottom-center Hero Golem medallion (live HP/shield bars & quick order strip), 4 portrait unit production cards with live wave progress bars, bottom-right Monolith Forge upgrades, and tarot-style 4-card Ascension Draft showcase.
+- **Astral Reliquary PC RTS Interface (`scripts/ui/`, `assets/ui/`, `assets/fonts/`)**:
+  - **Title Splash & Fullscreen Client (`main_menu_view.gd`, `ui_theme.gd`)**: Painted Primordial Hero Splash (`title_hero_splash.png`), GL-Compatibility vignette/foil/sheen shaders, SIL OFL 1.1 typography (`Cinzel`, `Inter`, `JetBrains Mono`), left-rail Hextech navigation (`Play`, `Multiplayer`, `Ranked`, `Codex`, `Armory`) leaving the live orbiting 3D Homeworld Sanctuary unobstructed, and an `ESC` Tactical System Menu.
+  - **Sculpted Command Console, Astrolabe Minimap & Tarot Draft (`game_hud.gd`, `minimap_control.gd`)**: Non-rectangular stepped command pedestal (`hud_console_chassis.png`), octagonal Hero Golem medallion, brass circular minimap bezel (`hud_minimap_bezel.png`), 4 portrait production sockets, bottom-right Monolith Forge, and holographic Tarot Ascension Draft cards (`scripts/tools/prep_ui_assets.py`).
 - **ENet Lockstep Multiplayer (`scripts/net/net_session.gd`)**:
   - Host Private or Public **8-Slot Lobbies** (open slots, AI bots, or closed slots) on UDP Port `24777` with synchronized inputs, mid-match disconnect AI takeover, and periodic deterministic checksum verification (`Sync OK`).
   - Double-click `play-multiplayer-test.bat` on Windows to launch two side-by-side windows (`Host` & `Client`) for instant localhost testing.
