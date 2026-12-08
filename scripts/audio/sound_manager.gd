@@ -20,13 +20,17 @@ var _wav_cmd_atk: AudioStreamWAV
 var _wav_spark: AudioStreamWAV
 var _wav_blast: AudioStreamWAV
 var _wav_sting: AudioStreamWAV
+var _wav_draft_open: AudioStreamWAV
+var _wav_card_pick: AudioStreamWAV
+var _wav_chain_arc: AudioStreamWAV
+var _wav_rail_shot: AudioStreamWAV
 
 func _ready() -> void:
 	_announcer_player = AudioStreamPlayer.new()
-	_announcer_player.volume_db = -2.0
+	_announcer_player.volume_db = -1.5
 	add_child(_announcer_player)
 
-	for _i in range(10):
+	for _i in range(12):
 		var p := AudioStreamPlayer.new()
 		p.volume_db = -8.0
 		add_child(p)
@@ -36,13 +40,18 @@ func _ready() -> void:
 	_wav_cmd_move = _make_tone_wav(620.0, 780.0, 0.06, 0.28)
 	_wav_cmd_atk = _make_tone_wav(460.0, 290.0, 0.075, 0.30)
 	_wav_spark = _make_tone_wav(920.0, 260.0, 0.055, 0.16)
-	_wav_blast = _make_noise_wav(0.22, 0.35)
+	_wav_blast = _make_noise_wav(0.24, 0.36)
 	_wav_sting = _make_tone_wav(293.66, 587.33, 0.28, 0.32)
+	_wav_draft_open = _make_chord_wav([220.0, 329.63, 440.0], 0.38, 0.30)
+	_wav_card_pick = _make_chord_wav([523.25, 659.25, 783.99], 0.22, 0.32)
+	_wav_chain_arc = _make_tone_wav(1480.0, 520.0, 0.09, 0.22)
+	_wav_rail_shot = _make_tone_wav(1120.0, 180.0, 0.11, 0.24)
 
 	_scan_elevenlabs_clips()
 
 func _scan_elevenlabs_clips() -> void:
 	var clip_names := [
+		"battle_begins", "draft_started", "hero_slain", "hero_respawned",
 		"first_blood", "double_kill", "multi_kill", "mega_kill", "ultra_kill", "monster_kill",
 		"killing_spree", "rampage", "dominating", "unstoppable", "godlike",
 		"tier_up", "center_captured", "core_destroyed", "sudden_death", "victory", "defeat",
@@ -62,14 +71,36 @@ func play_ui_click() -> void:
 func play_command_click(is_attack: bool) -> void:
 	_play_throttled("cmd", 45, _wav_cmd_atk if is_attack else _wav_cmd_move, -6.0)
 
+func play_test_announcer() -> void:
+	_queue_announcement({
+		"type": "announcer", "clip": "battle_begins",
+		"headline": "ARENA ANNOUNCER TEST", "subtext": "Voice Pack Active (%d clips loaded)" % _announcer_clips.size(),
+		"priority": 99,
+	})
+	_busy_until_ms = 0
+	pump_announcer()
+
+func get_loaded_clip_count() -> int:
+	return _announcer_clips.size()
+
 func ingest_events(events: Array[Dictionary]) -> void:
 	for ev in events:
 		match ev.get("type", ""):
 			"hit":
-				if ev["style"] == "blast":
+				var st := str(ev.get("style", "spark"))
+				if st == "blast":
 					_play_throttled("blast", 85, _wav_blast, -7.0)
+				elif st == "bolt" or st == "plasma":
+					_play_throttled("rail", 75, _wav_rail_shot, -12.0)
 				else:
 					_play_throttled("spark", 65, _wav_spark, -14.0)
+			"chain_arc":
+				_play_throttled("chain", 60, _wav_chain_arc, -9.0)
+			"draft_started":
+				_play_sfx(_wav_draft_open, -4.0)
+			"hero_ascended":
+				if int(ev.get("player_id", -1)) == 0:
+					_play_sfx(_wav_card_pick, -5.0)
 			"core_destroyed":
 				_play_sfx(_wav_blast, -2.0)
 			"announcer":
@@ -79,8 +110,8 @@ func ingest_events(events: Array[Dictionary]) -> void:
 func _queue_announcement(ev: Dictionary) -> void:
 	_queue.append(ev)
 	_queue.sort_custom(func(a, b): return int(a.get("priority", 0)) > int(b.get("priority", 0)))
-	if _queue.size() > 3:
-		_queue.resize(3)
+	if _queue.size() > 4:
+		_queue.resize(4)
 
 func pump_announcer() -> void:
 	var now := Time.get_ticks_msec()
@@ -95,7 +126,7 @@ func pump_announcer() -> void:
 			var stream: AudioStream = _announcer_clips[clip_id]
 			_announcer_player.stream = stream
 			_announcer_player.play()
-			_busy_until_ms = now + maxi(1500, int(stream.get_length() * 1000.0) + 250)
+			_busy_until_ms = now + maxi(1400, int(stream.get_length() * 1000.0) + 250)
 			return
 		_play_sfx(_wav_sting, -5.0)
 	_busy_until_ms = now + 1850
@@ -130,6 +161,27 @@ func _make_tone_wav(f0: float, f1: float, dur: float, amp: float) -> AudioStream
 		phase += TAU * freq / float(rate)
 		var env := (1.0 - t) * (1.0 - t)
 		var s := int(clampf(sin(phase) * amp * env, -1.0, 1.0) * 32767.0)
+		data.encode_s16(i * 2, s)
+	var wav := AudioStreamWAV.new()
+	wav.format = AudioStreamWAV.FORMAT_16_BITS
+	wav.mix_rate = rate
+	wav.data = data
+	return wav
+
+func _make_chord_wav(freqs: Array, dur: float, amp: float) -> AudioStreamWAV:
+	var rate := 22050
+	var count := int(rate * dur)
+	var data := PackedByteArray()
+	data.resize(count * 2)
+	var inv := 1.0 / maxf(1.0, float(freqs.size()))
+	for i in range(count):
+		var t := float(i) / float(count)
+		var env := sin(minf(1.0, t * 8.0) * PI * 0.5) * pow(1.0 - t, 1.4)
+		var sum := 0.0
+		for f_raw in freqs:
+			var f := float(f_raw)
+			sum += sin(TAU * f * (float(i) / float(rate)))
+		var s := int(clampf(sum * inv * amp * env, -1.0, 1.0) * 32767.0)
 		data.encode_s16(i * 2, s)
 	var wav := AudioStreamWAV.new()
 	wav.format = AudioStreamWAV.FORMAT_16_BITS

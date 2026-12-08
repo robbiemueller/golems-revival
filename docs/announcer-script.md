@@ -1,11 +1,15 @@
 # Golems Revival — ElevenLabs Announcer Script Sheet
 
-Drop your generated `.mp3` files into `public/audio/announcer/` using the exact filenames below. The Announcer Engine automatically detects and plays any file present, falling back cleanly to synthesized radio stings + kinetic banners for any missing clips.
+Drop your generated `.mp3` files into `assets/audio/announcer/` using the exact filenames below (or double-click `generate-announcer.bat` with `ELEVENLABS_API_KEY` set in `.env`). The Announcer Engine checks `.mp3`, `.ogg`, then `.wav` automatically—so generated ElevenLabs `.mp3` clips cleanly override the built-in processed `.ogg` fallback voice pack!
 
-**Recommended Voice Style (ElevenLabs):** Deep, resonant, slightly gravelly arena announcer — high energy, punchy cadence (classic Unreal Tournament / Quake / Battle.net custom map feel).
+**Recommended Voice Style (ElevenLabs):** Deep, resonant, slightly gravelly arena announcer — high energy, punchy cadence (Unreal Tournament / Quake / Battle.net custom map feel).
 
 | Filename | Spoken Line | Trigger Condition |
 | :--- | :--- | :--- |
+| `battle_begins.mp3` | "Battle begins!" | 10-second Prep countdown reaches 0 |
+| `draft_started.mp3` | "Ascension Draft! Choose your evolution." | Global Roguelike 4-Card Draft opens |
+| `hero_slain.mp3` | "A Hero Golem has fallen!" | Any player's Primordial Hero Golem is slain |
+| `hero_respawned.mp3` | "Your Hero Golem awakens!" | Human player's Hero Golem respawns at Core |
 | `first_blood.mp3` | "First Blood!" | First kill of the entire match |
 | `double_kill.mp3` | "Double Kill!" | 2 rapid kills within streak window |
 | `multi_kill.mp3` | "Multi Kill!" | 4 rapid kills within streak window |
@@ -18,10 +22,8 @@ Drop your generated `.mp3` files into `public/audio/announcer/` using the exact 
 | `unstoppable.mp3` | "Unstoppable!" | Player reaches 500 kills |
 | `godlike.mp3` | "Godlike!" | Player reaches 800 kills |
 | `tier_up.mp3` | "Golem Tier Upgraded!" | Human player unlocks a new Tier |
-| `golem_forged.mp3` | "A new Golem has been forged!" | Any player completes a 3-part Forge combo |
-| `titan_unleashed.mp3` | "Mythic Titan unleashed!" | Any player completes a 4-part Mythic Forge |
-| `center_captured.mp3` | "Center Citadel captured!" | A player captures the Fate of Golem Center |
+| `center_captured.mp3` | "Center Citadel captured!" | A player captures the Center Citadel |
 | `core_destroyed.mp3` | "Golem Core destroyed!" | Any player's Core is razed / eliminated |
-| `sudden_death.mp3` | "Sudden Death! All shields failing!" | Match hits Sudden Death timer |
+| `sudden_death.mp3` | "Sudden Death! Core shields failing!" | Match hits Sudden Death timer |
 | `victory.mp3` | "Victory! Total Domination!" | Human player / team wins |
 | `defeat.mp3` | "Defeat. Your Core has fallen." | Human player's Core is destroyed |

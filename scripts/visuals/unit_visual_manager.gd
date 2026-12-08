@@ -6,6 +6,7 @@ var _custom_scenes: Dictionary = {}
 var _unit_nodes: Dictionary = {} # id -> {root, body, sel_ring, core_crystal, owner_mat}
 var _proj_nodes: Dictionary = {} # id -> MeshInstance3D
 var _vfx_rings: Array[Dictionary] = []
+var _vfx_beams: Array[Dictionary] = []
 
 # Shared meshes & materials per player for high-FPS batching
 var _stone_dark_mat: StandardMaterial3D
@@ -21,6 +22,8 @@ var _recolor_shader: Shader
 var _recolor_mat_cache: Dictionary = {} # "kind_owner_surface" -> ShaderMaterial (GPU-batched!)
 var _evo_mats: Dictionary = {} # tag -> StandardMaterial3D
 var _proj_mesh: SphereMesh
+var _proj_bolt_mesh: BoxMesh
+var _beam_mesh: BoxMesh
 var _ring_mesh: TorusMesh
 var _base_ring_mesh: TorusMesh
 var _gold_ring_mat: StandardMaterial3D
@@ -126,6 +129,12 @@ func _init_shared_resources() -> void:
 	_proj_mesh.radial_segments = 8
 	_proj_mesh.rings = 6
 
+	_proj_bolt_mesh = BoxMesh.new()
+	_proj_bolt_mesh.size = Vector3(0.14, 0.14, 0.95)
+
+	_beam_mesh = BoxMesh.new()
+	_beam_mesh.size = Vector3(0.14, 0.14, 1.0)
+
 	_ring_mesh = TorusMesh.new()
 	_ring_mesh.inner_radius = 0.82
 	_ring_mesh.outer_radius = 1.0
@@ -171,6 +180,9 @@ func clear_all() -> void:
 	for v in _vfx_rings:
 		(v["node"] as Node3D).queue_free()
 	_vfx_rings.clear()
+	for b in _vfx_beams:
+		(b["node"] as Node3D).queue_free()
+	_vfx_beams.clear()
 
 func add_ground_ping(world_pos: Vector2, color: Color) -> void:
 	_spawn_ring(world_pos, color, 1.35, 0.15, 0.36)
@@ -188,6 +200,32 @@ func ingest_events(events: Array[Dictionary]) -> void:
 				_spawn_ring(ev["pos"], Color("#ff4d5e"), 0.5, 9.5, 0.85)
 			"hero_respawned":
 				_spawn_ring(ev["pos"], Color("#facc15"), 0.4, 5.2, 0.65)
+			"chain_arc":
+				_spawn_beam(ev["from"], ev["to"], ev.get("color", Color("#38bdf8")))
+
+func _spawn_beam(from_p: Vector2, to_p: Vector2, col: Color) -> void:
+	if _vfx_beams.size() > 40:
+		return
+	var delta := to_p - from_p
+	var dist := delta.length()
+	if dist < 0.1:
+		return
+	var mat := StandardMaterial3D.new()
+	mat.albedo_color = col.lightened(0.35)
+	mat.emission_enabled = true
+	mat.emission = col
+	mat.emission_energy_multiplier = 3.2
+	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+
+	var m := MeshInstance3D.new()
+	m.mesh = _beam_mesh
+	m.material_override = mat
+	var mid := (from_p + to_p) * 0.5
+	m.position = Vector3(mid.x, 1.35, mid.y)
+	m.rotation.y = atan2(delta.x, delta.y)
+	m.scale = Vector3(1.0, 1.0, dist)
+	add_child(m)
+	_vfx_beams.append({"node": m, "mat": mat, "age": 0.0, "dur": 0.22})
 
 func _spawn_ring(pos: Vector2, col: Color, start_r: float, end_r: float, dur: float) -> void:
 	if _vfx_rings.size() > 80:
@@ -222,7 +260,8 @@ func sync_visuals(sim: GolemSim, alpha: float, dt: float, selected_ids: Dictiona
 		if _unit_nodes.has(u.id):
 			rec = _unit_nodes[u.id]
 		else:
-			rec = _create_unit_node(u)
+			var skin_id := sim.players[u.owner].hero_skin if u.is_hero else "monolith"
+			rec = _create_unit_node(u, skin_id)
 			_unit_nodes[u.id] = rec
 
 		var root: Node3D = rec["root"]
@@ -237,14 +276,18 @@ func sync_visuals(sim: GolemSim, alpha: float, dt: float, selected_ids: Dictiona
 			var bob := absf(sin(_clock * 10.0 + float(u.id))) * 0.14 if walking else 0.0
 			var lunge := sin((u.attack_anim / 0.22) * PI) * 0.24 if u.attack_anim > 0.0 else 0.0
 			body.position = Vector3(0.0, bob, lunge)
+			var recoil := 1.0 + (u.flash_timer * 0.45 if u.flash_timer > 0.0 else 0.0)
 			if u.is_hero:
 				var hb := sim.players[u.owner].hero_build
-				var hsc := 1.0 + hb.scale_bonus
+				var hsc := (1.0 + hb.scale_bonus) * recoil
 				body.scale = Vector3(hsc, hsc, hsc)
 				_sync_hero_evolutions(rec, u.owner, hb)
 			else:
-				var sc := minf(1.32, 0.88 + float(u.tier - 1) * 0.07)
+				var sc := minf(1.32, 0.88 + float(u.tier - 1) * 0.07) * recoil
 				body.scale = Vector3(sc, sc, sc)
+			var anim_p: AnimationPlayer = rec.get("anim_player", null)
+			if anim_p != null:
+				_update_anim_state(anim_p, walking, u.attack_anim > 0.0)
 		else:
 			var crystal: Node3D = rec["crystal"]
 			if crystal != null:
@@ -283,14 +326,20 @@ func sync_visuals(sim: GolemSim, alpha: float, dt: float, selected_ids: Dictiona
 			pnode = _proj_nodes[pr.id]
 		else:
 			pnode = MeshInstance3D.new()
-			pnode.mesh = _proj_mesh
+			pnode.mesh = _proj_bolt_mesh if pr.style == "bolt" else _proj_mesh
 			pnode.material_override = _team_mats[pr.owner]
 			if pr.style == "ember":
 				pnode.scale = Vector3(1.5, 1.5, 1.5)
+			elif pr.style == "plasma":
+				pnode.scale = Vector3(1.35, 1.35, 1.35)
 			add_child(pnode)
 			_proj_nodes[pr.id] = pnode
 		var pp := pr.prev_pos.lerp(pr.pos, alpha)
 		pnode.position = Vector3(pp.x, 1.15, pp.y)
+		if pr.style == "bolt":
+			var d := pr.target_pos - pr.pos
+			if d.length_squared() > 0.01:
+				pnode.rotation.y = atan2(d.x, d.y)
 
 	var dead_p: Array = []
 	for pid in _proj_nodes.keys():
@@ -299,6 +348,18 @@ func sync_visuals(sim: GolemSim, alpha: float, dt: float, selected_ids: Dictiona
 	for pid in dead_p:
 		(_proj_nodes[pid] as Node3D).queue_free()
 		_proj_nodes.erase(pid)
+
+	# Animate VFX beams
+	for i in range(_vfx_beams.size() - 1, -1, -1):
+		var b := _vfx_beams[i]
+		b["age"] = float(b["age"]) + dt
+		var t := float(b["age"]) / float(b["dur"])
+		if t >= 1.0:
+			(b["node"] as Node3D).queue_free()
+			_vfx_beams.remove_at(i)
+		else:
+			var bm: StandardMaterial3D = b["mat"]
+			bm.albedo_color.a = 1.0 - t
 
 	# Animate VFX rings
 	for i in range(_vfx_rings.size() - 1, -1, -1):
@@ -314,7 +375,7 @@ func sync_visuals(sim: GolemSim, alpha: float, dt: float, selected_ids: Dictiona
 			var mat: StandardMaterial3D = v["mat"]
 			mat.albedo_color.a = 1.0 - t
 
-func _create_unit_node(u: GolemSim.UnitData) -> Dictionary:
+func _create_unit_node(u: GolemSim.UnitData, skin_id: String = "monolith") -> Dictionary:
 	var root := Node3D.new()
 	var body := Node3D.new()
 	root.add_child(body)
@@ -325,6 +386,7 @@ func _create_unit_node(u: GolemSim.UnitData) -> Dictionary:
 	var base_mat: Material = armor_mat
 	var crystal: Node3D = null
 	var crystal_y := 0.0
+	var anim_player: AnimationPlayer = null
 
 	# Always-on team-color base ring under every combat unit (Gold halo ring for Hero Golems!)
 	if not u.is_structure:
@@ -358,8 +420,8 @@ func _create_unit_node(u: GolemSim.UnitData) -> Dictionary:
 	var mkey: String = u.model_key if u.model_key != "" else u.kind
 	if _custom_scenes.has(mkey):
 		var inst: Node3D = (_custom_scenes[mkey] as PackedScene).instantiate()
-		_apply_team_materials_recursive(inst, mkey, u.owner, armor_mat, team_mat, FactionData.PLAYER_COLORS[u.owner]["color"])
-		_start_embedded_anim(inst)
+		_apply_team_materials_recursive(inst, mkey, u.owner, armor_mat, team_mat, FactionData.PLAYER_COLORS[u.owner]["color"], skin_id)
+		anim_player = _start_embedded_anim(inst)
 		body.add_child(inst)
 	else:
 		match mkey:
@@ -577,6 +639,8 @@ func _create_unit_node(u: GolemSim.UnitData) -> Dictionary:
 		"evo_auras": evo_auras,
 		"evo_tags": {},
 		"evo_crown": null,
+		"evo_titan": null,
+		"anim_player": anim_player,
 	}
 
 func _sync_hero_evolutions(rec: Dictionary, owner_id: int, hb: GolemSim.HeroBuild) -> void:
@@ -594,28 +658,59 @@ func _sync_hero_evolutions(rec: Dictionary, owner_id: int, hb: GolemSim.HeroBuil
 		applied[tag] = true
 		match tag:
 			"blades":
-				# Twin glowing energy blades forged onto the Hero Golem's forearms
-				_add_box(evo_root, Vector3(0.18, 0.22, 1.65), Vector3(-1.02, 1.22, 0.62), team_mat)
-				_add_box(evo_root, Vector3(0.18, 0.22, 1.65), Vector3(1.02, 1.22, 0.62), team_mat)
+				# Sculpted twin PrismMesh energy glaive blades + gold crossguards on forearms
+				var blade_m := PrismMesh.new()
+				blade_m.size = Vector3(0.24, 1.55, 0.14)
+				for side: float in [-1.0, 1.0]:
+					_add_box(evo_root, Vector3(0.28, 0.18, 0.42), Vector3(1.02 * side, 1.22, 0.25), _gold_mat)
+					var bm := MeshInstance3D.new()
+					bm.mesh = blade_m
+					bm.material_override = team_mat
+					bm.position = Vector3(1.02 * side, 1.22, 1.08)
+					bm.rotation.x = PI * 0.5
+					evo_root.add_child(bm)
 			"pauldrons":
-				# Monumental armored shoulder crests & gold trim
-				_add_box(evo_root, Vector3(0.68, 0.52, 0.78), Vector3(-0.98, 2.15, 0.0), _team_armor_mats[owner_id])
-				_add_box(evo_root, Vector3(0.68, 0.52, 0.78), Vector3(0.98, 2.15, 0.0), _team_armor_mats[owner_id])
-				_add_box(evo_root, Vector3(0.72, 0.14, 0.82), Vector3(-0.98, 2.42, 0.0), _gold_mat)
-				_add_box(evo_root, Vector3(0.72, 0.14, 0.82), Vector3(0.98, 2.42, 0.0), _gold_mat)
+				# Layered angled shoulder plates + floating golden shard spikes
+				var spike_m := PrismMesh.new()
+				spike_m.size = Vector3(0.26, 0.58, 0.26)
+				for side: float in [-1.0, 1.0]:
+					var p1 := _add_box(evo_root, Vector3(0.72, 0.46, 0.82), Vector3(0.98 * side, 2.18, 0.0), _team_armor_mats[owner_id])
+					p1.rotation.z = -0.22 * side
+					var p2 := _add_box(evo_root, Vector3(0.76, 0.14, 0.86), Vector3(1.02 * side, 2.44, 0.0), _gold_mat)
+					p2.rotation.z = -0.22 * side
+					var sp := MeshInstance3D.new()
+					sp.mesh = spike_m
+					sp.material_override = _gold_mat
+					sp.position = Vector3(1.08 * side, 2.75, 0.0)
+					sp.rotation.z = -0.28 * side
+					evo_root.add_child(sp)
 			"crown":
-				# Floating golden deity halo above the Hero Golem's head
+				# 4-point orbiting crystal diadem & golden halo above Hero head
 				var crown_node := Node3D.new()
-				crown_node.position = Vector3(0.0, 3.05, 0.0)
+				crown_node.position = Vector3(0.0, 3.12, 0.0)
 				_add_torus(crown_node, 0.52, 0.64, Vector3.ZERO, _evo_mats["crown"])
-				_add_box(crown_node, Vector3(0.16, 0.42, 0.16), Vector3(0.0, 0.18, 0.58), _gold_mat)
-				_add_box(crown_node, Vector3(0.16, 0.42, 0.16), Vector3(0.0, 0.18, -0.58), _gold_mat)
+				var shard_m := PrismMesh.new()
+				shard_m.size = Vector3(0.18, 0.46, 0.18)
+				for k in range(4):
+					var ka := float(k) * (PI * 0.5)
+					var sh := MeshInstance3D.new()
+					sh.mesh = shard_m
+					sh.material_override = _gold_mat if (k % 2 == 0) else _evo_mats["crown"]
+					sh.position = Vector3(cos(ka) * 0.58, 0.24, sin(ka) * 0.58)
+					crown_node.add_child(sh)
 				evo_root.add_child(crown_node)
 				rec["evo_crown"] = crown_node
 			"titan":
-				# Radiant mythic back halo ring
-				var halo := _add_torus(evo_root, 1.15, 1.32, Vector3(0.0, 2.05, -0.55), _evo_mats["titan"])
-				halo.rotation.x = PI * 0.5
+				# Dual counter-rotating gyroscopic astrolabe rings behind Hero's back
+				var titan_node := Node3D.new()
+				titan_node.position = Vector3(0.0, 2.05, -0.58)
+				var r1 := _add_torus(titan_node, 1.15, 1.30, Vector3.ZERO, _evo_mats["titan"])
+				r1.rotation.x = PI * 0.5
+				var r2 := _add_torus(titan_node, 0.82, 0.94, Vector3.ZERO, _gold_mat)
+				r2.rotation.x = PI * 0.38
+				r2.rotation.z = PI * 0.25
+				evo_root.add_child(titan_node)
+				rec["evo_titan"] = titan_node
 			"aura_fire":
 				var r := _add_torus(evo_auras, 2.2, 2.45, Vector3(0.0, 0.12, 0.0), _evo_mats["aura_fire"])
 				r.scale.y = 0.25
@@ -626,30 +721,72 @@ func _sync_hero_evolutions(rec: Dictionary, owner_id: int, hb: GolemSim.HeroBuil
 				var r := _add_torus(evo_auras, 3.1, 3.3, Vector3(0.0, 0.10, 0.0), _evo_mats["aura_bulwark"])
 				r.scale.y = 0.25
 
-	# Animate crown & pulsing ground auras smoothly
+	# Animate crown, titan rings & pulsing ground auras smoothly
 	var crown_n: Node3D = rec["evo_crown"]
 	if crown_n != null:
 		crown_n.rotation.y = _clock * 2.2
-		crown_n.position.y = 3.05 + sin(_clock * 3.5) * 0.12
+		crown_n.position.y = 3.12 + sin(_clock * 3.5) * 0.12
+	var titan_n: Node3D = rec.get("evo_titan", null)
+	if titan_n != null:
+		titan_n.rotation.z = _clock * 1.4
 	if evo_auras.get_child_count() > 0:
 		evo_auras.rotation.y = _clock * 0.85
 		var pulse := 1.0 + sin(_clock * 4.2) * 0.06
 		evo_auras.scale = Vector3(pulse, 1.0, pulse)
 
-func _start_embedded_anim(node: Node) -> void:
+func _start_embedded_anim(node: Node) -> AnimationPlayer:
 	if node is AnimationPlayer:
 		var ap := node as AnimationPlayer
 		var list := ap.get_animation_list()
-		if not list.is_empty():
+		if list.size() > 1:
 			ap.play(list[0])
-		return
+		return ap
 	for child in node.get_children():
-		_start_embedded_anim(child)
+		var found := _start_embedded_anim(child)
+		if found != null:
+			return found
+	return null
 
-func _apply_team_materials_recursive(node: Node, kind: String, owner_id: int, armor_mat: Material, glow_mat: Material, team_col: Color) -> void:
+func _update_anim_state(ap: AnimationPlayer, walking: bool, attacking: bool) -> void:
+	var list := ap.get_animation_list()
+	if list.is_empty():
+		return
+	if list.size() == 1:
+		var anim_name := str(list[0])
+		if walking:
+			var a := ap.get_animation(anim_name)
+			if a != null:
+				a.loop_mode = Animation.LOOP_LINEAR
+			if ap.current_animation != anim_name or not ap.is_playing():
+				ap.play(anim_name)
+		elif ap.is_playing():
+			ap.pause()
+		return
+	var target_name := ""
+	for a_raw in list:
+		var an := str(a_raw)
+		var low := an.to_lower()
+		if attacking and ("attack" in low or "slash" in low or "punch" in low):
+			target_name = an
+			break
+		if walking and ("walk" in low or "run" in low):
+			target_name = an
+			break
+		if not walking and not attacking and "idle" in low:
+			target_name = an
+			break
+	if target_name != "" and ap.current_animation != target_name:
+		ap.play(target_name)
+
+func _apply_team_materials_recursive(node: Node, kind: String, owner_id: int, armor_mat: Material, glow_mat: Material, team_col: Color, skin_id: String = "monolith") -> void:
 	if node is MeshInstance3D:
 		var mi := node as MeshInstance3D
 		if mi.mesh != null:
+			var skin := RaceRegistry.get_hero_skin(skin_id) if kind == "hero_golem" else {}
+			var use_team := true if skin.is_empty() else bool(skin.get("use_team_color", true))
+			var stone_tint: Color = Color(1.0, 1.0, 1.0) if skin.is_empty() else skin.get("stone_tint", Color(1.0, 1.0, 1.0))
+			var armor_col := team_col.darkened(0.06) if use_team else (skin.get("armor_tint", team_col) as Color)
+			var glow_col := team_col.lightened(0.20) if use_team else (skin.get("glow_tint", team_col) as Color)
 			for s in range(mi.mesh.get_surface_count()):
 				var mat := mi.get_active_material(s)
 				if mat == null:
@@ -660,7 +797,7 @@ func _apply_team_materials_recursive(node: Node, kind: String, owner_id: int, ar
 				elif "teamarmor" in mname or "team_armor" in mname:
 					mi.set_surface_override_material(s, armor_mat)
 				elif _recolor_shader != null and mat is BaseMaterial3D:
-					var cache_key := "%s_%d_%d" % [kind, owner_id, s]
+					var cache_key := "%s_%s_%d_%d" % [kind, skin_id, owner_id, s]
 					var sm: ShaderMaterial
 					if _recolor_mat_cache.has(cache_key):
 						sm = _recolor_mat_cache[cache_key]
@@ -679,12 +816,13 @@ func _apply_team_materials_recursive(node: Node, kind: String, owner_id: int, ar
 							sm.set_shader_parameter("has_normal_tex", true)
 						sm.set_shader_parameter("metallic_val", bmat.metallic)
 						sm.set_shader_parameter("roughness_val", bmat.roughness)
-						sm.set_shader_parameter("team_armor_color", team_col.darkened(0.06))
-						sm.set_shader_parameter("team_glow_color", team_col.lightened(0.20))
+						sm.set_shader_parameter("stone_tint", Vector3(stone_tint.r, stone_tint.g, stone_tint.b))
+						sm.set_shader_parameter("team_armor_color", armor_col)
+						sm.set_shader_parameter("team_glow_color", glow_col)
 						_recolor_mat_cache[cache_key] = sm
 					mi.set_surface_override_material(s, sm)
 	for child in node.get_children():
-		_apply_team_materials_recursive(child, kind, owner_id, armor_mat, glow_mat, team_col)
+		_apply_team_materials_recursive(child, kind, owner_id, armor_mat, glow_mat, team_col, skin_id)
 
 func _add_box(parent: Node3D, sz: Vector3, pos: Vector3, mat: Material) -> MeshInstance3D:
 	var m := MeshInstance3D.new()

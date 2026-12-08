@@ -98,18 +98,90 @@ func _init() -> void:
 	assert(trp.model_key == "meridian_trooper")
 	assert(trp.armor >= float(FactionData.UNIT_ARCHETYPES["blade"]["armor"]) + 2.0)
 
-	# 7. Verify Valor Points & 100-Race Unlock Flow in PlayerProfile
+	# 7. Verify Valor Points, 100-Race Unlock Flow & Hero Golem Skins in PlayerProfile
 	var prof := PlayerProfile.new()
 	assert(prof.is_race_unlocked("aetherian"))
 	assert(prof.is_race_unlocked("nocthral"))
 	assert(prof.is_race_unlocked("meridian"))
 	assert(not prof.is_race_unlocked("solari"))
-	prof.valor_points = 600
+	prof.valor_points = 1000
 	assert(prof.unlock_race("solari"))
 	assert(prof.is_race_unlocked("solari"))
-	assert(prof.valor_points == 100)
+	assert(prof.valor_points == 500)
+	assert(prof.is_skin_unlocked("monolith"))
+	assert(not prof.is_skin_unlocked("obsidian_monarch"))
+	assert(prof.unlock_skin("obsidian_monarch"))
+	assert(prof.is_skin_unlocked("obsidian_monarch"))
+	assert(prof.selected_hero_skin == "obsidian_monarch")
+	assert(prof.valor_points == 200)
 
-	print("GODOT_SIM_SMOKE_OK units=%d tick=%d round=%d cards=%d races=%d maps=%d" % [
+	# 8. Verify Combat Stats + Bit-for-Bit Deterministic Replay Recording & Playback!
+	var sim_a := GolemSim.new({
+		"seed": 9001, "mode": "ffa", "difficulty": "standard",
+		"map_id": "vaelora", "human_race": "aetherian", "human_hero_skin": "obsidian_monarch",
+		"prep_seconds": 5.0, "draft_schedule": [8.0, 90.0],
+	})
+	assert(sim_a.players[0].hero_skin == "obsidian_monarch")
+	sim_a.enqueue_command({"type": "set_spawn_line", "player_id": 0, "line": "hound"})
+	var ran_draft := false
+	for step_i in range(900):
+		if sim_a.draft_active:
+			ran_draft = true
+			sim_a.enqueue_command({"type": "draft_pick", "player_id": 0, "card_index": 0})
+			for _d in range(40):
+				if not sim_a.draft_active:
+					break
+				sim_a.step_draft(0.1)
+			continue
+		if step_i == 220 or step_i == 420:
+			sim_a.enqueue_command({"type": "mass_attack", "player_id": 0, "pos": Vector2(0.0, 0.0)})
+			sim_a.enqueue_command({"type": "mass_attack", "player_id": 1, "pos": Vector2(0.0, 0.0)})
+		sim_a.step()
+		sim_a.consume_events()
+	assert(ran_draft)
+	var total_dmg := 0.0
+	for p in sim_a.players:
+		total_dmg += p.damage_dealt
+	assert(total_dmg > 0.0)
+
+	var rep_json := ReplayManager.replay_to_json(sim_a)
+	var rep_data := ReplayManager.parse_replay_json(rep_json)
+	var rcfg: Dictionary = (rep_data["config"] as Dictionary).duplicate(true)
+	rcfg["is_replay"] = true
+	var sim_b := GolemSim.new(rcfg)
+	var rec_cmds: Array = rep_data["commands"]
+	var cursor := 0
+	var guard := 0
+	while (sim_b.tick < sim_a.tick or sim_b.draft_active) and guard < 1500:
+		guard += 1
+		if sim_b.draft_active:
+			while cursor < rec_cmds.size():
+				var e: Dictionary = rec_cmds[cursor]
+				if int(e["tick"]) == sim_b.tick and bool(e["draft"]):
+					sim_b.enqueue_replay_command(e["cmd"])
+					cursor += 1
+				else:
+					break
+			sim_b.step_draft(0.1)
+		else:
+			while cursor < rec_cmds.size():
+				var e: Dictionary = rec_cmds[cursor]
+				if int(e["tick"]) == sim_b.tick + 1 and not bool(e["draft"]):
+					sim_b.enqueue_replay_command(e["cmd"])
+					cursor += 1
+				else:
+					break
+			sim_b.step()
+		sim_b.consume_events()
+
+	assert(sim_b.tick == sim_a.tick)
+	assert(sim_b.units.size() == sim_a.units.size())
+	for pi in range(8):
+		assert(sim_b.players[pi].kills == sim_a.players[pi].kills)
+		assert(is_equal_approx(sim_b.players[pi].damage_dealt, sim_a.players[pi].damage_dealt))
+		assert(sim_b.players[pi].hero_build.drafted_cards == sim_a.players[pi].hero_build.drafted_cards)
+
+	print("GODOT_SIM_SMOKE_OK units=%d tick=%d round=%d cards=%d races=%d maps=%d replay=OK" % [
 		sim.units.size(), sim.tick, sim.draft_round, sim.players[0].hero_build.drafted_cards.size(),
 		RaceRegistry.RACES.size(), RaceRegistry.HOMEWORLD_MAPS.size()
 	])

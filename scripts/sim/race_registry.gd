@@ -222,3 +222,54 @@ static func get_starter_race_ids() -> Array[String]:
 		if bool(r["starter"]):
 			out.append(str(r["id"]))
 	return out
+
+# Cosmetic Hero Golem Skins (zero pay-to-win stats, unlockable via Valor Points)
+const HERO_SKINS := [
+	{
+		"id": "monolith",
+		"name": "Carved Monolith",
+		"cost_vp": 0,
+		"desc": "Ancient unadorned weathered stone vessel with natural team-colored runes.",
+		"stone_tint": Color(1.0, 1.0, 1.0),
+		"use_team_color": true,
+		"armor_tint": Color("#38bdf8"),
+		"glow_tint": Color("#38bdf8"),
+	},
+	{
+		"id": "obsidian_monarch",
+		"name": "Obsidian Monarch",
+		"cost_vp": 300,
+		"desc": "Volcanic dark-obsidian stone carved with regal crimson-gold filigree.",
+		"stone_tint": Color(0.42, 0.40, 0.48),
+		"use_team_color": false,
+		"armor_tint": Color("#d97706"),
+		"glow_tint": Color("#fbbf24"),
+	},
+	{
+		"id": "starforged_avatar",
+		"name": "Starforged Avatar",
+		"cost_vp": 450,
+		"desc": "Celestial silver-marble vessel humming with pure starlight energy.",
+		"stone_tint": Color(1.28, 1.32, 1.42),
+		"use_team_color": false,
+		"armor_tint": Color("#a855f7"),
+		"glow_tint": Color("#67e8f9"),
+	},
+	{
+		"id": "molten_titan",
+		"name": "Molten Titan",
+		"cost_vp": 600,
+		"desc": "Charred basalt vessel cracked open with blazing solar magma veins.",
+		"stone_tint": Color(0.55, 0.42, 0.38),
+		"use_team_color": false,
+		"armor_tint": Color("#dc2626"),
+		"glow_tint": Color("#fb923c"),
+	},
+]
+
+static func get_hero_skin(skin_id: String) -> Dictionary:
+	for s in HERO_SKINS:
+		if s["id"] == skin_id:
+			return s
+	return HERO_SKINS[0]
+

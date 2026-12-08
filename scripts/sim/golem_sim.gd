@@ -132,6 +132,7 @@ class PlayerData:
 	var name: String
 	var race_id: String = "aetherian"
 	var trait_id: String = "arcane_aegis"
+	var hero_skin: String = "monolith"
 	var team: int
 	var color: Color
 	var color_hex: String
@@ -139,6 +140,10 @@ class PlayerData:
 	var personality: String
 	var alive: bool = true
 	var kills: int = 0
+	var hero_kills: int = 0
+	var structures_razed: int = 0
+	var damage_dealt: float = 0.0
+	var essence_earned: float = 0.0
 	var deaths: int = 0
 	var essence: float = 0.0 # Equal footing: 0 Essence at start!
 	var tier: int = 1
@@ -172,6 +177,7 @@ class PlayerData:
 	var ai_push_timer: float = 26.0
 
 var rng := RandomNumberGenerator.new()
+var ai_rng := RandomNumberGenerator.new()
 var map: ArenaMap
 var grid: SpatialGrid
 
@@ -179,10 +185,14 @@ var mode: String = "ffa"
 var match_queue: String = "casual" # casual, ranked, custom
 var map_id: String = "vaelora"
 var human_race: String = "aetherian"
+var human_hero_skin: String = "monolith"
 var difficulty: String = "standard"
 var sudden_death_seconds: float = 1800.0
 var human_slot: int = 0
 var draft_schedule: Array[float] = []
+var initial_config: Dictionary = {}
+var recorded_commands: Array[Dictionary] = []
+var is_replay: bool = false
 
 var tick: int = 0
 var elapsed_seconds: float = 0.0
@@ -217,15 +227,18 @@ var _scratch_neighbors: Array = []
 
 func _init(config: Dictionary = {}) -> void:
 	rng.seed = int(config.get("seed", 1337))
+	ai_rng.seed = rng.seed ^ 0x51F15E
 	mode = str(config.get("mode", "ffa"))
 	match_queue = str(config.get("match_queue", "casual"))
 	map_id = str(config.get("map_id", "vaelora"))
 	human_race = str(config.get("human_race", "aetherian"))
+	human_hero_skin = str(config.get("human_hero_skin", "monolith"))
 	difficulty = str(config.get("difficulty", "standard"))
 	sudden_death_seconds = float(config.get("sudden_death_seconds", 1800.0))
 	human_slot = int(config.get("human_slot", 0))
 	prep_remaining = float(config.get("prep_seconds", 10.0))
 	battle_started = prep_remaining <= 0.0
+	is_replay = bool(config.get("is_replay", false))
 
 	if config.has("draft_schedule"):
 		for t in config["draft_schedule"]:
@@ -233,6 +246,20 @@ func _init(config: Dictionary = {}) -> void:
 	else:
 		for t in AscensionCards.DRAFT_TIMES:
 			draft_schedule.append(float(t))
+
+	initial_config = {
+		"seed": rng.seed,
+		"mode": mode,
+		"match_queue": match_queue,
+		"map_id": map_id,
+		"human_race": human_race,
+		"human_hero_skin": human_hero_skin,
+		"difficulty": difficulty,
+		"sudden_death_seconds": sudden_death_seconds,
+		"human_slot": human_slot,
+		"prep_seconds": prep_remaining,
+		"draft_schedule": draft_schedule.duplicate(),
+	}
 
 	map = ArenaMap.new(map_id)
 	grid = SpatialGrid.new()
@@ -259,6 +286,7 @@ func _init_players() -> void:
 		p.id = i
 		p.race_id = rid
 		p.trait_id = str(r_spec["trait_id"])
+		p.hero_skin = human_hero_skin if is_hum else "monolith"
 		p.name = "You (%s)" % str(r_spec["short"]) if is_hum else "%s %s" % [col_spec["name"], str(r_spec["short"])]
 		p.team = _team_for_slot(i)
 		p.color = col_spec["color"]
@@ -286,6 +314,16 @@ func _init_players() -> void:
 		p.hero_id = hero.id
 
 func enqueue_command(cmd: Dictionary) -> void:
+	if is_replay:
+		return
+	_cmd_queue.append(cmd)
+
+func enqueue_replay_command(cmd: Dictionary) -> void:
+	_cmd_queue.append(cmd)
+
+func _enqueue_ai_command(cmd: Dictionary) -> void:
+	if is_replay:
+		return
 	_cmd_queue.append(cmd)
 
 func consume_events() -> Array[Dictionary]:
@@ -308,16 +346,21 @@ func step_draft(real_dt: float) -> void:
 		return
 	_process_commands()
 
-	# AI bots pick their preferred Ascension Card cleanly within 1.2s..3.5s
-	for p in players:
-		if not p.alive or p.is_human or p.draft_picked:
-			continue
-		p.ai_draft_delay -= real_dt
-		if p.ai_draft_delay <= 0.0:
-			var best_idx := _pick_best_ai_card(p)
-			_apply_draft_pick(p, best_idx)
+	# In live matches, AI bots pick their Ascension Card cleanly within 0.8s..2.6s.
+	# During deterministic replays, recorded AI picks arrive via enqueue_replay_command!
+	if not is_replay:
+		for p in players:
+			if not p.alive or p.is_human or p.draft_picked:
+				continue
+			p.ai_draft_delay -= real_dt
+			if p.ai_draft_delay <= 0.0:
+				var best_idx := _pick_best_ai_card(p)
+				_record_draft_cmd({"type": "draft_pick", "player_id": p.id, "card_index": best_idx})
+				_apply_draft_pick(p, best_idx)
 
-	draft_time_remaining = maxf(0.0, draft_time_remaining - real_dt)
+		draft_time_remaining = maxf(0.0, draft_time_remaining - real_dt)
+	else:
+		draft_time_remaining = maxf(0.0, draft_time_remaining - real_dt)
 
 	var all_done := true
 	for p in players:
@@ -325,13 +368,20 @@ func step_draft(real_dt: float) -> void:
 			all_done = false
 			break
 
-	if all_done or draft_time_remaining <= 0.0:
+	if all_done or (not is_replay and draft_time_remaining <= 0.0):
 		# Auto-pick card 0 for anyone who timed out
 		for p in players:
 			if p.alive and not p.draft_picked and not p.draft_choices.is_empty():
+				if not is_replay:
+					_record_draft_cmd({"type": "draft_pick", "player_id": p.id, "card_index": 0})
 				_apply_draft_pick(p, 0)
 		draft_active = false
 		_events.append({"type": "draft_ended", "round": draft_round})
+
+func _record_draft_cmd(cmd: Dictionary) -> void:
+	if is_replay:
+		return
+	recorded_commands.append({"tick": tick, "draft": true, "cmd": cmd.duplicate(true)})
 
 func _start_synchronized_draft() -> void:
 	draft_active = true
@@ -344,9 +394,15 @@ func _start_synchronized_draft() -> void:
 		p.draft_picked = false
 		p.draft_rerolls_left = 1 + p.bonus_rerolls
 		p.bonus_rerolls = 0
-		p.ai_draft_delay = rng.randf_range(0.8, 2.6)
+		p.ai_draft_delay = ai_rng.randf_range(0.8, 2.6)
 		p.draft_choices = AscensionCards.roll_four_cards(rng, draft_round, _get_player_luck(p))
 	_events.append({"type": "draft_started", "round": draft_round})
+	_events.append({
+		"type": "announcer", "clip": "draft_started", "player_id": -1,
+		"headline": "ASCENSION DRAFT — ROUND %d" % draft_round,
+		"subtext": "All combat paused • Pick 1 of 4 Hero Golem Evolutions!",
+		"priority": 88,
+	})
 
 func _get_player_luck(p: PlayerData) -> float:
 	var luck := 0.0
@@ -361,7 +417,7 @@ func _pick_best_ai_card(p: PlayerData) -> int:
 	var rarity_val := {"common": 1.0, "rare": 2.2, "epic": 3.8, "mythic": 6.0}
 	for i in range(p.draft_choices.size()):
 		var c: Dictionary = p.draft_choices[i]
-		var sc: float = rarity_val.get(c["rarity"], 1.0) + rng.randf_range(0.0, 0.5)
+		var sc: float = rarity_val.get(c["rarity"], 1.0) + ai_rng.randf_range(0.0, 0.5)
 		if sc > best_score:
 			best_score = sc
 			best_i = i
@@ -416,6 +472,12 @@ func step() -> void:
 				p.has_chosen_start = true
 				p.spawn_timer = 0.15
 			_events.append({"type": "battle_started"})
+			_events.append({
+				"type": "announcer", "clip": "battle_begins", "player_id": -1,
+				"headline": "BATTLE BEGINS!",
+				"subtext": "Base Golems & your Hero Golem are ready for war",
+				"priority": 75,
+			})
 		return
 
 	elapsed_seconds += SIM_DT
@@ -449,6 +511,7 @@ func step() -> void:
 				p.recent_kills = 0
 		if p.alive:
 			p.essence += 1.2 * SIM_DT
+			p.essence_earned += 1.2 * SIM_DT
 			# Hero Golem Respawn Timer (League / WC3 style)
 			if p.hero_respawn_timer > 0.0:
 				p.hero_respawn_timer = maxf(0.0, p.hero_respawn_timer - SIM_DT)
@@ -460,6 +523,13 @@ func step() -> void:
 					hero.hp = hero.max_hp
 					hero.shield = hero.max_shield
 					_events.append({"type": "hero_respawned", "player_id": p.id, "pos": hero.pos})
+					if p.is_human:
+						_events.append({
+							"type": "announcer", "clip": "hero_respawned", "player_id": p.id,
+							"headline": "HERO GOLEM AWAKENED!",
+							"subtext": "Your Primordial Vessel returns to battle",
+							"priority": 60,
+						})
 
 	for u in units:
 		if not u.alive:
@@ -550,6 +620,8 @@ func _apply_hero_auras_and_pulses() -> void:
 
 func _process_commands() -> void:
 	for cmd in _cmd_queue:
+		if not is_replay:
+			recorded_commands.append({"tick": tick, "draft": draft_active, "cmd": cmd.duplicate(true)})
 		var pid: int = cmd.get("player_id", -1)
 		if pid < 0 or pid >= players.size():
 			continue
@@ -750,6 +822,7 @@ func _update_center() -> void:
 			return
 		var sd_mult := 2.0 if sudden_death_active else 1.0
 		owner_p.essence += 5.5 * sd_mult * SIM_DT
+		owner_p.essence_earned += 5.5 * sd_mult * SIM_DT
 		center_bonus_timer -= SIM_DT * sd_mult
 		if center_bonus_timer <= 0.0:
 			center_bonus_timer = 14.0
@@ -924,6 +997,7 @@ func _trigger_chain_lightning(hero: UnitData, first_target: UnitData, bounce_dmg
 			break
 		hit_ids[cur.id] = true
 		_apply_damage(cur, cur_dmg, owner_p, hero)
+		_events.append({"type": "chain_arc", "from": prev_pos, "to": cur.pos, "color": Color("#38bdf8")})
 		_events.append({"type": "hit", "pos": cur.pos, "color": Color("#38bdf8"), "radius": 0.9, "style": "spark"})
 		prev_pos = cur.pos
 		cur_dmg *= 0.8
@@ -991,6 +1065,7 @@ func _apply_damage(victim: UnitData, raw_dmg: float, attacker: PlayerData, attac
 
 	var eff_armor := victim.armor + victim.aura_armor_buff
 	var dmg := maxf(2.0, eff_raw - eff_armor)
+	attacker.damage_dealt += dmg
 	victim.flash_timer = 0.14
 	victim.shield_regen_delay = 4.5
 
@@ -1052,10 +1127,16 @@ func _on_unit_killed(victim: UnitData, killer: PlayerData) -> void:
 		if k_hero != null and k_hero.alive and k_hero.pos.distance_to(victim.pos) <= 16.0:
 			ess_gain += killer.hero_build.aura_essence
 	killer.essence += ess_gain
+	killer.essence_earned += ess_gain
+
+	if victim.is_structure:
+		killer.structures_razed += 1
 
 	# Hero Golem Slain -> Big Bounty + Scaling Respawn Timer!
 	if victim.is_hero:
+		killer.hero_kills += 1
 		killer.essence += 140.0
+		killer.essence_earned += 140.0
 		vp.hero_id = -1
 		vp.hero_respawn_timer = minf(45.0, 15.0 + floorf(elapsed_seconds / 90.0) * 5.0)
 		_events.append({
@@ -1063,7 +1144,7 @@ func _on_unit_killed(victim: UnitData, killer: PlayerData) -> void:
 			"respawn": vp.hero_respawn_timer,
 		})
 		_events.append({
-			"type": "announcer", "clip": "mega_kill", "player_id": killer.id,
+			"type": "announcer", "clip": "hero_slain", "player_id": killer.id,
 			"headline": "HERO GOLEM SLAIN!",
 			"subtext": "%s slew %s's Primordial Golem (+140 Essence)" % [killer.name, vp.name],
 			"priority": 78,
@@ -1135,21 +1216,37 @@ func _on_unit_killed(victim: UnitData, killer: PlayerData) -> void:
 				})
 
 func _update_ai_prep() -> void:
+	if is_replay:
+		return
 	var lines := ["blade", "hound", "ember", "bolt"]
 	for p in players:
 		if not p.alive or p.is_human or p.has_chosen_start:
 			continue
 		p.ai_decision_timer -= SIM_DT
 		if p.ai_decision_timer <= 0.0:
-			var pick: String = lines[rng.randi() % 4]
-			if p.personality == "rusher" and rng.randf() < 0.6:
-				pick = "hound" if rng.randf() < 0.5 else "blade"
-			elif p.personality == "center_lord" and rng.randf() < 0.6:
-				pick = "ember" if rng.randf() < 0.5 else "blade"
-			enqueue_command({"type": "set_spawn_line", "player_id": p.id, "line": pick})
+			var pick: String = lines[ai_rng.randi() % 4]
+			if p.personality == "rusher" and ai_rng.randf() < 0.6:
+				pick = "hound" if ai_rng.randf() < 0.5 else "blade"
+			elif p.personality == "center_lord" and ai_rng.randf() < 0.6:
+				pick = "ember" if ai_rng.randf() < 0.5 else "blade"
+			_enqueue_ai_command({"type": "set_spawn_line", "player_id": p.id, "line": pick})
 			p.ai_decision_timer = 3.0
 
+func _get_rps_counter_line(enemy_line: String) -> String:
+	match enemy_line:
+		"blade":
+			return "bolt"
+		"hound":
+			return "blade" if ai_rng.randf() < 0.5 else "ember"
+		"ember":
+			return "bolt"
+		"bolt":
+			return "hound"
+	return "blade"
+
 func _update_ai() -> void:
+	if is_replay:
+		return
 	var tempo := 0.78 if difficulty == "brutal" else (1.65 if difficulty == "relaxed" else 1.0)
 	var lines := ["blade", "hound", "ember", "bolt"]
 	for p in players:
@@ -1160,13 +1257,25 @@ func _update_ai() -> void:
 		p.ai_push_timer -= SIM_DT
 
 		if p.ai_line_timer <= 0.0:
-			p.ai_line_timer = rng.randf_range(22.0, 38.0) * tempo
-			var pick: String = lines[rng.randi() % 4]
+			p.ai_line_timer = ai_rng.randf_range(22.0, 38.0) * tempo
+			var pick: String = lines[ai_rng.randi() % 4]
+			# Smart AI RPS Counter-Switching against the strongest enemy threat!
+			if difficulty != "relaxed":
+				var top_enemy: PlayerData = null
+				var top_score := -1
+				for other in players:
+					if other.alive and other.team != p.team:
+						var sc := other.kills * 2 + other.unit_count
+						if sc > top_score:
+							top_score = sc
+							top_enemy = other
+				if top_enemy != null and ai_rng.randf() < (0.78 if difficulty == "brutal" else 0.65):
+					pick = _get_rps_counter_line(top_enemy.active_line)
 			if pick != p.active_line:
-				enqueue_command({"type": "set_spawn_line", "player_id": p.id, "line": pick})
+				_enqueue_ai_command({"type": "set_spawn_line", "player_id": p.id, "line": pick})
 
 		if p.ai_decision_timer <= 0.0:
-			p.ai_decision_timer = rng.randf_range(2.6, 4.5) * tempo
+			p.ai_decision_timer = ai_rng.randf_range(2.6, 4.5) * tempo
 			var order := ["weapons", "plating", "cadence", "outpost"]
 			if p.personality == "rusher":
 				order = ["cadence", "weapons", "outpost", "plating"]
@@ -1178,11 +1287,11 @@ func _update_ai() -> void:
 				if lvl >= int(spec["max_lvl"]):
 					continue
 				if p.essence >= float(FactionData.get_upgrade_cost(uid, lvl)):
-					enqueue_command({"type": "buy_upgrade", "player_id": p.id, "upgrade": uid})
+					_enqueue_ai_command({"type": "buy_upgrade", "player_id": p.id, "upgrade": uid})
 					break
 
 		if p.ai_push_timer <= 0.0:
-			p.ai_push_timer = rng.randf_range(14.0, 24.0) * tempo
+			p.ai_push_timer = ai_rng.randf_range(14.0, 24.0) * tempo
 			var my_core_pos: Vector2 = map.bases[p.id]["core_pos"]
 			var threat: UnitData = null
 			for u in units:
@@ -1191,7 +1300,7 @@ func _update_ai() -> void:
 						threat = u
 						break
 			if threat != null:
-				enqueue_command({"type": "mass_attack", "player_id": p.id, "pos": threat.pos})
+				_enqueue_ai_command({"type": "mass_attack", "player_id": p.id, "pos": threat.pos})
 				continue
 
 			if p.unit_count < 10:
@@ -1204,14 +1313,14 @@ func _update_ai() -> void:
 				continue
 
 			var center_chance := 0.72 if p.personality == "center_lord" else (0.35 if p.personality == "rusher" else 0.55)
-			if rng.randf() < center_chance:
-				enqueue_command({
+			if ai_rng.randf() < center_chance:
+				_enqueue_ai_command({
 					"type": "mass_attack", "player_id": p.id,
-					"pos": Vector2(rng.randf_range(-6.0, 6.0), rng.randf_range(-6.0, 6.0)),
+					"pos": Vector2(ai_rng.randf_range(-6.0, 6.0), ai_rng.randf_range(-6.0, 6.0)),
 				})
 			elif p.unit_count >= 16:
-				var tgt := enemies[rng.randi() % enemies.size()]
-				enqueue_command({
+				var tgt := enemies[ai_rng.randi() % enemies.size()]
+				_enqueue_ai_command({
 					"type": "mass_attack", "player_id": p.id,
 					"pos": map.bases[tgt.id]["core_pos"],
 				})

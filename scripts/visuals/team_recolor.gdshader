@@ -11,6 +11,7 @@ uniform float roughness_val : hint_range(0.0, 1.0) = 0.52;
 
 uniform vec4 team_armor_color : source_color = vec4(0.22, 0.59, 1.0, 1.0);
 uniform vec4 team_glow_color : source_color = vec4(0.22, 0.74, 0.97, 1.0);
+uniform vec3 stone_tint = vec3(1.0, 1.0, 1.0);
 
 vec3 rgb2hsv(vec3 c) {
 	vec4 K = vec4(0.0, -1.0 / 3.0, 2.0 / 3.0, -1.0);
@@ -39,7 +40,8 @@ void fragment() {
 	vec3 recolored_armor = team_armor_color.rgb * mix(0.42, 1.48, clamp(luma * 1.45, 0.0, 1.0));
 	vec3 recolored_glow = mix(team_glow_color.rgb, vec3(1.0), 0.28);
 
-	vec3 final_albedo = mix(rgb, recolored_armor, is_cobalt);
+	vec3 base_stone = clamp(rgb * stone_tint, vec3(0.0), vec3(1.0));
+	vec3 final_albedo = mix(base_stone, recolored_armor, is_cobalt);
 	final_albedo = mix(final_albedo, recolored_glow, is_cyan);
 
 	ALBEDO = final_albedo;

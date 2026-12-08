@@ -3,6 +3,9 @@ extends CanvasLayer
 
 signal start_match_requested(config: Dictionary)
 signal preview_map_requested(map_id: String, race_id: String)
+signal watch_replay_requested(use_current_match: bool)
+signal replay_speed_changed(speed: float)
+signal exit_replay_requested
 signal pause_toggled
 signal mute_toggled
 
@@ -56,6 +59,8 @@ var _draft_cards_box: HBoxContainer
 var _draft_reroll_btn: Button
 var _draft_rendered_sig: String = ""
 var _draft_ui_open: bool = false
+var _replay_bar: PanelContainer
+var _replay_speed_btns: Dictionary = {}
 
 var _modal_layer: ColorRect
 var _victory_shown: bool = false
@@ -207,8 +212,11 @@ func update_hud(fps: int, dt: float) -> void:
 	if cam_ctrl != null:
 		_lock_btn.text = "Mouse Confined [L]" if cam_ctrl.mouse_confined else "Free Mouse [L]"
 
-	# 10-Second Starting-Unit Picker
-	_prep_panel.visible = not sim.battle_started and not _modal_layer.visible
+	if _replay_bar != null:
+		_replay_bar.visible = sim.is_replay and not _modal_layer.visible
+
+	# 10-Second Starting-Unit Picker (hidden during replay)
+	_prep_panel.visible = not sim.battle_started and not _modal_layer.visible and not sim.is_replay
 	if _prep_panel.visible:
 		_prep_timer_lbl.text = "%ds" % int(ceil(sim.prep_remaining))
 		var chosen_spec := RaceRegistry.get_unit_spec(human.race_id, human.active_line)
@@ -592,6 +600,7 @@ func _build_menu_play_tab(v: VBoxContainer) -> void:
 			"match_queue": _lobby_queue,
 			"map_id": profile.selected_map,
 			"human_race": profile.selected_race,
+			"human_hero_skin": profile.selected_hero_skin,
 			"difficulty": diffs[diff_opt.selected],
 			"sudden_death_seconds": float(sd_opt.get_selected_id()),
 			"prep_seconds": 10.0,
@@ -737,36 +746,86 @@ func _build_menu_codex_tab(v: VBoxContainer) -> void:
 func _build_menu_armory_tab(v: VBoxContainer) -> void:
 	var stats := Label.new()
 	stats.text = (
-		"COMMANDER PROFILE\n"
-		+ "Rank: %s (%d MMR)   •   Record: %dW - %dL   •   Lifetime Kills: %d   •   Wallet: ◈ %d Valor Points"
+		"COMMANDER PROFILE: %s (%d MMR)  •  Record: %dW - %dL  •  Kills: %d  •  Wallet: ◈ %d VP"
 		% [profile.get_rank_title(), profile.mmr, profile.wins, profile.losses, profile.total_kills, profile.valor_points]
 	)
-	stats.add_theme_font_size_override("font_size", 14)
+	stats.add_theme_font_size_override("font_size", 13)
 	stats.add_theme_color_override("font_color", Color("#e0f2fe"))
 	v.add_child(stats)
 
-	var info := Label.new()
-	info.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	info.text = (
-		"\nARMORY & COSMETIC SKINS (Strictly Zero Pay-to-Win):\n"
-		+ "• Primordial Hero Golem Skins — Obsidian Monarch, Starforged Avatar, Molten Titan (Coming in Milestone 3)\n"
-		+ "• Race Unit Skin Packs — Alternate visual themes for your unlocked Races\n"
-		+ "• Announcer Voice Packs — Unreal-Style Arena Announcer (ElevenLabs drop-in ready in assets/audio/announcer/!)\n"
-		+ "• Fast-Unlock Option — Players can earn every Race free with Valor Points or unlock faster via the Store."
+	var sh_lbl := Label.new()
+	sh_lbl.text = "PRIMORDIAL HERO GOLEM SKINS (Zero Pay-to-Win • Unlockable with Valor Points)"
+	sh_lbl.add_theme_font_size_override("font_size", 11)
+	sh_lbl.add_theme_color_override("font_color", Color("#94a3b8"))
+	v.add_child(sh_lbl)
+
+	var skin_grid := GridContainer.new()
+	skin_grid.columns = 2
+	skin_grid.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	skin_grid.add_theme_constant_override("h_separation", 8)
+	skin_grid.add_theme_constant_override("v_separation", 8)
+	for sk in RaceRegistry.HERO_SKINS:
+		var sid: String = str(sk["id"])
+		var unlocked := profile.is_skin_unlocked(sid)
+		var equipped := profile.selected_hero_skin == sid
+		var cost := int(sk["cost_vp"])
+		var sb := Button.new()
+		sb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		sb.custom_minimum_size = Vector2(0, 72)
+		var status := "EQUIPPED" if equipped else ("EQUIP" if unlocked else "UNLOCK • %d VP" % cost)
+		sb.text = "%s [%s]\n%s" % [str(sk["name"]), status, str(sk["desc"])]
+		sb.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		sb.add_theme_font_size_override("font_size", 11)
+		sb.disabled = (not unlocked and profile.valor_points < cost) or equipped
+		sb.add_theme_stylebox_override("normal", _make_btn_style(equipped))
+		sb.pressed.connect(func():
+			if profile.unlock_skin(sid):
+				if sound != null:
+					sound.play_ui_click()
+				preview_map_requested.emit(profile.selected_map, profile.selected_race)
+				show_launch_modal()
+		)
+		skin_grid.add_child(sb)
+	v.add_child(skin_grid)
+
+	var tools_h := HBoxContainer.new()
+	tools_h.add_theme_constant_override("separation", 8)
+
+	var clip_cnt := sound.get_loaded_clip_count() if sound != null else 0
+	var test_ann := Button.new()
+	test_ann.text = "TEST ANNOUNCER VOICE (%d/21 clips)" % clip_cnt
+	test_ann.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	test_ann.custom_minimum_size = Vector2(0, 38)
+	test_ann.pressed.connect(func():
+		if sound != null:
+			sound.play_test_announcer()
 	)
-	info.add_theme_font_size_override("font_size", 13)
-	info.add_theme_color_override("font_color", Color("#cbd5e1"))
-	v.add_child(info)
+	tools_h.add_child(test_ann)
+
+	var replay_btn := Button.new()
+	var has_rep := ReplayManager.has_last_replay()
+	replay_btn.text = "WATCH LAST MATCH REPLAY" if has_rep else "NO SAVED REPLAY YET"
+	replay_btn.disabled = not has_rep
+	replay_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	replay_btn.custom_minimum_size = Vector2(0, 38)
+	replay_btn.pressed.connect(func():
+		_modal_layer.visible = false
+		if cam_ctrl != null:
+			cam_ctrl.set_modal_open(false)
+		watch_replay_requested.emit(false)
+	)
+	tools_h.add_child(replay_btn)
 
 	var back := Button.new()
 	back.text = "BACK TO PLAY ARENA"
-	back.custom_minimum_size = Vector2(220, 40)
+	back.custom_minimum_size = Vector2(180, 38)
 	back.add_theme_stylebox_override("normal", _make_btn_style(true))
 	back.pressed.connect(func():
 		_menu_tab = "play"
 		show_launch_modal()
 	)
-	v.add_child(back)
+	tools_h.add_child(back)
+	v.add_child(tools_h)
 
 func show_victory_modal() -> void:
 	_clear_modal()
@@ -777,41 +836,77 @@ func show_victory_modal() -> void:
 	var human := sim.players[sim.human_slot]
 	var won := human.team == sim.winner_team
 	var reward := {"vp_earned": 0, "mmr_delta": 0}
-	if profile != null:
+	if profile != null and not sim.is_replay:
 		reward = profile.record_match(won, human.kills, sim.match_queue == "ranked")
 
-	var card := _make_panel(Vector2(540, 0))
+	var card := _make_panel(Vector2(660, 0))
 	var v := VBoxContainer.new()
 	v.add_theme_constant_override("separation", 10)
 	card.add_child(v)
 
 	var title := Label.new()
-	title.text = "VICTORY!" if won else "DEFEAT"
-	title.add_theme_font_size_override("font_size", 30)
-	title.add_theme_color_override("font_color", Color("#facc15") if won else Color("#ff4d5e"))
+	title.text = ("REPLAY COMPLETE" if sim.is_replay else ("VICTORY!" if won else "DEFEAT"))
+	title.add_theme_font_size_override("font_size", 28)
+	title.add_theme_color_override("font_color", Color("#7dd3fc") if sim.is_replay else (Color("#facc15") if won else Color("#ff4d5e")))
 	v.add_child(title)
 
-	var rew_lbl := Label.new()
-	var mmr_str := ("  •  MMR: %+d (Now %d)" % [int(reward["mmr_delta"]), profile.mmr]) if sim.match_queue == "ranked" else ""
-	rew_lbl.text = "Earned: +◈ %d Valor Points (Total: %d VP)%s" % [int(reward["vp_earned"]), profile.valor_points, mmr_str]
-	rew_lbl.add_theme_font_size_override("font_size", 14)
-	rew_lbl.add_theme_color_override("font_color", Color("#7dd3fc"))
-	v.add_child(rew_lbl)
+	if not sim.is_replay:
+		var rew_lbl := Label.new()
+		var mmr_str := ("  •  MMR: %+d (Now %d)" % [int(reward["mmr_delta"]), profile.mmr]) if sim.match_queue == "ranked" else ""
+		rew_lbl.text = "Earned: +◈ %d Valor Points (Total: %d VP)%s" % [int(reward["vp_earned"]), profile.valor_points, mmr_str]
+		rew_lbl.add_theme_font_size_override("font_size", 14)
+		rew_lbl.add_theme_color_override("font_color", Color("#7dd3fc"))
+		v.add_child(rew_lbl)
+
+	# Post-Match Multi-Column Breakdown Table
+	var tbl := GridContainer.new()
+	tbl.columns = 6
+	tbl.add_theme_constant_override("h_separation", 14)
+	tbl.add_theme_constant_override("v_separation", 4)
+	for hdr in ["Commander", "Tier", "Kills", "Hero Kills", "Damage", "Cards"]:
+		var hl := Label.new()
+		hl.text = hdr
+		hl.add_theme_font_size_override("font_size", 11)
+		hl.add_theme_color_override("font_color", Color("#94a3b8"))
+		tbl.add_child(hl)
 
 	var sorted := sim.players.duplicate()
 	sorted.sort_custom(func(a, b): return a.kills > b.kills)
 	for p in sorted:
-		var r := Label.new()
-		r.text = "%s — Tier %d — %d Kills — %d Hero Cards" % [p.name, p.tier, p.kills, p.hero_build.drafted_cards.size()]
-		r.add_theme_color_override("font_color", p.color)
-		v.add_child(r)
+		for cell in [
+			p.name, "T%d" % p.tier, "%d" % p.kills, "%d" % p.hero_kills,
+			"%dk" % int(roundf(p.damage_dealt / 1000.0)), "%d" % p.hero_build.drafted_cards.size()
+		]:
+			var cl := Label.new()
+			cl.text = cell
+			cl.add_theme_font_size_override("font_size", 12)
+			cl.add_theme_color_override("font_color", p.color)
+			tbl.add_child(cl)
+	v.add_child(tbl)
+
+	var btn_row := HBoxContainer.new()
+	btn_row.add_theme_constant_override("separation", 10)
+	if not sim.is_replay:
+		var watch_btn := Button.new()
+		watch_btn.text = "WATCH MATCH REPLAY"
+		watch_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		watch_btn.custom_minimum_size = Vector2(0, 42)
+		watch_btn.pressed.connect(func():
+			_modal_layer.visible = false
+			if cam_ctrl != null:
+				cam_ctrl.set_modal_open(false)
+			watch_replay_requested.emit(true)
+		)
+		btn_row.add_child(watch_btn)
 
 	var again := Button.new()
 	again.text = "RETURN TO MAIN MENU"
+	again.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	again.custom_minimum_size = Vector2(0, 42)
 	again.add_theme_stylebox_override("normal", _make_btn_style(true))
 	again.pressed.connect(func(): show_launch_modal())
-	v.add_child(again)
+	btn_row.add_child(again)
+	v.add_child(btn_row)
 
 	var center := CenterContainer.new()
 	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
@@ -1262,6 +1357,41 @@ func _build_ui() -> void:
 	_modal_layer.color = Color(0.02, 0.03, 0.06, 0.86)
 	_modal_layer.visible = false
 	root.add_child(_modal_layer)
+
+	# 10. Replay Controls Pill (Top-Center when watching a Replay)
+	_replay_bar = _make_panel()
+	_replay_bar.anchor_left = 0.5
+	_replay_bar.anchor_right = 0.5
+	_replay_bar.offset_left = -165
+	_replay_bar.offset_right = 165
+	_replay_bar.offset_top = 64
+	_replay_bar.visible = false
+	var rh := HBoxContainer.new()
+	rh.add_theme_constant_override("separation", 6)
+	var rl := Label.new()
+	rl.text = "REPLAY"
+	rl.add_theme_color_override("font_color", Color("#7dd3fc"))
+	rh.add_child(rl)
+	for spd_raw in [1.0, 2.0, 4.0]:
+		var spd: float = float(spd_raw)
+		var sbtn := Button.new()
+		sbtn.text = "%dx" % int(spd)
+		sbtn.add_theme_stylebox_override("normal", _make_btn_style(spd == 1.0))
+		var target_spd: float = spd
+		sbtn.pressed.connect(func():
+			replay_speed_changed.emit(target_spd)
+			for k_raw in _replay_speed_btns.keys():
+				var k := float(k_raw)
+				(_replay_speed_btns[k_raw] as Button).add_theme_stylebox_override("normal", _make_btn_style(is_equal_approx(k, target_spd)))
+		)
+		rh.add_child(sbtn)
+		_replay_speed_btns[spd] = sbtn
+	var ex_btn := Button.new()
+	ex_btn.text = "Exit Replay"
+	ex_btn.pressed.connect(func(): exit_replay_requested.emit())
+	rh.add_child(ex_btn)
+	_replay_bar.add_child(rh)
+	root.add_child(_replay_bar)
 
 func _unhandled_input(event: InputEvent) -> void:
 	if sim == null or not sim.draft_active or _modal_layer.visible:
