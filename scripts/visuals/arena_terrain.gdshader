@@ -1,0 +1,234 @@
+shader_type spatial;
+render_mode blend_mix, depth_draw_opaque, cull_back, diffuse_burley, specular_schlick_ggx;
+
+uniform int biome_mode = 0; // 0:vaelora 1:malakor 2:meridian 3:helios 4:glaciar 5:null_threshold 6:cindervault 7:verdantia
+uniform vec4 base_color : source_color = vec4(0.165, 0.205, 0.295, 1.0);
+uniform vec4 dark_color : source_color = vec4(0.08, 0.10, 0.16, 1.0);
+uniform vec4 vein_color : source_color = vec4(0.98, 0.45, 0.12, 1.0);
+uniform vec4 accent_color : source_color = vec4(0.22, 0.74, 0.97, 1.0);
+uniform float roughness_base : hint_range(0.05, 1.0) = 0.65;
+uniform float metallic_base : hint_range(0.0, 1.0) = 0.18;
+uniform float vein_intensity : hint_range(0.0, 5.0) = 2.0;
+uniform float pulse_speed : hint_range(0.0, 5.0) = 1.4;
+uniform float arena_radius = 100.0;
+
+varying vec3 v_world_pos;
+
+float hash21(vec2 p) {
+	p = fract(p * vec2(123.34, 456.21));
+	p += dot(p, p + 45.32);
+	return fract(p.x * p.y);
+}
+
+vec2 hash22(vec2 p) {
+	vec3 p3 = fract(vec3(p.xyx) * vec3(0.1031, 0.1030, 0.0973));
+	p3 += dot(p3, p3.yzx + 33.33);
+	return fract((p3.xx + p3.yz) * p3.zy);
+}
+
+float value_noise(vec2 p) {
+	vec2 i = floor(p);
+	vec2 f = fract(p);
+	f = f * f * (3.0 - 2.0 * f);
+	float a = hash21(i);
+	float b = hash21(i + vec2(1.0, 0.0));
+	float c = hash21(i + vec2(0.0, 1.0));
+	float d = hash21(i + vec2(1.0, 1.0));
+	return mix(mix(a, b, f.x), mix(c, d, f.x), f.y);
+}
+
+float fbm(vec2 p) {
+	float v = 0.0;
+	float a = 0.5;
+	for (int i = 0; i < 4; i++) {
+		v += a * value_noise(p);
+		p = p * 2.03 + vec2(17.1, 31.7);
+		a *= 0.5;
+	}
+	return v;
+}
+
+// Returns vec2(edge_distance, cell_id)
+vec2 voronoi_cracks(vec2 x) {
+	vec2 n = floor(x);
+	vec2 f = fract(x);
+	vec2 mg = vec2(0.0);
+	vec2 mr = vec2(0.0);
+	float md = 8.0;
+	float cid = 0.0;
+	for (int j = -1; j <= 1; j++) {
+		for (int i = -1; i <= 1; i++) {
+			vec2 g = vec2(float(i), float(j));
+			vec2 o = hash22(n + g);
+			vec2 r = g + (0.18 + 0.64 * o) - f;
+			float d = dot(r, r);
+			if (d < md) {
+				md = d;
+				mr = r;
+				mg = g;
+				cid = hash21(n + g);
+			}
+		}
+	}
+	md = 8.0;
+	for (int j = -1; j <= 1; j++) {
+		for (int i = -1; i <= 1; i++) {
+			vec2 g = mg + vec2(float(i), float(j));
+			vec2 o = hash22(n + g);
+			vec2 r = g + (0.18 + 0.64 * o) - f;
+			if (dot(mr - r, mr - r) > 0.0001) {
+				md = min(md, dot(0.5 * (mr + r), normalize(r - mr)));
+			}
+		}
+	}
+	return vec2(md, cid);
+}
+
+void vertex() {
+	v_world_pos = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
+}
+
+void fragment() {
+	vec2 wp = v_world_pos.xz;
+	float r = length(wp);
+	float ang = atan(wp.y, wp.x);
+	float t = TIME * pulse_speed;
+
+	float n_macro = fbm(wp * 0.055);
+	float n_micro = fbm(wp * 0.35);
+
+	float h = n_macro * 0.45 + n_micro * 0.25;
+	float vein_mask = 0.0;
+	float accent_mask = 0.0;
+	float tile_shade = 0.0;
+	float rough_mod = roughness_base;
+	float met_mod = metallic_base;
+
+	if (biome_mode == 2) {
+		// Meridian: Precision welded orbital steel plates + rivets + subtle amber/cyan grid seams
+		vec2 grid = wp * 0.18;
+		vec2 cell = floor(grid);
+		vec2 uv_c = fract(grid);
+		float edge_x = min(uv_c.x, 1.0 - uv_c.x);
+		float edge_y = min(uv_c.y, 1.0 - uv_c.y);
+		float seam = 1.0 - smoothstep(0.025, 0.055, min(edge_x, edge_y));
+		float rivet_d = length(abs(uv_c - 0.5) - vec2(0.41, 0.41));
+		float rivet = 1.0 - smoothstep(0.022, 0.045, rivet_d);
+		tile_shade = (hash21(cell) - 0.5) * 0.16;
+		h = 0.65 - seam * 0.45 + rivet * 0.22 + n_micro * 0.06;
+		float diag = smoothstep(0.92, 0.98, sin((wp.x + wp.y) * 0.32));
+		accent_mask = seam * 0.38 + diag * 0.14 * (0.65 + 0.35 * sin(t + r * 0.12));
+		rough_mod = mix(roughness_base, 0.28, rivet + seam * 0.4);
+		met_mod = mix(metallic_base, 0.85, 0.5 + rivet * 0.4);
+	} else if (biome_mode == 3) {
+		// Helios Prime: Radiant travertine marble slabs + crisp metallic gold inlaid concentric geometry
+		vec2 m_uv = wp * 0.16;
+		vec2 cell = floor(m_uv);
+		vec2 f_uv = fract(m_uv);
+		float d_edge = min(min(f_uv.x, 1.0 - f_uv.x), min(f_uv.y, 1.0 - f_uv.y));
+		float seam = 1.0 - smoothstep(0.012, 0.032, d_edge);
+		float marble_swirl = sin(wp.x * 0.18 + n_macro * 5.0) * 0.5 + 0.5;
+		tile_shade = (hash21(cell) - 0.5) * 0.16 + (marble_swirl - 0.5) * 0.18;
+		float ring_inlay = 1.0 - smoothstep(0.08, 0.24, abs(mod(r + 3.0, 16.0) - 3.0));
+		float spoke = pow(max(0.0, cos(ang * 8.0)), 28.0);
+		vein_mask = max(seam * 0.45, (ring_inlay + spoke * 0.6) * 0.52);
+		h = 0.72 - seam * 0.35 + n_micro * 0.08;
+		rough_mod = mix(roughness_base * 0.72, 0.22, vein_mask);
+		met_mod = mix(metallic_base, 0.88, vein_mask);
+	} else if (biome_mode == 4) {
+		// Glaciar-IX: Deep sapphire crystal ice + crisp cyan cryo fractures
+		vec2 vor = voronoi_cracks(wp * 0.14 + n_macro * 0.45);
+		vec2 vor_fine = voronoi_cracks(wp * 0.40);
+		float crack_big = 1.0 - smoothstep(0.008, 0.052, vor.x);
+		float crack_sub = 1.0 - smoothstep(0.006, 0.030, vor_fine.x);
+		float shimmer = pow(max(0.0, sin(wp.x * 0.4 + wp.y * 0.3 + t * 0.8)), 4.0);
+		tile_shade = (vor.y - 0.5) * 0.24 + shimmer * 0.10;
+		vein_mask = clamp(crack_big * 0.85 + crack_sub * 0.38, 0.0, 1.0) * (0.78 + 0.22 * sin(t * 1.1 + r * 0.09));
+		h = 0.80 - crack_big * 0.45 - crack_sub * 0.18 + n_micro * 0.08;
+		rough_mod = mix(0.16, 0.42, crack_big + n_micro * 0.25);
+		met_mod = mix(0.32, 0.65, 1.0 - crack_big);
+	} else if (biome_mode == 5) {
+		// Null Threshold: Fractured obsidian slabs + sharp violet/cyan entropy rifts
+		vec2 warp = vec2(fbm(wp * 0.08 + t * 0.05), fbm(wp * 0.08 - t * 0.05));
+		vec2 vor = voronoi_cracks(wp * 0.14 + warp * 0.9);
+		float rift = 1.0 - smoothstep(0.010, 0.068, vor.x);
+		float spiral = sin(r * 0.35 - t * 1.4 + n_macro * 6.0) * 0.5 + 0.5;
+		tile_shade = (vor.y - 0.5) * 0.18;
+		vein_mask = rift * (0.65 + 0.35 * spiral);
+		accent_mask = smoothstep(0.78, 0.96, spiral * n_micro) * 0.45;
+		h = 0.72 - rift * 0.55 + n_micro * 0.12;
+	} else if (biome_mode == 6) {
+		// Cindervault: Charred basalt plates split by thin molten magma rivers & ember fissures
+		vec2 river_warp = wp * 0.052 + vec2(fbm(wp * 0.07 + vec2(0.0, t * 0.08)), fbm(wp * 0.07 - vec2(t * 0.06, 0.0))) * 2.1;
+		float river_dist = abs(sin(river_warp.x * 1.4 + river_warp.y * 0.9));
+		float magma_river = 1.0 - smoothstep(0.020, 0.115, river_dist);
+		vec2 vor = voronoi_cracks(wp * 0.18 + n_macro * 0.35);
+		float basalt_crack = 1.0 - smoothstep(0.008, 0.044, vor.x);
+		float flow_pulse = 0.76 + 0.24 * sin(t * 1.6 + wp.x * 0.18 + n_macro * 4.0);
+		tile_shade = (vor.y - 0.5) * 0.16 - basalt_crack * 0.22;
+		vein_mask = clamp(max(magma_river * 0.95, basalt_crack * 0.65), 0.0, 1.0) * flow_pulse;
+		accent_mask = magma_river * 0.38 * flow_pulse;
+		h = 0.78 - magma_river * 0.65 - basalt_crack * 0.32 + n_micro * 0.12;
+		rough_mod = mix(roughness_base, 0.24, magma_river);
+	} else if (biome_mode == 7) {
+		// Verdantia: Ancient living flagstones + crisp bioluminescent emerald root veins
+		vec2 root_uv = wp * 0.11 + vec2(n_macro * 1.9, fbm(wp * 0.09 + 7.2) * 1.9);
+		float roots_a = 1.0 - smoothstep(0.014, 0.056, abs(fract(root_uv.x) - 0.5));
+		float roots_b = 1.0 - smoothstep(0.014, 0.056, abs(fract(root_uv.y) - 0.5));
+		float moss = smoothstep(0.38, 0.78, n_macro * 0.7 + n_micro * 0.45);
+		float root_pulse = 0.68 + 0.32 * sin(t * 1.2 + r * 0.14 - n_macro * 3.0);
+		tile_shade = (moss - 0.5) * 0.26;
+		vein_mask = clamp(max(roots_a, roots_b), 0.0, 1.0) * root_pulse;
+		accent_mask = smoothstep(0.75, 0.95, n_micro) * 0.32 * root_pulse;
+		h = 0.62 + moss * 0.22 - vein_mask * 0.15;
+	} else {
+		// 0: Vaelora (Twilight Relic Sanctuary) & 1: Malakor (Bloodspire Catacombs)
+		vec2 f_uv = wp * 0.14;
+		if (biome_mode == 1) {
+			f_uv += vec2(n_macro * 0.55);
+		}
+		vec2 row_off = vec2(step(1.0, mod(floor(f_uv.y), 2.0)) * 0.5, 0.0);
+		vec2 st_uv = fract(f_uv + row_off);
+		vec2 st_id = floor(f_uv + row_off);
+		float mortar = 1.0 - smoothstep(0.018, 0.045, min(min(st_uv.x, 1.0 - st_uv.x), min(st_uv.y, 1.0 - st_uv.y)));
+		vec2 vor = voronoi_cracks(wp * 0.15 + n_macro * 0.35);
+		float fissure = 1.0 - smoothstep(0.008, 0.045, vor.x);
+		float pulse = 0.72 + 0.28 * sin(t + r * 0.10);
+		tile_shade = (hash21(st_id) - 0.5) * 0.18;
+		if (biome_mode == 1) {
+			vein_mask = fissure * 0.85 * pulse;
+			accent_mask = mortar * 0.18;
+			h = 0.74 - fissure * 0.48 - mortar * 0.18 + n_micro * 0.10;
+		} else {
+			float sanctum_ring = 1.0 - smoothstep(0.12, 0.32, abs(mod(r, 17.0) - 0.5));
+			vein_mask = max(sanctum_ring * 0.50, mortar * 0.20) * pulse;
+			accent_mask = fissure * 0.18 * pulse;
+			h = 0.74 - mortar * 0.32 + n_micro * 0.10;
+		}
+	}
+
+	// Radial sanctuary arena zone demarcations (r = 15, 52, 80, outer rim 95..100)
+	float ring_15 = 1.0 - smoothstep(0.12, 0.42, abs(r - 15.0));
+	float ring_52 = 1.0 - smoothstep(0.12, 0.38, abs(r - 52.0));
+	float ring_80 = 1.0 - smoothstep(0.14, 0.44, abs(r - 80.0));
+	float outer_rim = smoothstep(arena_radius - 5.2, arena_radius - 0.8, r);
+
+	float zone_glow = max(ring_15 * 0.45, max(ring_52 * 0.25, ring_80 * 0.35));
+	accent_mask = clamp(accent_mask + zone_glow * 0.38, 0.0, 0.95);
+
+	vec3 stone = mix(dark_color.rgb, base_color.rgb, clamp(0.45 + tile_shade + n_macro * 0.42, 0.0, 1.0));
+	stone = mix(stone, vein_color.rgb * 0.78, clamp(vein_mask * 0.65, 0.0, 1.0));
+	stone = mix(stone, accent_color.rgb * 0.65, clamp(accent_mask * 0.32, 0.0, 0.75));
+	stone = mix(stone, dark_color.rgb * 0.65, outer_rim * 0.65);
+
+	// Analytical screen/world derivatives for crisp tangent-space micro-relief
+	float dx = dFdx(h);
+	float dy = dFdy(h);
+	NORMAL_MAP = normalize(vec3(0.5 - dx * 2.8, 0.5 - dy * 2.8, 1.0));
+	NORMAL_MAP_DEPTH = 0.85;
+
+	ALBEDO = stone;
+	ROUGHNESS = clamp(rough_mod - vein_mask * 0.22, 0.10, 0.96);
+	METALLIC = clamp(met_mod, 0.0, 0.92);
+	EMISSION = vein_color.rgb * (vein_mask * vein_intensity) + accent_color.rgb * (accent_mask * vein_intensity * 0.55);
+}

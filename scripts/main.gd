@@ -136,6 +136,7 @@ func _init_sim(cfg: Dictionary) -> void:
 	cam_ctrl.bind_sim(sim)
 	world_overlay.sim = sim
 	world_overlay.cam_ctrl = cam_ctrl
+	world_overlay.clear_callouts()
 	hud.bind(sim, cam_ctrl, sound, profile, net_session, steam_platform, leaderboard)
 	_accumulator = 0.0
 	_replay_saved = false
@@ -227,6 +228,7 @@ func _process(delta: float) -> void:
 		var events := sim.consume_events()
 		if not events.is_empty():
 			unit_visuals.ingest_events(events)
+			world_overlay.ingest_events(events)
 			hud.ingest_events(events)
 			sound.ingest_events(events)
 		else:

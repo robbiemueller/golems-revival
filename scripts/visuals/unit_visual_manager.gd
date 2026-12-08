@@ -7,6 +7,7 @@ var _unit_nodes: Dictionary = {} # id -> {root, body, sel_ring, core_crystal, ow
 var _proj_nodes: Dictionary = {} # id -> MeshInstance3D
 var _vfx_rings: Array[Dictionary] = []
 var _vfx_beams: Array[Dictionary] = []
+var _vfx_shards: Array[Dictionary] = []
 
 # Shared meshes & materials per player for high-FPS batching
 var _stone_dark_mat: StandardMaterial3D
@@ -23,10 +24,14 @@ var _recolor_mat_cache: Dictionary = {} # "kind_owner_surface" -> ShaderMaterial
 var _evo_mats: Dictionary = {} # tag -> StandardMaterial3D
 var _proj_mesh: SphereMesh
 var _proj_bolt_mesh: BoxMesh
+var _proj_lance_mesh: BoxMesh
+var _proj_orb_mesh: PrismMesh
+var _shard_mesh: BoxMesh
 var _beam_mesh: BoxMesh
 var _ring_mesh: TorusMesh
 var _base_ring_mesh: TorusMesh
 var _gold_ring_mat: StandardMaterial3D
+var _debuff_mats: Dictionary = {}
 var _clock: float = 0.0
 
 func _init() -> void:
@@ -132,6 +137,30 @@ func _init_shared_resources() -> void:
 	_proj_bolt_mesh = BoxMesh.new()
 	_proj_bolt_mesh.size = Vector3(0.14, 0.14, 0.95)
 
+	_proj_lance_mesh = BoxMesh.new()
+	_proj_lance_mesh.size = Vector3(0.16, 0.16, 1.38)
+
+	_proj_orb_mesh = PrismMesh.new()
+	_proj_orb_mesh.size = Vector3(0.44, 0.56, 0.44)
+
+	_shard_mesh = BoxMesh.new()
+	_shard_mesh.size = Vector3(0.24, 0.24, 0.24)
+
+	for d_spec in [
+		["shred", Color("#fb923c")],
+		["sear", Color("#facc15")],
+		["slow", Color("#38bdf8")],
+	]:
+		var dm := StandardMaterial3D.new()
+		var dc: Color = d_spec[1]
+		dm.albedo_color = dc
+		dm.emission_enabled = true
+		dm.emission = dc
+		dm.emission_energy_multiplier = 2.4
+		dm.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		dm.albedo_color.a = 0.85
+		_debuff_mats[str(d_spec[0])] = dm
+
 	_beam_mesh = BoxMesh.new()
 	_beam_mesh.size = Vector3(0.14, 0.14, 1.0)
 
@@ -184,9 +213,14 @@ func clear_all() -> void:
 	for b in _vfx_beams:
 		(b["node"] as Node3D).queue_free()
 	_vfx_beams.clear()
+	for s in _vfx_shards:
+		(s["node"] as Node3D).queue_free()
+	_vfx_shards.clear()
 
 func add_ground_ping(world_pos: Vector2, color: Color) -> void:
-	_spawn_ring(world_pos, color, 1.35, 0.15, 0.36)
+	_spawn_ring(world_pos, color, 1.45, 0.14, 0.40)
+	_spawn_ring(world_pos, color.lightened(0.35), 0.22, 1.25, 0.34)
+	_spawn_shards(world_pos, color.lightened(0.2), 3, 0.55)
 
 func ingest_events(events: Array[Dictionary]) -> void:
 	for ev in events:
@@ -194,15 +228,47 @@ func ingest_events(events: Array[Dictionary]) -> void:
 			"hit":
 				var r := maxf(0.75, float(ev["radius"]))
 				_spawn_ring(ev["pos"], ev["color"], 0.2, r, 0.28 if ev["style"] == "blast" else 0.18)
+				_spawn_shards(ev["pos"], ev["color"], 4 if ev["style"] == "blast" else 2, 0.85 if ev["style"] == "blast" else 0.6)
 			"unit_died":
-				var r := 4.5 if ev["is_structure"] else maxf(1.0, float(ev["radius"]) * 2.0)
-				_spawn_ring(ev["pos"], ev["color"], 0.3, r, 0.55 if ev["is_structure"] else 0.32)
+				var is_big: bool = bool(ev.get("is_hero", false)) or bool(ev.get("is_structure", false))
+				var r := 4.5 if ev["is_structure"] else maxf(1.0, float(ev["radius"]) * (3.0 if ev.get("is_hero", false) else 2.1))
+				_spawn_ring(ev["pos"], ev["color"], 0.3, r, 0.58 if is_big else 0.34)
+				_spawn_shards(ev["pos"], Color("#facc15") if bool(ev.get("is_hero", false)) else ev["color"], 12 if is_big else 5, 1.45 if is_big else 0.9)
 			"core_destroyed":
 				_spawn_ring(ev["pos"], Color("#ff4d5e"), 0.5, 9.5, 0.85)
+				_spawn_shards(ev["pos"], Color("#ff4d5e"), 16, 1.8)
 			"hero_respawned":
 				_spawn_ring(ev["pos"], Color("#facc15"), 0.4, 5.2, 0.65)
+				_spawn_shards(ev["pos"], Color("#facc15"), 10, 1.2)
+			"deity_proc":
+				_spawn_ring(ev["pos"], ev.get("color", Color("#34d399")), 0.4, 4.6, 0.48)
 			"chain_arc":
 				_spawn_beam(ev["from"], ev["to"], ev.get("color", Color("#38bdf8")))
+
+func _spawn_shards(pos: Vector2, col: Color, count: int, speed_scale: float) -> void:
+	if _vfx_shards.size() >= 160:
+		return
+	var mat := StandardMaterial3D.new()
+	mat.albedo_color = col.lightened(0.25)
+	mat.emission_enabled = true
+	mat.emission = col
+	mat.emission_energy_multiplier = 2.6
+	for _k in range(mini(count, 165 - _vfx_shards.size())):
+		var m := MeshInstance3D.new()
+		m.mesh = _shard_mesh
+		m.material_override = mat
+		var a := randf_range(0.0, TAU)
+		var spd := randf_range(3.2, 8.8) * speed_scale
+		var vy := randf_range(4.5, 10.5) * speed_scale
+		var sc := randf_range(0.6, 1.35) * (0.75 + speed_scale * 0.35)
+		m.position = Vector3(pos.x, 0.9, pos.y)
+		m.rotation = Vector3(randf_range(0.0, TAU), randf_range(0.0, TAU), randf_range(0.0, TAU))
+		m.scale = Vector3(sc, sc, sc)
+		add_child(m)
+		_vfx_shards.append({
+			"node": m, "vel": Vector3(cos(a) * spd, vy, sin(a) * spd),
+			"age": 0.0, "dur": randf_range(0.32, 0.58), "base_sc": sc,
+		})
 
 func _spawn_beam(from_p: Vector2, to_p: Vector2, col: Color) -> void:
 	if _vfx_beams.size() > 40:
@@ -229,13 +295,13 @@ func _spawn_beam(from_p: Vector2, to_p: Vector2, col: Color) -> void:
 	_vfx_beams.append({"node": m, "mat": mat, "age": 0.0, "dur": 0.22})
 
 func _spawn_ring(pos: Vector2, col: Color, start_r: float, end_r: float, dur: float) -> void:
-	if _vfx_rings.size() > 80:
+	if _vfx_rings.size() > 48:
 		return
 	var mat := StandardMaterial3D.new()
-	mat.albedo_color = col
+	mat.albedo_color = Color(col.r, col.g, col.b, 0.65)
 	mat.emission_enabled = true
 	mat.emission = col
-	mat.emission_energy_multiplier = 2.4
+	mat.emission_energy_multiplier = 1.45
 	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 
 	var m := MeshInstance3D.new()
@@ -274,10 +340,13 @@ func sync_visuals(sim: GolemSim, alpha: float, dt: float, selected_ids: Dictiona
 		if not u.is_structure:
 			body.rotation.y = u.facing
 			var walking := u.vel.length_squared() > 0.65
-			var bob := absf(sin(_clock * 10.0 + float(u.id))) * 0.14 if walking else 0.0
-			var lunge := sin((u.attack_anim / 0.22) * PI) * 0.24 if u.attack_anim > 0.0 else 0.0
+			var walk_phase := _clock * 12.0 + float(u.id) * 0.7
+			var bob := absf(sin(walk_phase)) * 0.16 if walking else sin(_clock * 2.4 + float(u.id)) * 0.028
+			var lunge := sin((u.attack_anim / 0.22) * PI) * 0.26 if u.attack_anim > 0.0 else 0.0
 			body.position = Vector3(0.0, bob, lunge)
-			var recoil := 1.0 + (u.flash_timer * 0.45 if u.flash_timer > 0.0 else 0.0)
+			body.rotation.z = sin(walk_phase) * 0.08 if walking else 0.0
+			body.rotation.x = 0.09 if walking else (-0.12 * sin((u.attack_anim / 0.22) * PI) if u.attack_anim > 0.0 else 0.0)
+			var recoil := 1.0 + (u.flash_timer * 0.55 if u.flash_timer > 0.0 else 0.0) + (sin((u.attack_anim / 0.22) * PI) * 0.08 if u.attack_anim > 0.0 else 0.0)
 			if u.is_hero:
 				var hb := sim.players[u.owner].hero_build
 				var hsc := (1.0 + hb.scale_bonus) * recoil
@@ -286,6 +355,19 @@ func sync_visuals(sim: GolemSim, alpha: float, dt: float, selected_ids: Dictiona
 			else:
 				var sc := minf(1.32, 0.88 + float(u.tier - 1) * 0.07) * recoil
 				body.scale = Vector3(sc, sc, sc)
+			var dr: MeshInstance3D = rec.get("debuff_ring", null)
+			if dr != null:
+				if u.shred_timer > 0.0:
+					dr.visible = true
+					dr.material_override = _debuff_mats["shred"]
+				elif u.sear_timer > 0.0:
+					dr.visible = true
+					dr.material_override = _debuff_mats["sear"]
+				elif u.slow_timer > 0.0:
+					dr.visible = true
+					dr.material_override = _debuff_mats["slow"]
+				else:
+					dr.visible = false
 			var anim_p: AnimationPlayer = rec.get("anim_player", null)
 			if anim_p != null:
 				_update_anim_state(anim_p, walking, u.attack_anim > 0.0)
@@ -327,10 +409,10 @@ func sync_visuals(sim: GolemSim, alpha: float, dt: float, selected_ids: Dictiona
 			pnode = _proj_nodes[pr.id]
 		else:
 			pnode = MeshInstance3D.new()
-			pnode.mesh = _proj_bolt_mesh if pr.style == "bolt" else _proj_mesh
+			pnode.mesh = _proj_lance_mesh if pr.style == "bolt" else (_proj_orb_mesh if pr.style == "plasma" else _proj_mesh)
 			pnode.material_override = _team_mats[pr.owner]
 			if pr.style == "ember":
-				pnode.scale = Vector3(1.5, 1.5, 1.5)
+				pnode.scale = Vector3(1.75, 1.75, 1.75)
 			elif pr.style == "plasma":
 				pnode.scale = Vector3(1.35, 1.35, 1.35)
 			add_child(pnode)
@@ -341,6 +423,9 @@ func sync_visuals(sim: GolemSim, alpha: float, dt: float, selected_ids: Dictiona
 			var d := pr.target_pos - pr.pos
 			if d.length_squared() > 0.01:
 				pnode.rotation.y = atan2(d.x, d.y)
+		elif pr.style == "plasma":
+			pnode.rotation.y = _clock * 8.0
+			pnode.rotation.x = _clock * 5.0
 
 	var dead_p: Array = []
 	for pid in _proj_nodes.keys():
@@ -375,6 +460,29 @@ func sync_visuals(sim: GolemSim, alpha: float, dt: float, selected_ids: Dictiona
 			(v["node"] as Node3D).scale = Vector3(r, 0.22, r)
 			var mat: StandardMaterial3D = v["mat"]
 			mat.albedo_color.a = 1.0 - t
+
+	# Animate flying debris & impact spark shards
+	for i in range(_vfx_shards.size() - 1, -1, -1):
+		var sh := _vfx_shards[i]
+		sh["age"] = float(sh["age"]) + dt
+		var t := float(sh["age"]) / float(sh["dur"])
+		var node: Node3D = sh["node"]
+		if t >= 1.0:
+			node.queue_free()
+			_vfx_shards.remove_at(i)
+		else:
+			var vel: Vector3 = sh["vel"]
+			vel.y -= 24.0 * dt
+			sh["vel"] = vel
+			node.position += vel * dt
+			if node.position.y < 0.14:
+				node.position.y = 0.14
+				vel.y = absf(vel.y) * 0.35
+				sh["vel"] = vel
+			node.rotation.x += dt * 7.5
+			node.rotation.y += dt * 9.0
+			var sc: float = float(sh["base_sc"]) * (1.0 - t * t)
+			node.scale = Vector3(sc, sc, sc)
 
 func _create_unit_node(u: GolemSim.UnitData, skin_id: String = "monolith") -> Dictionary:
 	var root := Node3D.new()
@@ -416,6 +524,17 @@ func _create_unit_node(u: GolemSim.UnitData, skin_id: String = "monolith") -> Di
 	sel_ring.position.y = 0.09
 	sel_ring.visible = false
 	root.add_child(sel_ring)
+
+	var debuff_ring: MeshInstance3D = null
+	if not u.is_structure:
+		debuff_ring = MeshInstance3D.new()
+		debuff_ring.mesh = _ring_mesh
+		debuff_ring.material_override = _debuff_mats["shred"]
+		var dr_sc := maxf(0.76, u.radius * 1.28)
+		debuff_ring.scale = Vector3(dr_sc, 0.22, dr_sc)
+		debuff_ring.position.y = 0.11
+		debuff_ring.visible = false
+		root.add_child(debuff_ring)
 
 	# Drop-in Tripo / Blender .glb check first, with clean starter archetype fallback while custom kits finish
 	var raw_key: String = u.model_key if u.model_key != "" else u.kind
@@ -652,6 +771,7 @@ func _create_unit_node(u: GolemSim.UnitData, skin_id: String = "monolith") -> Di
 		"evo_crown": null,
 		"evo_titan": null,
 		"anim_player": anim_player,
+		"debuff_ring": debuff_ring,
 	}
 
 func _sync_hero_evolutions(rec: Dictionary, owner_id: int, hb: GolemSim.HeroBuild) -> void:

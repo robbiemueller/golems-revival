@@ -7,23 +7,34 @@ var _center_prog_ring: MeshInstance3D
 var _center_crystal: MeshInstance3D
 var _center_crystal_mat: StandardMaterial3D
 var _center_outer_halo: MeshInstance3D
+var _citadel_light: OmniLight3D
+var _crystal_base_y: float = 6.2
+var _halo_base_y: float = 5.4
 var _floating_spires: Array[Dictionary] = []
 var _rally_beacon: Node3D
 var _rally_mat: StandardMaterial3D
+var _weather_mm: MultiMeshInstance3D
+var _weather_pts: Array[Dictionary] = []
+var _weather_rise_speed: float = 1.0
+var _weather_drift_amp: float = 1.0
 var _clock: float = 0.0
 
-# Shared procedural textures & materials matching Twilight Relic Sanctuary (arena_hero.png)
-var _stone_floor_mat: StandardMaterial3D
+# Shared procedural textures & materials per Homeworld biome
+var _stone_floor_mat: Material
 var _stone_dark_mat: StandardMaterial3D
 var _bronze_mat: StandardMaterial3D
 var _gold_rune_mat: StandardMaterial3D
 var _cyan_rune_mat: StandardMaterial3D
+var _conduit_mat: Material
 var _map_id: String = "vaelora"
 
 func build_arena(sim: GolemSim) -> void:
 	for c in get_children():
 		c.queue_free()
 	_floating_spires.clear()
+	_weather_pts.clear()
+	_weather_mm = null
+	_citadel_light = null
 	_map_id = sim.map.map_id
 
 	_init_sanctuary_materials()
@@ -33,6 +44,7 @@ func build_arena(sim: GolemSim) -> void:
 	_build_lanes_and_bases(sim)
 	_build_pillars(sim)
 	_build_floating_background_spires()
+	_build_biome_weather()
 	_build_rally_beacon(sim)
 
 func _get_planet_palette() -> Dictionary:
@@ -165,15 +177,54 @@ func _init_sanctuary_materials() -> void:
 	img.generate_mipmaps()
 	var flagstone_tex := ImageTexture.create_from_image(img)
 
-	_stone_floor_mat = StandardMaterial3D.new()
-	_stone_floor_mat.albedo_texture = flagstone_tex
-	_stone_floor_mat.uv1_scale = Vector3(26.0, 26.0, 26.0)
-	_stone_floor_mat.uv1_triplanar = true
-	_stone_floor_mat.roughness = float(pal["rough"])
-	_stone_floor_mat.metallic = float(pal["met"])
+	var biome_idx := 0
+	var vein_int := 0.72
+	var pulse_spd := 1.4
+	match _map_id:
+		"malakor":
+			biome_idx = 1; vein_int = 0.95; pulse_spd = 1.6
+		"meridian":
+			biome_idx = 2; vein_int = 0.65; pulse_spd = 2.1
+		"helios":
+			biome_idx = 3; vein_int = 0.62; pulse_spd = 1.1
+		"glaciar":
+			biome_idx = 4; vein_int = 0.92; pulse_spd = 1.3
+		"null_threshold":
+			biome_idx = 5; vein_int = 1.05; pulse_spd = 1.8
+		"cindervault":
+			biome_idx = 6; vein_int = 1.25; pulse_spd = 1.9
+		"verdantia":
+			biome_idx = 7; vein_int = 0.78; pulse_spd = 1.25
+
+	if ResourceLoader.exists("res://scripts/visuals/arena_terrain.gdshader"):
+		var sh := load("res://scripts/visuals/arena_terrain.gdshader") as Shader
+		var sm := ShaderMaterial.new()
+		sm.shader = sh
+		sm.set_shader_parameter("biome_mode", biome_idx)
+		sm.set_shader_parameter("base_color", pal["base"])
+		sm.set_shader_parameter("dark_color", pal["dark"])
+		sm.set_shader_parameter("vein_color", pal["rune1_em"])
+		sm.set_shader_parameter("accent_color", pal["rune2_em"])
+		sm.set_shader_parameter("roughness_base", float(pal["rough"]))
+		sm.set_shader_parameter("metallic_base", float(pal["met"]))
+		sm.set_shader_parameter("vein_intensity", vein_int)
+		sm.set_shader_parameter("pulse_speed", pulse_spd)
+		sm.set_shader_parameter("arena_radius", ArenaMap.ARENA_RADIUS)
+		_stone_floor_mat = sm
+	else:
+		var fb := StandardMaterial3D.new()
+		fb.albedo_texture = flagstone_tex
+		fb.uv1_scale = Vector3(0.08, 0.08, 0.08)
+		fb.uv1_triplanar = true
+		fb.roughness = float(pal["rough"])
+		fb.metallic = float(pal["met"])
+		_stone_floor_mat = fb
 
 	_stone_dark_mat = StandardMaterial3D.new()
-	_stone_dark_mat.albedo_color = pal["dark"]
+	_stone_dark_mat.albedo_texture = flagstone_tex
+	_stone_dark_mat.albedo_color = (pal["dark"] as Color).lightened(0.24)
+	_stone_dark_mat.uv1_scale = Vector3(0.09, 0.09, 0.09)
+	_stone_dark_mat.uv1_triplanar = true
 	_stone_dark_mat.roughness = clampf(float(pal["rough"]) - 0.04, 0.25, 0.85)
 	_stone_dark_mat.metallic = clampf(float(pal["met"]) + 0.08, 0.1, 0.5)
 
@@ -186,13 +237,25 @@ func _init_sanctuary_materials() -> void:
 	_gold_rune_mat.albedo_color = pal["rune1"]
 	_gold_rune_mat.emission = pal["rune1_em"]
 	_gold_rune_mat.emission_enabled = true
-	_gold_rune_mat.emission_energy_multiplier = 2.2
+	_gold_rune_mat.emission_energy_multiplier = 2.4
 
 	_cyan_rune_mat = StandardMaterial3D.new()
 	_cyan_rune_mat.albedo_color = pal["rune2"]
 	_cyan_rune_mat.emission = pal["rune2_em"]
 	_cyan_rune_mat.emission_enabled = true
-	_cyan_rune_mat.emission_energy_multiplier = 2.4
+	_cyan_rune_mat.emission_energy_multiplier = 2.6
+
+	if ResourceLoader.exists("res://scripts/visuals/lane_conduit.gdshader"):
+		var csh := load("res://scripts/visuals/lane_conduit.gdshader") as Shader
+		var cmat := ShaderMaterial.new()
+		cmat.shader = csh
+		cmat.set_shader_parameter("conduit_color", pal["rune1_em"])
+		cmat.set_shader_parameter("core_glow_color", pal["rune2_em"])
+		cmat.set_shader_parameter("flow_speed", pulse_spd * 2.6)
+		cmat.set_shader_parameter("intensity", 1.45)
+		_conduit_mat = cmat
+	else:
+		_conduit_mat = _gold_rune_mat
 
 func _setup_lighting_and_sky() -> void:
 	var pal := _get_planet_palette()
@@ -228,11 +291,17 @@ func _setup_lighting_and_sky() -> void:
 	env.sky = sky
 	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
 	env.ambient_light_color = pal["amb"]
-	env.ambient_light_energy = 0.80
+	env.ambient_light_energy = 0.72
 	env.tonemap_mode = Environment.TONE_MAPPER_ACES
+	env.tonemap_exposure = 1.06
 	env.glow_enabled = true
-	env.glow_intensity = 0.52
-	env.glow_bloom = 0.18
+	env.glow_intensity = 0.42
+	env.glow_bloom = 0.12
+	env.fog_enabled = true
+	env.fog_light_color = (pal["sky_mid"] as Color).lerp(pal["rune1_em"] as Color, 0.18)
+	env.fog_light_energy = 0.85
+	env.fog_density = 0.0024
+	env.fog_aerial_perspective = 0.45
 
 	var world_env := WorldEnvironment.new()
 	world_env.environment = env
@@ -240,19 +309,27 @@ func _setup_lighting_and_sky() -> void:
 
 	var sun := DirectionalLight3D.new()
 	sun.light_color = pal["sun"]
-	sun.light_energy = 1.50
+	sun.light_energy = 1.55
 	sun.shadow_enabled = true
 	sun.shadow_bias = 0.04
 	sun.directional_shadow_max_distance = 340.0
-	sun.rotation_degrees = Vector3(-50.0, 34.0, 0.0)
+	sun.rotation_degrees = Vector3(-48.0, 34.0, 0.0)
 	add_child(sun)
 
 	var fill := DirectionalLight3D.new()
 	fill.light_color = pal["fill"]
-	fill.light_energy = 0.38
+	fill.light_energy = 0.45
 	fill.shadow_enabled = false
-	fill.rotation_degrees = Vector3(-32.0, -142.0, 0.0)
+	fill.rotation_degrees = Vector3(-30.0, -142.0, 0.0)
 	add_child(fill)
+
+	_citadel_light = OmniLight3D.new()
+	_citadel_light.position = Vector3(0.0, 9.0, 0.0)
+	_citadel_light.light_color = pal["rune1_em"]
+	_citadel_light.light_energy = 1.8
+	_citadel_light.omni_range = 34.0
+	_citadel_light.omni_attenuation = 1.1
+	add_child(_citadel_light)
 
 func _build_island_and_parapet(_sim: GolemSim) -> void:
 	# Main octagonal carved flagstone island deck
@@ -351,33 +428,56 @@ func _build_center_citadel() -> void:
 	at.position = Vector3(0.0, 1.32, 0.0)
 	add_child(at)
 
-	# Four sweeping bronze arch prongs cradling the giant levitating golden crystal
-	var prong_mesh := BoxMesh.new()
-	prong_mesh.size = Vector3(0.95, 5.6, 1.15)
-	for i in range(4):
-		var a := float(i) * (PI * 0.5) + PI * 0.25
-		var pnode := MeshInstance3D.new()
-		pnode.mesh = prong_mesh
-		pnode.material_override = _bronze_mat
-		pnode.position = Vector3(cos(a) * 4.4, 3.6, sin(a) * 4.4)
-		pnode.rotation.y = -a + PI * 0.5
-		pnode.rotation.x = 0.28
-		add_child(pnode)
+	# Probe custom Tripo 3D Homeworld Citadel monument first; otherwise sculpted 8-arch temple
+	var custom_cit_path := "res://assets/models/citadel_%s.glb" % _map_id
+	var has_custom_citadel := ResourceLoader.exists(custom_cit_path)
+	if has_custom_citadel:
+		var cscn := load(custom_cit_path)
+		if cscn is PackedScene:
+			var cinst := (cscn as PackedScene).instantiate() as Node3D
+			if cinst != null:
+				cinst.position = Vector3(0.0, 1.25, 0.0)
+				add_child(cinst)
+				_crystal_base_y = 11.4
+				_halo_base_y = 10.6
+	if not has_custom_citadel:
+		var prong_mesh := BoxMesh.new()
+		prong_mesh.size = Vector3(0.95, 5.8, 1.15)
+		var rib_cap := BoxMesh.new()
+		rib_cap.size = Vector3(0.55, 1.4, 2.2)
+		for i in range(8):
+			var a := float(i) * (TAU / 8.0) + PI * 0.125
+			var pnode := MeshInstance3D.new()
+			pnode.mesh = prong_mesh
+			pnode.material_override = _bronze_mat
+			pnode.position = Vector3(cos(a) * 4.8, 3.6, sin(a) * 4.8)
+			pnode.rotation.y = -a + PI * 0.5
+			pnode.rotation.x = 0.30
+			add_child(pnode)
+			if i % 2 == 0:
+				var rcap := MeshInstance3D.new()
+				rcap.mesh = rib_cap
+				rcap.material_override = _gold_rune_mat
+				rcap.position = Vector3(cos(a) * 3.8, 5.9, sin(a) * 3.8)
+				rcap.rotation.y = -a + PI * 0.5
+				add_child(rcap)
+		_crystal_base_y = 6.2
+		_halo_base_y = 5.4
 
 	# Giant Levitating Golden Arcane Crystal at the heart of the arena!
 	var cm := PrismMesh.new()
-	cm.size = Vector3(2.8, 5.2, 2.8)
+	cm.size = Vector3(2.4, 4.4, 2.4)
 	_center_crystal_mat = StandardMaterial3D.new()
 	_center_crystal_mat.albedo_color = Color("#fde047")
 	_center_crystal_mat.emission_enabled = true
 	_center_crystal_mat.emission = Color("#f59e0b")
-	_center_crystal_mat.emission_energy_multiplier = 2.4
+	_center_crystal_mat.emission_energy_multiplier = 2.6
 	_center_crystal_mat.roughness = 0.15
 	_center_crystal_mat.metallic = 0.2
 	_center_crystal = MeshInstance3D.new()
 	_center_crystal.mesh = cm
 	_center_crystal.material_override = _center_crystal_mat
-	_center_crystal.position = Vector3(0.0, 5.8, 0.0)
+	_center_crystal.position = Vector3(0.0, _crystal_base_y, 0.0)
 	add_child(_center_crystal)
 
 	# Floating cyan arcane rune halo orbiting the crystal
@@ -390,7 +490,7 @@ func _build_center_citadel() -> void:
 	_center_outer_halo.mesh = halo_m
 	_center_outer_halo.material_override = _cyan_rune_mat
 	_center_outer_halo.scale = Vector3(1.0, 0.22, 1.0)
-	_center_outer_halo.position = Vector3(0.0, 5.2, 0.0)
+	_center_outer_halo.position = Vector3(0.0, _halo_base_y, 0.0)
 	add_child(_center_outer_halo)
 
 	# Dynamic Center Citadel Capture Ring (outer border of dais)
@@ -474,10 +574,10 @@ func _build_lanes_and_bases(sim: GolemSim) -> void:
 			curb.rotation.y = yaw
 			add_child(curb)
 
-		# Glowing golden inlaid rune channel down the center of each lane!
+		# Animated radial conduit flowing energy from base toward Center Citadel!
 		var rune := MeshInstance3D.new()
 		rune.mesh = rune_strip
-		rune.material_override = _gold_rune_mat
+		rune.material_override = _conduit_mat
 		rune.position = Vector3(mid.x, 0.11, mid.y)
 		rune.rotation.y = yaw
 		add_child(rune)
@@ -559,7 +659,19 @@ func _build_pillars(sim: GolemSim) -> void:
 	crown_m.height = 2.1 if ptaper < 0.5 else 0.85
 	crown_m.radial_segments = segs
 
+	var custom_pil_path := "res://assets/models/pillar_%s.glb" % _map_id
+	var pil_scn: PackedScene = load(custom_pil_path) as PackedScene if ResourceLoader.exists(custom_pil_path) else null
+	var p_rng := RandomNumberGenerator.new()
+	p_rng.seed = int(pal["seed"]) + 111
+
 	for p in sim.map.pillars:
+		if pil_scn != null:
+			var pinst := pil_scn.instantiate() as Node3D
+			if pinst != null:
+				pinst.position = Vector3(p.x, 0.0, p.y)
+				pinst.rotation.y = p_rng.randf_range(0.0, TAU)
+				add_child(pinst)
+				continue
 		var bs := MeshInstance3D.new()
 		bs.mesh = base_m
 		bs.material_override = _bronze_mat
@@ -597,6 +709,9 @@ func _build_floating_background_spires() -> void:
 	var obelisk := BoxMesh.new()
 	obelisk.size = Vector3(3.0, 9.5, 3.0)
 
+	var custom_pil_path := "res://assets/models/pillar_%s.glb" % _map_id
+	var pil_scn: PackedScene = load(custom_pil_path) as PackedScene if ResourceLoader.exists(custom_pil_path) else null
+
 	for i in range(10):
 		var a := float(i) * (TAU / 10.0) + 0.18
 		var dist := rng.randf_range(122.0, 148.0)
@@ -611,22 +726,88 @@ func _build_floating_background_spires() -> void:
 		rock.material_override = _stone_dark_mat
 		root.add_child(rock)
 
-		var tower := MeshInstance3D.new()
-		tower.mesh = obelisk
-		tower.material_override = _bronze_mat
-		tower.position.y = 9.5
-		root.add_child(tower)
+		if pil_scn != null:
+			var crown := pil_scn.instantiate() as Node3D
+			if crown != null:
+				crown.position.y = 6.8
+				crown.scale = Vector3(1.4, 1.4, 1.4)
+				root.add_child(crown)
+		else:
+			var tower := MeshInstance3D.new()
+			tower.mesh = obelisk
+			tower.material_override = _bronze_mat
+			tower.position.y = 9.5
+			root.add_child(tower)
 
-		var gem := MeshInstance3D.new()
-		var gm := SphereMesh.new()
-		gm.radius = 0.85
-		gem.mesh = gm
-		gem.material_override = _cyan_rune_mat
-		gem.position.y = 15.0
-		root.add_child(gem)
+			var gem := MeshInstance3D.new()
+			var gm := SphereMesh.new()
+			gm.radius = 0.85
+			gem.mesh = gm
+			gem.material_override = _cyan_rune_mat
+			gem.position.y = 15.0
+			root.add_child(gem)
 
 		add_child(root)
 		_floating_spires.append({"node": root, "base_y": base_y, "phase": float(i) * 1.1})
+
+func _build_biome_weather() -> void:
+	var pal := _get_planet_palette()
+	var wcol: Color = pal["rune1"]
+	_weather_rise_speed = 2.6
+	_weather_drift_amp = 1.4
+	match _map_id:
+		"glaciar":
+			wcol = Color("#bae6fd"); _weather_rise_speed = -1.8; _weather_drift_amp = 2.4
+		"cindervault":
+			wcol = Color("#fb923c"); _weather_rise_speed = 4.2; _weather_drift_amp = 1.9
+		"verdantia":
+			wcol = Color("#34d399"); _weather_rise_speed = 1.4; _weather_drift_amp = 2.2
+		"null_threshold":
+			wcol = Color("#c084fc"); _weather_rise_speed = 1.9; _weather_drift_amp = 2.6
+		"malakor":
+			wcol = Color("#fb7185"); _weather_rise_speed = 2.2; _weather_drift_amp = 1.8
+		"meridian":
+			wcol = Color("#fbbf24"); _weather_rise_speed = -1.1; _weather_drift_amp = 0.9
+		"helios":
+			wcol = Color("#fef08a"); _weather_rise_speed = 1.6; _weather_drift_amp = 1.3
+
+	var pm := PrismMesh.new()
+	pm.size = Vector3(0.32, 0.42, 0.32)
+	var pmat := StandardMaterial3D.new()
+	pmat.albedo_color = wcol.lightened(0.25)
+	pmat.emission_enabled = true
+	pmat.emission = wcol
+	pmat.emission_energy_multiplier = 2.8
+	pmat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	pmat.albedo_color.a = 0.78
+
+	var mm := MultiMesh.new()
+	mm.transform_format = MultiMesh.TRANSFORM_3D
+	mm.mesh = pm
+	mm.instance_count = 180
+
+	var rng := RandomNumberGenerator.new()
+	rng.seed = int(pal["seed"]) + 909
+	_weather_pts.clear()
+	for i in range(180):
+		var rad := sqrt(rng.randf()) * (ArenaMap.ARENA_RADIUS + 14.0)
+		var a := rng.randf() * TAU
+		var pt := {
+			"x": cos(a) * rad,
+			"y": rng.randf_range(0.5, 22.0),
+			"z": sin(a) * rad,
+			"phase": rng.randf() * TAU,
+			"spd": rng.randf_range(0.75, 1.35),
+			"sc": rng.randf_range(0.65, 1.45),
+		}
+		_weather_pts.append(pt)
+		mm.set_instance_transform(i, Transform3D(Basis().scaled(Vector3.ONE * float(pt["sc"])), Vector3(float(pt["x"]), float(pt["y"]), float(pt["z"]))))
+
+	_weather_mm = MultiMeshInstance3D.new()
+	_weather_mm.multimesh = mm
+	_weather_mm.material_override = pmat
+	_weather_mm.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(_weather_mm)
 
 func _build_rally_beacon(sim: GolemSim) -> void:
 	var human := sim.players[sim.human_slot]
@@ -685,12 +866,15 @@ func update_visuals(sim: GolemSim, dt: float) -> void:
 
 	if _center_crystal != null:
 		_center_crystal.rotation.y = _clock * 0.75
-		_center_crystal.position.y = 5.8 + sin(_clock * 2.2) * 0.38
+		_center_crystal.position.y = _crystal_base_y + sin(_clock * 2.2) * 0.38
 		_center_crystal_mat.albedo_color = ccol.lightened(0.2)
 		_center_crystal_mat.emission = ccol
 	if _center_outer_halo != null:
 		_center_outer_halo.rotation.y = -_clock * 0.55
-		_center_outer_halo.position.y = 5.2 + sin(_clock * 2.2 + 0.8) * 0.25
+		_center_outer_halo.position.y = _halo_base_y + sin(_clock * 2.2 + 0.8) * 0.25
+	if _citadel_light != null:
+		_citadel_light.light_color = ccol
+		_citadel_light.light_energy = 1.65 + sin(_clock * 2.6) * 0.45
 
 	if sim.center_capture_progress > 0.01 and sim.center_capture_progress < 0.99:
 		_center_prog_ring.visible = true
@@ -699,10 +883,26 @@ func update_visuals(sim: GolemSim, dt: float) -> void:
 	else:
 		_center_prog_ring.visible = false
 
-	# Gentle drift on background cosmic spires
+	# Gentle drift on background cosmic spires & batched biome weather particles
 	for sp in _floating_spires:
 		var n: Node3D = sp["node"]
 		n.position.y = float(sp["base_y"]) + sin(_clock * 0.65 + float(sp["phase"])) * 1.1
+
+	if _weather_mm != null and _weather_mm.multimesh != null:
+		var mm := _weather_mm.multimesh
+		for i in range(_weather_pts.size()):
+			var pt := _weather_pts[i]
+			var py: float = float(pt["y"]) + _weather_rise_speed * float(pt["spd"]) * dt
+			if py > 23.0:
+				py = 0.5
+			elif py < 0.4:
+				py = 22.5
+			pt["y"] = py
+			var ph: float = float(pt["phase"]) + _clock * 1.35 * float(pt["spd"])
+			var px: float = float(pt["x"]) + sin(ph) * _weather_drift_amp
+			var pz: float = float(pt["z"]) + cos(ph * 0.8) * _weather_drift_amp
+			var b := Basis().rotated(Vector3.UP, ph).scaled(Vector3.ONE * float(pt["sc"]))
+			mm.set_instance_transform(i, Transform3D(b, Vector3(px, py, pz)))
 
 	# Human rally beacon
 	var human := sim.players[sim.human_slot]

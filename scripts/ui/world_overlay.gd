@@ -4,12 +4,52 @@ extends Control
 var sim: GolemSim
 var cam_ctrl: RtsCameraController
 var render_alpha: float = 1.0
+var _callouts: Array[Dictionary] = []
+var _callout_clock: float = 0.0
+var _last_counter_at: float = -10.0
+var _last_proc_at: Dictionary = {}
 
 func _ready() -> void:
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 
-func _process(_delta: float) -> void:
+func clear_callouts() -> void:
+	_callouts.clear()
+	_last_proc_at.clear()
+	_last_counter_at = -10.0
+
+func ingest_events(events: Array[Dictionary]) -> void:
+	for ev in events:
+		match str(ev.get("type", "")):
+			"counter_hit":
+				if _callout_clock - _last_counter_at >= 0.45 and _callouts.size() < 18:
+					_last_counter_at = _callout_clock
+					_add_callout(ev.get("pos", Vector2.ZERO), "COUNTER +35%", Color("#38bdf8"), 0.85, 11)
+			"deity_proc":
+				var ptxt: String = str(ev.get("text", "DEITY PROC"))
+				if _callout_clock - float(_last_proc_at.get(ptxt, -10.0)) >= 0.85:
+					_last_proc_at[ptxt] = _callout_clock
+					_add_callout(ev.get("pos", Vector2.ZERO), ptxt, (ev.get("color", Color("#34d399")) as Color).lightened(0.25), 1.05, 12)
+			"hero_slain":
+				if ev.has("pos"):
+					_add_callout(ev["pos"], "DEITY SLAIN!", Color("#fb7185"), 1.25, 13)
+			"hero_respawned":
+				_add_callout(ev.get("pos", Vector2.ZERO), "DEITY REVIVED!", Color("#facc15"), 1.2, 13)
+			"center_captured":
+				_add_callout(Vector2.ZERO, "CITADEL CAPTURED!", Color("#facc15"), 1.35, 14)
+
+func _add_callout(wpos: Vector2, txt: String, col: Color, dur: float, fsz: int) -> void:
+	if _callouts.size() >= 18:
+		_callouts.remove_at(0)
+	_callouts.append({"pos": wpos, "text": txt, "color": col, "age": 0.0, "dur": dur, "fsz": fsz})
+
+func _process(delta: float) -> void:
+	_callout_clock += delta
+	for i in range(_callouts.size() - 1, -1, -1):
+		var c := _callouts[i]
+		c["age"] = float(c["age"]) + delta
+		if float(c["age"]) >= float(c["dur"]):
+			_callouts.remove_at(i)
 	queue_redraw()
 
 func _draw() -> void:
@@ -67,6 +107,49 @@ func _draw() -> void:
 		if has_sh:
 			var sh_ratio := clampf(u.shield / maxf(1.0, u.max_shield), 0.0, 1.0)
 			draw_rect(Rect2(bx, by + bh + 1.5, bw * sh_ratio, 2.5), Color("#38bdf8"))
+
+		# Status debuff pips above health bar (SHRED / SEAR / CHILL)
+		var debuffs: Array = []
+		if u.shred_timer > 0.0:
+			debuffs.append(["SHRED", Color("#fb923c")])
+		if u.sear_timer > 0.0:
+			debuffs.append(["SEAR", Color("#facc15")])
+		if u.slow_timer > 0.0:
+			debuffs.append(["CHILL", Color("#38bdf8")])
+		if not debuffs.is_empty():
+			var dfont := ThemeDB.fallback_font
+			var px_cur := bx - 2.0
+			for d_item in debuffs:
+				var dtxt: String = str(d_item[0])
+				var dcol: Color = d_item[1]
+				var pw := float(dtxt.length()) * 5.6 + 6.0
+				draw_rect(Rect2(px_cur, by - 14.0, pw, 11.0), Color(0.03, 0.05, 0.09, 0.90))
+				draw_rect(Rect2(px_cur, by - 14.0, pw, 11.0), dcol, false, 1.0)
+				draw_string(dfont, Vector2(px_cur + 3.0, by - 5.5), dtxt, HORIZONTAL_ALIGNMENT_LEFT, -1, 8, dcol)
+				px_cur += pw + 2.0
+
+	# 1b. Smart-throttled floating tactical & Deity proc callouts
+	var cfont := ThemeDB.fallback_font
+	for c in _callouts:
+		var cw: Vector2 = c["pos"]
+		var age := float(c["age"])
+		var dur := float(c["dur"])
+		var t := clampf(age / maxf(0.01, dur), 0.0, 1.0)
+		var world3 := Vector3(cw.x, 3.6 + t * 2.4, cw.y)
+		if cam.is_position_behind(world3):
+			continue
+		var csp := cam.unproject_position(world3)
+		if not vp.grow(60.0).has_point(csp):
+			continue
+		var ctxt: String = str(c["text"])
+		var ccol: Color = c["color"]
+		var alpha := clampf(1.0 - t * t, 0.0, 1.0)
+		var fsz: int = int(c["fsz"])
+		var tw := float(ctxt.length()) * (float(fsz) * 0.58)
+		var pos_2d := Vector2(csp.x - tw * 0.5, csp.y)
+		draw_rect(Rect2(pos_2d.x - 5.0, pos_2d.y - float(fsz) - 1.0, tw + 10.0, float(fsz) + 6.0), Color(0.02, 0.03, 0.06, 0.72 * alpha))
+		draw_string(cfont, pos_2d + Vector2(1, 1), ctxt, HORIZONTAL_ALIGNMENT_LEFT, -1, fsz, Color(0.0, 0.0, 0.0, 0.85 * alpha))
+		draw_string(cfont, pos_2d, ctxt, HORIZONTAL_ALIGNMENT_LEFT, -1, fsz, Color(ccol.r, ccol.g, ccol.b, alpha))
 
 	# 2. Drag-Select Box with corner accents
 	if cam_ctrl.is_dragging_box:

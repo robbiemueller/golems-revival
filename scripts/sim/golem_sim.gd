@@ -1086,6 +1086,11 @@ func _perform_attack(attacker: UnitData, target: UnitData) -> void:
 				_apply_damage(v, dmg * mult * rm, owner_p, attacker)
 		else:
 			_apply_damage(target, dmg * rps_mult, owner_p, attacker)
+			if rps_mult > 1.05 and (owner_p.id == human_slot or target.is_hero):
+				_events.append({
+					"type": "counter_hit", "pos": target.pos,
+					"owner": owner_p.id, "color": owner_p.color,
+				})
 		_events.append({
 			"type": "hit", "pos": target.pos, "color": owner_p.color,
 			"radius": maxf(0.6, eff_splash),
@@ -1153,6 +1158,11 @@ func _update_projectiles() -> void:
 			elif t_unit and t_unit.alive:
 				var rm := FactionData.get_rps_multiplier(p.attacker_role, t_unit.rps_role)
 				_apply_damage(t_unit, p.damage * rm, owner_p, hero_src)
+				if rm > 1.05 and (owner_p.id == human_slot or t_unit.is_hero):
+					_events.append({
+						"type": "counter_hit", "pos": t_unit.pos,
+						"owner": owner_p.id, "color": owner_p.color,
+					})
 				_events.append({
 					"type": "hit", "pos": t_unit.pos, "color": p.color,
 					"radius": 0.65, "style": "spark",
@@ -1223,6 +1233,7 @@ func _on_unit_killed(victim: UnitData, killer: PlayerData) -> void:
 	_events.append({
 		"type": "unit_died", "pos": victim.pos, "color": vp.color,
 		"radius": victim.radius, "is_structure": victim.is_structure, "is_hero": victim.is_hero,
+		"race_id": vp.race_id,
 	})
 
 	# Volatile Martyrs proc when an ally dies near their Hero Golem!
@@ -1242,11 +1253,19 @@ func _on_unit_killed(victim: UnitData, killer: PlayerData) -> void:
 	if str(RaceRegistry.get_race(killer.race_id).get("deity_passive_id", "")) == "living_roots":
 		var kh := get_unit(killer.hero_id)
 		if kh != null and kh.alive and kh.pos.distance_to(victim.pos) <= 14.0:
+			var healed_any := false
 			grid.query_radius(kh.pos, 11.0, _scratch_neighbors)
 			for a_raw in _scratch_neighbors:
 				var a: UnitData = a_raw
 				if a.team == killer.team and not a.is_structure:
+					if a.hp < a.max_hp:
+						healed_any = true
 					a.hp = minf(a.max_hp, a.hp + 22.0)
+			if healed_any:
+				_events.append({
+					"type": "deity_proc", "pos": kh.pos,
+					"text": "LIVING ROOTS +22", "color": killer.color,
+				})
 
 	# Essence Tithe / Sovereign Command Aura bonus
 	if killer.hero_build.aura_essence > 0.0:
@@ -1268,7 +1287,7 @@ func _on_unit_killed(victim: UnitData, killer: PlayerData) -> void:
 		vp.hero_respawn_timer = minf(45.0, 15.0 + floorf(elapsed_seconds / 90.0) * 5.0)
 		_events.append({
 			"type": "hero_slain", "victim_id": vp.id, "killer_id": killer.id,
-			"respawn": vp.hero_respawn_timer,
+			"respawn": vp.hero_respawn_timer, "pos": victim.pos,
 		})
 		_events.append({
 			"type": "announcer", "clip": "hero_slain", "player_id": killer.id,
