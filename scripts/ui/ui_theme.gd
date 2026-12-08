@@ -428,19 +428,24 @@ static func get_portrait(key: String) -> Texture2D:
 	if _portrait_cache.has(key):
 		return _portrait_cache[key] as Texture2D
 	var fname: String = str(PORTRAIT_FILES.get(key, ""))
-	if fname == "":
-		return null
-	var path := "res://assets/concept-art/%s" % fname
-	if not ResourceLoader.exists(path):
-		return null
-	var tex := load(path)
-	if tex is Texture2D:
-		_portrait_cache[key] = tex
-		return tex as Texture2D
+	var candidates: Array[String] = []
+	if fname != "":
+		candidates.append("res://assets/concept-art/%s" % fname)
+	candidates.append("res://assets/concept-art/%s.png" % key)
+	for path in candidates:
+		if ResourceLoader.exists(path):
+			var tex := load(path)
+			if tex is Texture2D:
+				_portrait_cache[key] = tex
+				return tex as Texture2D
 	return null
 
 static func get_unit_portrait(race_id: String, slot_or_kind: String) -> Texture2D:
-	if slot_or_kind == "hero_golem":
+	if slot_or_kind == "hero_golem" or slot_or_kind == "deity":
+		var dkey := str(RaceRegistry.get_race(race_id).get("deity_model", "hero_golem"))
+		var dtex := get_portrait(dkey)
+		if dtex != null:
+			return dtex
 		return get_portrait("hero_golem")
 	var u_spec := RaceRegistry.get_unit_spec(race_id, slot_or_kind)
 	var mkey := str(u_spec.get("model", slot_or_kind))
@@ -458,7 +463,15 @@ static func get_structure_portrait(race_id: String, kind: String) -> Texture2D:
 	return get_portrait(kind)
 
 static func get_map_portrait(map_id: String) -> Texture2D:
-	return get_portrait("map_%s" % map_id)
+	var tex := get_portrait("map_%s" % map_id)
+	if tex != null:
+		return tex
+	var m := RaceRegistry.get_map(map_id)
+	var rid := str(m.get("race_id", "aetherian"))
+	var ctex := get_structure_portrait(rid, "core")
+	if ctex != null:
+		return ctex
+	return get_portrait("arena_hero")
 
 static func make_portrait_frame(tex: Texture2D, sz: Vector2, border_col: Color = GOLD_DIM, radius: int = 8, use_medallion: bool = false) -> Control:
 	if use_medallion:

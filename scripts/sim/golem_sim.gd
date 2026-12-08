@@ -108,6 +108,10 @@ class UnitData:
 	var heal_timer: float = 5.0
 	var aura_haste_buff: float = 0.0
 	var aura_armor_buff: float = 0.0
+	var slow_timer: float = 0.0
+	var sear_timer: float = 0.0
+	var shred_timer: float = 0.0
+	var deity_pulse_timer: float = 4.5
 	var alive: bool = true
 
 class ProjectileData:
@@ -287,14 +291,23 @@ func _team_for_slot(slot: int) -> int:
 
 func _init_players() -> void:
 	var start_lines := ["blade", "hound", "ember", "bolt"]
-	var ai_races := RaceRegistry.get_starter_race_ids()
+	var pool := RaceRegistry.get_starter_race_ids()
 	var use_slots := slot_configs.size() == 8
+	var ai_pool: Array[String] = []
+	for rid_s in pool:
+		if rid_s != human_race:
+			ai_pool.append(rid_s)
+	var rot := int(rng.seed % maxi(1, ai_pool.size()))
+	var ai_cursor := 0
 	for i in range(8):
 		var b := map.bases[i]
 		var col_spec: Dictionary = FactionData.PLAYER_COLORS[i]
 		var is_active := true
 		var is_hum := (i == human_slot)
-		var rid: String = human_race if is_hum else ai_races[(i + int(rng.seed % 3)) % ai_races.size()]
+		var rid: String = human_race
+		if not is_hum:
+			rid = ai_pool[(ai_cursor + rot) % ai_pool.size()] if not ai_pool.is_empty() else "aetherian"
+			ai_cursor += 1
 		var skin := human_hero_skin if is_hum else "monolith"
 		var custom_name := ""
 
@@ -586,6 +599,12 @@ func step() -> void:
 			u.flash_timer = maxf(0.0, u.flash_timer - SIM_DT)
 		if u.attack_anim > 0.0:
 			u.attack_anim = maxf(0.0, u.attack_anim - SIM_DT)
+		if u.slow_timer > 0.0:
+			u.slow_timer = maxf(0.0, u.slow_timer - SIM_DT)
+		if u.sear_timer > 0.0:
+			u.sear_timer = maxf(0.0, u.sear_timer - SIM_DT)
+		if u.shred_timer > 0.0:
+			u.shred_timer = maxf(0.0, u.shred_timer - SIM_DT)
 		if u.max_shield > 0.0 and u.shield < u.max_shield:
 			if sudden_death_active and u.kind == "core":
 				u.shield = maxf(0.0, u.shield - 25.0 * SIM_DT)
@@ -594,6 +613,11 @@ func step() -> void:
 			else:
 				var regen_rate := 0.075 if players[u.owner].trait_id == "arcane_aegis" else 0.05
 				u.shield = minf(u.max_shield, u.shield + u.max_shield * regen_rate * SIM_DT)
+		elif u.shield_regen_delay > 0.0:
+			u.shield_regen_delay -= SIM_DT
+		if not u.is_structure and players[u.owner].trait_id == "verdant_overgrowth" and u.shield_regen_delay <= 0.0 and u.hp < u.max_hp:
+			var regen_mult := 0.55 if u.sear_timer > 0.0 else 1.0
+			u.hp = minf(u.max_hp, u.hp + u.max_hp * 0.025 * regen_mult * SIM_DT)
 		grid.insert(u)
 		if not u.is_structure and not u.is_hero:
 			players[u.owner].unit_count += 1
@@ -614,6 +638,24 @@ func _apply_hero_auras_and_pulses() -> void:
 		if hero == null or not hero.alive:
 			continue
 		var hb := p.hero_build
+
+		# Race Hero Golem Deity Signature Passives
+		var d_passive := str(RaceRegistry.get_race(p.race_id).get("deity_passive_id", ""))
+		if d_passive == "bastion_protocol":
+			grid.query_radius(hero.pos, 12.0, _scratch_neighbors)
+			for ally_raw in _scratch_neighbors:
+				var ally: UnitData = ally_raw
+				if ally.team == hero.team and not ally.is_structure:
+					ally.aura_armor_buff = maxf(ally.aura_armor_buff, 2.0)
+		elif d_passive == "aegis_pulse":
+			hero.deity_pulse_timer -= SIM_DT
+			if hero.deity_pulse_timer <= 0.0:
+				hero.deity_pulse_timer = 4.5
+				grid.query_radius(hero.pos, 11.0, _scratch_neighbors)
+				for a_raw in _scratch_neighbors:
+					var a: UnitData = a_raw
+					if a.team == hero.team and not a.is_structure and a.max_shield > 0.0:
+						a.shield = minf(a.max_shield, a.shield + 18.0)
 
 		# Army Commander Auras (Haste & Armor)
 		if hb.aura_haste > 0.0 or hb.aura_armor > 0.0:
@@ -779,9 +821,9 @@ func _reapply_upgrades(p: PlayerData) -> void:
 		bonus_arm += 2.0
 	elif p.trait_id == "solar_radiance":
 		dmg_mult *= 1.12
-	elif p.trait_id == "permafrost_hull":
-		hp_mult *= 1.16
-		bonus_arm += 1.0
+	elif p.trait_id == "permafrost_hull" or p.trait_id == "tidal_undertow":
+		hp_mult *= 1.16 if p.trait_id == "permafrost_hull" else 1.12
+		bonus_arm += 1.0 if p.trait_id == "permafrost_hull" else 0.0
 
 	for u in units:
 		if not u.alive or u.owner != p.id or u.is_structure or u.is_hero:
@@ -804,6 +846,10 @@ func _update_spawners() -> void:
 			continue
 		var arch: Dictionary = FactionData.UNIT_ARCHETYPES[p.active_line]
 		var cadence := 1.0 + float(p.upgrades["cadence"]) * 0.10
+		if p.trait_id == "verdant_overgrowth":
+			cadence *= 1.12
+		elif p.trait_id == "temporal_surge":
+			cadence *= 1.10
 		p.spawn_timer -= SIM_DT * cadence
 		if p.spawn_timer <= 0.0:
 			p.spawn_timer = float(arch["interval"])
@@ -883,7 +929,7 @@ func _update_units() -> void:
 	for u in units:
 		if not u.alive:
 			continue
-		var haste := 1.0 + u.aura_haste_buff
+		var haste := (1.0 + u.aura_haste_buff) * (0.82 if u.slow_timer > 0.0 else 1.0)
 		if u.attack_timer > 0.0:
 			u.attack_timer = maxf(0.0, u.attack_timer - SIM_DT * haste)
 
@@ -961,10 +1007,11 @@ func _update_units() -> void:
 				else:
 					sep += Vector2(float((u.id % 5) - 2) * 0.15, float(((u.id >> 2) % 5) - 2) * 0.15)
 
+		var eff_speed := u.move_speed * (0.82 if u.slow_timer > 0.0 else 1.0)
 		var sep_scale := 2.4 if wants_move else 1.3
-		var target_vel := (desired * (u.move_speed * throttle) if wants_move else Vector2.ZERO) + sep * sep_scale
-		if target_vel.length() > u.move_speed:
-			target_vel = target_vel.normalized() * u.move_speed
+		var target_vel := (desired * (eff_speed * throttle) if wants_move else Vector2.ZERO) + sep * sep_scale
+		if target_vel.length() > eff_speed:
+			target_vel = target_vel.normalized() * eff_speed
 
 		u.vel = u.vel.lerp(target_vel, 0.45)
 		var spd := u.vel.length()
@@ -981,14 +1028,25 @@ func _perform_attack(attacker: UnitData, target: UnitData) -> void:
 	var proj_style: String = arch["proj_style"]
 	var dmg := attacker.damage
 
-	# Hero Golem Crit & Hero/Core Slayer procs!
+	# Hero Golem Crit, Hero/Core Slayer & Race Deity Signature Attack Passives!
+	var eff_splash := attacker.splash
 	if attacker.is_hero:
 		attacker.hit_counter += 1
 		var hb := owner_p.hero_build
+		var d_passive := str(RaceRegistry.get_race(owner_p.race_id).get("deity_passive_id", ""))
 		if hb.crit_chance > 0.0 and rng.randf() < hb.crit_chance:
 			dmg *= 2.0
 		if hb.hero_slayer > 0.0 and (target.is_hero or target.kind == "core"):
 			dmg *= (1.0 + hb.hero_slayer)
+		if d_passive == "blood_hunt" and target.hp < target.max_hp * 0.45:
+			dmg *= 1.15
+		elif d_passive == "phase_strike" and target.max_hp >= 220.0:
+			dmg *= 1.15
+		elif d_passive == "radiant_flare" and attacker.hit_counter % 4 == 0:
+			eff_splash = maxf(eff_splash, 2.2)
+			dmg *= 1.40
+		elif d_passive == "caldera_cleave":
+			eff_splash = maxf(eff_splash, 1.8)
 		# If Prism Lance gave ranged attacks to Hero, fire glowing plasma bolts!
 		if attacker.attack_range >= 3.5:
 			proj_style = "plasma"
@@ -1011,14 +1069,14 @@ func _perform_attack(attacker: UnitData, target: UnitData) -> void:
 		proj.target_id = target.id
 		proj.speed = float(arch["proj_speed"]) if float(arch["proj_speed"]) > 0.0 else 26.0
 		proj.damage = dmg
-		proj.splash = attacker.splash
+		proj.splash = eff_splash
 		proj.color = owner_p.color
 		proj.style = proj_style
 		projectiles.append(proj)
 	else:
 		var rps_mult := FactionData.get_rps_multiplier(attacker.rps_role, target.rps_role)
-		if attacker.splash > 0.0:
-			grid.query_radius(target.pos, attacker.splash, _scratch_neighbors)
+		if eff_splash > 0.0:
+			grid.query_radius(target.pos, eff_splash, _scratch_neighbors)
 			for v_raw in _scratch_neighbors:
 				var v: UnitData = v_raw
 				if v.team == attacker.team:
@@ -1030,8 +1088,8 @@ func _perform_attack(attacker: UnitData, target: UnitData) -> void:
 			_apply_damage(target, dmg * rps_mult, owner_p, attacker)
 		_events.append({
 			"type": "hit", "pos": target.pos, "color": owner_p.color,
-			"radius": maxf(0.6, attacker.splash),
-			"style": "blast" if attacker.splash >= 1.8 else "spark",
+			"radius": maxf(0.6, eff_splash),
+			"style": "blast" if eff_splash >= 1.8 else "spark",
 		})
 
 func _trigger_chain_lightning(hero: UnitData, first_target: UnitData, bounce_dmg: float, hops: int, owner_p: PlayerData) -> void:
@@ -1106,24 +1164,36 @@ func _apply_damage(victim: UnitData, raw_dmg: float, attacker: PlayerData, attac
 	if not victim.alive:
 		return
 	var eff_raw := raw_dmg
-	# Meridian Directorate Racial Trait: Fortified Ordnance (+18% vs Structures & Vanguards)
+	# Racial Trait Soft Counters
 	if attacker.trait_id == "fortified_ordnance" and (victim.is_structure or victim.rps_role == "vanguard"):
 		eff_raw *= 1.18
+	elif attacker.trait_id == "magma_sunder":
+		if victim.shield > 0.0:
+			eff_raw *= 1.35
+		victim.shred_timer = 3.0
+	elif attacker.trait_id == "solar_radiance":
+		victim.sear_timer = 3.0
+	elif attacker.trait_id == "permafrost_hull" or attacker.trait_id == "tidal_undertow":
+		victim.slow_timer = 2.2
 
-	var eff_armor := victim.armor + victim.aura_armor_buff
+	var armor_pen := 2.0 if victim.shred_timer > 0.0 else 0.0
+	var eff_armor := maxf(0.0, victim.armor + victim.aura_armor_buff - armor_pen)
 	var dmg := maxf(2.0, eff_raw - eff_armor)
 	attacker.damage_dealt += dmg
 	victim.flash_timer = 0.14
 	victim.shield_regen_delay = 4.5
 
-	# Hero Lifesteal + Nocthral Brood Predatory Frenzy Lifesteal (16% on army hits)
+	# Hero Lifesteal + Nocthral Brood Predatory Frenzy / Blood-Hunt Lifesteal
+	var heal_cut := 0.55 if (attacker_unit != null and attacker_unit.sear_timer > 0.0) else 1.0
 	if attacker_unit != null and attacker_unit.alive:
 		if attacker_unit.is_hero:
 			var ls := attacker.hero_build.lifesteal
+			if str(RaceRegistry.get_race(attacker.race_id).get("deity_passive_id", "")) == "blood_hunt":
+				ls += 0.10
 			if ls > 0.0:
-				attacker_unit.hp = minf(attacker_unit.max_hp, attacker_unit.hp + dmg * ls)
+				attacker_unit.hp = minf(attacker_unit.max_hp, attacker_unit.hp + dmg * ls * heal_cut)
 		elif not attacker_unit.is_structure and attacker.trait_id == "predatory_frenzy":
-			attacker_unit.hp = minf(attacker_unit.max_hp, attacker_unit.hp + dmg * 0.16)
+			attacker_unit.hp = minf(attacker_unit.max_hp, attacker_unit.hp + dmg * 0.16 * heal_cut)
 
 	# Hero Thorns Reflect proc
 	if victim.is_hero and attacker_unit != null and attacker_unit.alive and not attacker_unit.is_structure:
@@ -1168,6 +1238,16 @@ func _on_unit_killed(victim: UnitData, killer: PlayerData) -> void:
 
 	killer.kills += victim.kill_val
 	var ess_gain := float(victim.kill_val * 10)
+	# Sylvanora Living Roots Deity passive: heals nearby allies +22 HP when Deity/nearby unit scores a kill
+	if str(RaceRegistry.get_race(killer.race_id).get("deity_passive_id", "")) == "living_roots":
+		var kh := get_unit(killer.hero_id)
+		if kh != null and kh.alive and kh.pos.distance_to(victim.pos) <= 14.0:
+			grid.query_radius(kh.pos, 11.0, _scratch_neighbors)
+			for a_raw in _scratch_neighbors:
+				var a: UnitData = a_raw
+				if a.team == killer.team and not a.is_structure:
+					a.hp = minf(a.max_hp, a.hp + 22.0)
+
 	# Essence Tithe / Sovereign Command Aura bonus
 	if killer.hero_build.aura_essence > 0.0:
 		var k_hero := get_unit(killer.hero_id)
@@ -1476,6 +1556,10 @@ func spawn_unit(owner_id: int, kind: String, pos: Vector2) -> UnitData:
 			"entropy_rush":
 				cd_mult *= 0.87
 				spd_mult *= 1.08
+			"verdant_overgrowth":
+				hp_mult *= 1.06
+			"temporal_surge":
+				cd_mult *= 0.90
 
 	var u := UnitData.new()
 	u.id = _next_id
@@ -1485,7 +1569,7 @@ func spawn_unit(owner_id: int, kind: String, pos: Vector2) -> UnitData:
 	u.kind = kind
 	u.race_id = p.race_id
 	if is_hero:
-		u.model_key = kind
+		u.model_key = str(RaceRegistry.get_race(p.race_id).get("deity_model", "hero_golem"))
 	elif is_struct:
 		u.model_key = str(RaceRegistry.get_structure_spec(p.race_id, kind).get("model", kind))
 	else:

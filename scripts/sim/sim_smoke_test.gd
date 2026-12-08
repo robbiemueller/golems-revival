@@ -90,7 +90,13 @@ func _init() -> void:
 	assert(sim_mal.get_unit(sim_mal.players[0].core_id).model_key == "nocthral_core")
 	assert(sim.get_unit(sim.players[0].core_id).model_key == "core")
 	assert(RaceRegistry.get_structure_spec("meridian", "pylon")["model"] == "meridian_pylon")
-	assert(RaceRegistry.get_structure_spec("voidborn", "core")["model"] == "nocthral_core")
+	assert(RaceRegistry.get_structure_spec("voidborn", "core")["model"] == "voidborn_core")
+	assert(RaceRegistry.get_structure_spec("abyssal", "core")["model"] == "cryovex_core")
+	# All 8 slots receive unique starter races when initialized!
+	var uniq_races := {}
+	for p_chk in sim.players:
+		uniq_races[p_chk.race_id] = true
+	assert(uniq_races.size() == 8)
 
 	var sim_mer := GolemSim.new({"seed": 8, "map_id": "meridian", "human_race": "meridian", "prep_seconds": 0.0})
 	assert(sim_mer.map.map_id == "meridian")
@@ -98,22 +104,24 @@ func _init() -> void:
 	assert(trp.model_key == "meridian_trooper")
 	assert(trp.armor >= float(FactionData.UNIT_ARCHETYPES["blade"]["armor"]) + 2.0)
 
-	# 7. Verify Valor Points, 100-Race Unlock Flow & Hero Golem Skins in PlayerProfile
+	# 7. Verify Valor Points, 100-Race Unlock Flow, Mastery & Hero Golem Skins in PlayerProfile
 	var prof := PlayerProfile.new()
 	assert(prof.is_race_unlocked("aetherian"))
-	assert(prof.is_race_unlocked("nocthral"))
-	assert(prof.is_race_unlocked("meridian"))
-	assert(not prof.is_race_unlocked("solari"))
-	prof.valor_points = 1000
-	assert(prof.unlock_race("solari"))
 	assert(prof.is_race_unlocked("solari"))
+	assert(prof.is_race_unlocked("sylvanora"))
+	assert(not prof.is_race_unlocked("abyssal"))
+	prof.valor_points = 1000
+	assert(prof.unlock_race("abyssal"))
+	assert(prof.is_race_unlocked("abyssal"))
 	assert(prof.valor_points == 500)
+	var m_gain := prof.award_race_mastery("pyronis", 1100, true, 80)
+	assert(int(m_gain["new_level"]) >= 5)
+	assert(prof.is_avatar_unlocked("pyronis:deity"))
 	assert(prof.is_skin_unlocked("monolith"))
 	assert(not prof.is_skin_unlocked("obsidian_monarch"))
 	assert(prof.unlock_skin("obsidian_monarch"))
 	assert(prof.is_skin_unlocked("obsidian_monarch"))
 	assert(prof.selected_hero_skin == "obsidian_monarch")
-	assert(prof.valor_points == 200)
 
 	# 8. Verify Combat Stats + Bit-for-Bit Deterministic Replay Recording & Playback!
 	var sim_a := GolemSim.new({

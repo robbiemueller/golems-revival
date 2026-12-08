@@ -15,6 +15,20 @@ const RANK_DIVISIONS := [
 	{"name": "Bronze",          "min_mmr": 0,    "color": Color("#cd7f32")},
 ]
 
+# 10-Level Race Mastery Progression Track
+const MASTERY_XP_THRESHOLDS := [0, 100, 250, 450, 700, 1050, 1450, 1950, 2550, 3250, 4100]
+const MASTERY_BONUS_VP := {2: 50, 4: 75, 6: 100, 8: 125, 10: 200}
+
+const BORDER_STYLES := [
+	{"id": "default", "name": "Sanctuary Rim", "req_level": 0, "color": Color("#94a3b8")},
+	{"id": "mythic_anim", "name": "Mythic Astral Foil", "req_level": 7, "color": Color("#facc15")},
+]
+
+const BANNER_STYLES := [
+	{"id": "default", "name": "Standard Sigil", "req_level": 0, "color": Color("#64748b")},
+	{"id": "ascended_banner", "name": "Pantheon Heraldic Flair", "req_level": 9, "color": Color("#38bdf8")},
+]
+
 var commander_name: String = "Commander"
 var valor_points: int = 250
 var mmr: int = 1000
@@ -27,12 +41,110 @@ var total_kills: int = 0
 var selected_race: String = "aetherian"
 var selected_map: String = "vaelora"
 var selected_hero_skin: String = "monolith"
-var unlocked_races: Array[String] = ["aetherian", "nocthral", "meridian"]
+var selected_ui_theme: String = "aetherian"
+var auto_match_hud_theme: bool = false
+var equipped_avatar: String = "aetherian:blade"
+var equipped_border: String = "default"
+var equipped_title: String = ""
+var equipped_banner: String = "default"
+var unlocked_races: Array[String] = []
 var unlocked_skins: Array[String] = ["monolith"]
+var race_mastery: Dictionary = {} # race_id -> {"xp": int, "level": int, "games": int, "wins": int, "kills": int}
 var match_history: Array[Dictionary] = []
 
 func _init() -> void:
+	for sr in RaceRegistry.get_starter_race_ids():
+		if not unlocked_races.has(sr):
+			unlocked_races.append(sr)
+	_ensure_mastery_entries()
 	load_profile()
+
+func _ensure_mastery_entries() -> void:
+	for rid in RaceRegistry.get_all_race_ids():
+		if not race_mastery.has(rid):
+			race_mastery[rid] = {"xp": 0, "level": 0, "games": 0, "wins": 0, "kills": 0}
+
+func get_race_mastery(race_id: String) -> Dictionary:
+	_ensure_mastery_entries()
+	return race_mastery.get(race_id, {"xp": 0, "level": 0, "games": 0, "wins": 0, "kills": 0}) as Dictionary
+
+func get_race_level(race_id: String) -> int:
+	return int(get_race_mastery(race_id).get("level", 0))
+
+func get_highest_mastery_level() -> int:
+	var best := 0
+	for rid_raw in race_mastery.keys():
+		var lv := int((race_mastery[rid_raw] as Dictionary).get("level", 0))
+		if lv > best:
+			best = lv
+	return best
+
+static func level_for_xp(xp: int) -> int:
+	var lvl := 0
+	for i in range(1, MASTERY_XP_THRESHOLDS.size()):
+		if xp >= int(MASTERY_XP_THRESHOLDS[i]):
+			lvl = i
+	return mini(10, lvl)
+
+static func get_level_reward_label(level: int, race_id: String = "aetherian") -> String:
+	var r := RaceRegistry.get_race(race_id)
+	var units: Array = r.get("units", [])
+	match level:
+		1, 2, 3, 4:
+			var uname := str((units[level - 1] as Dictionary)["short"]) if level - 1 < units.size() else "Unit"
+			var vp_str := " (+%d VP)" % int(MASTERY_BONUS_VP[level]) if MASTERY_BONUS_VP.has(level) else ""
+			return "%s Unit Avatar%s" % [uname, vp_str]
+		5:
+			return "%s Deity Avatar" % str(r.get("short", race_id))
+		6:
+			return "Title: '%s' (+100 VP)" % str(r.get("mastery_title", "Champion"))
+		7:
+			return "Mythic Animated Avatar Border"
+		8:
+			return "Gold-Trimmed Deity Skin (+125 VP)"
+		9:
+			return "Pantheon Banner Flair"
+		10:
+			return "Awakened Foil Deity Avatar (+200 VP)"
+	return ""
+
+func is_avatar_unlocked(avatar_id: String) -> bool:
+	var parts := avatar_id.split(":")
+	if parts.size() != 2:
+		return avatar_id == "aetherian:blade"
+	var rid := parts[0]
+	var slot := parts[1]
+	if rid == "aetherian" and slot == "blade":
+		return true
+	var lvl := get_race_level(rid)
+	var r := RaceRegistry.get_race(rid)
+	var units: Array = r.get("units", [])
+	for i in range(units.size()):
+		if str((units[i] as Dictionary)["slot"]) == slot:
+			return lvl >= (i + 1)
+	if slot == "deity":
+		return lvl >= 5
+	if slot == "awakened":
+		return lvl >= 10
+	return false
+
+func is_border_unlocked(border_id: String) -> bool:
+	if border_id == "default":
+		return true
+	return get_highest_mastery_level() >= 7
+
+func is_banner_unlocked(banner_id: String) -> bool:
+	if banner_id == "default":
+		return true
+	return get_highest_mastery_level() >= 9
+
+func is_title_unlocked(title_str: String) -> bool:
+	if title_str == "":
+		return true
+	for r in RaceRegistry.RACES:
+		if str(r.get("mastery_title", "")) == title_str:
+			return get_race_level(str(r["id"])) >= 6
+	return false
 
 func is_race_unlocked(race_id: String) -> bool:
 	return unlocked_races.has(race_id)
@@ -47,10 +159,13 @@ func unlock_race(race_id: String) -> bool:
 	valor_points -= cost
 	unlocked_races.append(race_id)
 	selected_race = race_id
+	selected_ui_theme = race_id
 	save_profile()
 	return true
 
 func is_skin_unlocked(skin_id: String) -> bool:
+	if skin_id == "gold_ascended":
+		return get_highest_mastery_level() >= 8 or unlocked_skins.has("gold_ascended")
 	return unlocked_skins.has(skin_id)
 
 func unlock_skin(skin_id: String) -> bool:
@@ -59,6 +174,8 @@ func unlock_skin(skin_id: String) -> bool:
 		save_profile()
 		return true
 	var s := RaceRegistry.get_hero_skin(skin_id)
+	if bool(s.get("mastery_only", false)):
+		return false
 	var cost: int = int(s.get("cost_vp", 300))
 	if valor_points < cost:
 		return false
@@ -67,6 +184,9 @@ func unlock_skin(skin_id: String) -> bool:
 	selected_hero_skin = skin_id
 	save_profile()
 	return true
+
+func get_display_title() -> String:
+	return equipped_title if equipped_title != "" else get_rank_title()
 
 func get_rank_title(target_mmr: int = -1) -> String:
 	var m := mmr if target_mmr < 0 else target_mmr
@@ -89,6 +209,37 @@ func calculate_elo_delta(placement: int, total_players: int, lobby_avg_mmr: int)
 	var expected := 1.0 / (1.0 + pow(10.0, float(lobby_avg_mmr - mmr) / 400.0))
 	var k_factor := 56.0 if ranked_games_played < 10 else 38.0
 	return int(roundf(k_factor * (actual - expected)))
+
+func award_race_mastery(race_id: String, xp_gain: int, won: bool, kills: int) -> Dictionary:
+	_ensure_mastery_entries()
+	var m: Dictionary = (race_mastery.get(race_id, {"xp": 0, "level": 0, "games": 0, "wins": 0, "kills": 0}) as Dictionary).duplicate()
+	var old_lvl := int(m.get("level", 0))
+	var new_xp := int(m.get("xp", 0)) + maxi(0, xp_gain)
+	var new_lvl := level_for_xp(new_xp)
+	m["xp"] = new_xp
+	m["level"] = new_lvl
+	m["games"] = int(m.get("games", 0)) + 1
+	m["wins"] = int(m.get("wins", 0)) + (1 if won else 0)
+	m["kills"] = int(m.get("kills", 0)) + maxi(0, kills)
+	race_mastery[race_id] = m
+
+	var unlocks: Array[String] = []
+	var bonus_vp := 0
+	for lvl in range(old_lvl + 1, new_lvl + 1):
+		if MASTERY_BONUS_VP.has(lvl):
+			var b := int(MASTERY_BONUS_VP[lvl])
+			bonus_vp += b
+			valor_points += b
+		if lvl == 8 and not unlocked_skins.has("gold_ascended"):
+			unlocked_skins.append("gold_ascended")
+		unlocks.append(get_level_reward_label(lvl, race_id))
+	return {
+		"xp_gained": xp_gain,
+		"old_level": old_lvl,
+		"new_level": new_lvl,
+		"new_unlocks": unlocks,
+		"bonus_vp": bonus_vp,
+	}
 
 func record_match(won: bool, kills: int, is_ranked: bool) -> Dictionary:
 	return record_match_detailed(1 if won else 5, 8, mmr, kills, is_ranked, selected_race, selected_map)
@@ -118,6 +269,9 @@ func record_match_detailed(
 		peak_mmr = maxi(peak_mmr, mmr)
 		ranked_games_played += 1
 
+	var xp_gain := (180 if won else (130 if placement <= 3 else 95)) + mini(140, kills / 3)
+	var m_res := award_race_mastery(race_id, xp_gain, won, kills)
+
 	match_history.push_front({
 		"unix": int(Time.get_unix_time_from_system()),
 		"queue": "ranked" if is_ranked else "casual",
@@ -133,7 +287,16 @@ func record_match_detailed(
 		match_history.resize(15)
 
 	save_profile()
-	return {"vp_earned": vp_earned, "mmr_delta": mmr_delta, "placement": placement}
+	return {
+		"vp_earned": vp_earned + int(m_res["bonus_vp"]),
+		"mmr_delta": mmr_delta,
+		"placement": placement,
+		"xp_gained": int(m_res["xp_gained"]),
+		"old_level": int(m_res["old_level"]),
+		"new_level": int(m_res["new_level"]),
+		"new_unlocks": m_res["new_unlocks"],
+		"bonus_vp": int(m_res["bonus_vp"]),
+	}
 
 func _to_dict() -> Dictionary:
 	return {
@@ -149,8 +312,15 @@ func _to_dict() -> Dictionary:
 		"selected_race": selected_race,
 		"selected_map": selected_map,
 		"selected_hero_skin": selected_hero_skin,
+		"selected_ui_theme": selected_ui_theme,
+		"auto_match_hud_theme": auto_match_hud_theme,
+		"equipped_avatar": equipped_avatar,
+		"equipped_border": equipped_border,
+		"equipped_title": equipped_title,
+		"equipped_banner": equipped_banner,
 		"unlocked_races": unlocked_races,
 		"unlocked_skins": unlocked_skins,
+		"race_mastery": race_mastery,
 		"match_history": match_history,
 	}
 
@@ -169,6 +339,12 @@ func _apply_dict(parsed: Dictionary) -> void:
 	selected_race = str(parsed.get("selected_race", selected_race))
 	selected_map = str(parsed.get("selected_map", selected_map))
 	selected_hero_skin = str(parsed.get("selected_hero_skin", selected_hero_skin))
+	selected_ui_theme = str(parsed.get("selected_ui_theme", selected_ui_theme))
+	auto_match_hud_theme = bool(parsed.get("auto_match_hud_theme", auto_match_hud_theme))
+	equipped_avatar = str(parsed.get("equipped_avatar", equipped_avatar))
+	equipped_border = str(parsed.get("equipped_border", equipped_border))
+	equipped_title = str(parsed.get("equipped_title", equipped_title))
+	equipped_banner = str(parsed.get("equipped_banner", equipped_banner))
 	var arr = parsed.get("unlocked_races", null)
 	if arr is Array:
 		unlocked_races.clear()
@@ -179,6 +355,12 @@ func _apply_dict(parsed: Dictionary) -> void:
 		unlocked_skins.clear()
 		for sk in sarr:
 			unlocked_skins.append(str(sk))
+	var rm = parsed.get("race_mastery", null)
+	if rm is Dictionary:
+		for rid_raw in (rm as Dictionary).keys():
+			var d = (rm as Dictionary)[rid_raw]
+			if d is Dictionary:
+				race_mastery[str(rid_raw)] = (d as Dictionary).duplicate()
 	var harr = parsed.get("match_history", null)
 	if harr is Array:
 		match_history.clear()
@@ -188,8 +370,11 @@ func _apply_dict(parsed: Dictionary) -> void:
 	for sr in RaceRegistry.get_starter_race_ids():
 		if not unlocked_races.has(sr):
 			unlocked_races.append(sr)
+	if not is_race_unlocked(selected_ui_theme):
+		selected_ui_theme = selected_race if is_race_unlocked(selected_race) else "aetherian"
 	if not unlocked_skins.has("monolith"):
 		unlocked_skins.append("monolith")
+	_ensure_mastery_entries()
 
 func save_profile(steam: SteamPlatform = null) -> void:
 	var txt := JSON.stringify(_to_dict(), "\t")

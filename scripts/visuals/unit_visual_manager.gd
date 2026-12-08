@@ -150,11 +150,12 @@ func _init_shared_resources() -> void:
 	if ResourceLoader.exists("res://scripts/visuals/team_recolor.gdshader"):
 		_recolor_shader = load("res://scripts/visuals/team_recolor.gdshader") as Shader
 
-	# Probe for any drop-in Tripo/Blender .glb models (all archetypes + all Race-specific models!)
+	# Probe for any drop-in Tripo/Blender .glb models (all archetypes, Race units, structures & Race Hero Deities!)
 	var probe_keys := {}
 	for k in FactionData.UNIT_ARCHETYPES.keys():
 		probe_keys[str(k)] = true
 	for r in RaceRegistry.RACES:
+		probe_keys[str(r.get("deity_model", "hero_golem"))] = true
 		for u_spec in r["units"]:
 			probe_keys[str(u_spec["model"])] = true
 	for set_raw in RaceRegistry.STRUCTURE_SETS.values():
@@ -416,14 +417,24 @@ func _create_unit_node(u: GolemSim.UnitData, skin_id: String = "monolith") -> Di
 	sel_ring.visible = false
 	root.add_child(sel_ring)
 
-	# Drop-in Tripo / Blender .glb check first (cached GPU ShaderMaterial 8-player recolor!)
-	var mkey: String = u.model_key if u.model_key != "" else u.kind
+	# Drop-in Tripo / Blender .glb check first, with clean starter archetype fallback while custom kits finish
+	var raw_key: String = u.model_key if u.model_key != "" else u.kind
+	var mkey: String = raw_key
+	if not _custom_scenes.has(mkey):
+		if u.is_hero and _custom_scenes.has("hero_golem"):
+			mkey = "hero_golem"
+		elif not u.is_hero and not u.is_structure and _custom_scenes.has(u.kind):
+			mkey = u.kind
+		elif u.is_structure and _custom_scenes.has(u.kind):
+			mkey = u.kind
 	if _custom_scenes.has(mkey):
 		var inst: Node3D = (_custom_scenes[mkey] as PackedScene).instantiate()
-		_apply_team_materials_recursive(inst, mkey, u.owner, armor_mat, team_mat, FactionData.PLAYER_COLORS[u.owner]["color"], skin_id)
+		_apply_team_materials_recursive(inst, raw_key, u.owner, armor_mat, team_mat, FactionData.PLAYER_COLORS[u.owner]["color"], skin_id)
 		anim_player = _start_embedded_anim(inst)
 		body.add_child(inst)
 	else:
+		if u.is_hero:
+			mkey = "hero_golem"
 		match mkey:
 			"core":
 				primary = _add_cyl(body, 2.7, 3.2, 1.35, 8, Vector3(0, 0.68, 0), _stone_dark_mat)
@@ -782,7 +793,8 @@ func _apply_team_materials_recursive(node: Node, kind: String, owner_id: int, ar
 	if node is MeshInstance3D:
 		var mi := node as MeshInstance3D
 		if mi.mesh != null:
-			var skin := RaceRegistry.get_hero_skin(skin_id) if kind == "hero_golem" else {}
+			var is_hero_mdl := (kind == "hero_golem" or kind.begins_with("hero_"))
+			var skin := RaceRegistry.get_hero_skin(skin_id) if is_hero_mdl else {}
 			var use_team := true if skin.is_empty() else bool(skin.get("use_team_color", true))
 			var stone_tint: Color = Color(1.0, 1.0, 1.0) if skin.is_empty() else skin.get("stone_tint", Color(1.0, 1.0, 1.0))
 			var armor_col := team_col.darkened(0.06) if use_team else (skin.get("armor_tint", team_col) as Color)

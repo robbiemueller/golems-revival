@@ -35,26 +35,112 @@ func build_arena(sim: GolemSim) -> void:
 	_build_floating_background_spires()
 	_build_rally_beacon(sim)
 
+func _get_planet_palette() -> Dictionary:
+	match _map_id:
+		"malakor":
+			return {
+				"seed": 6661, "sky_seed": 999,
+				"base": Color(0.175, 0.115, 0.135), "dark": Color(0.11, 0.075, 0.095),
+				"trim": Color(0.36, 0.24, 0.28), "trim_met": 0.55, "trim_rough": 0.44,
+				"rune1": Color("#fb7185"), "rune1_em": Color("#e11d48"),
+				"rune2": Color("#f43f5e"), "rune2_em": Color("#fb7185"),
+				"sky_low": Color(0.08, 0.02, 0.04), "sky_mid": Color(0.22, 0.05, 0.08), "sky_neb": Color(0.16, 0.02, 0.04),
+				"amb": Color(0.56, 0.30, 0.34), "sun": Color(1.0, 0.82, 0.80), "fill": Color(0.95, 0.32, 0.38),
+				"rough": 0.76, "met": 0.14, "segs": 5, "height": 7.4, "taper": 0.28,
+			}
+		"meridian":
+			return {
+				"seed": 4044, "sky_seed": 555,
+				"base": Color(0.20, 0.225, 0.255), "dark": Color(0.14, 0.16, 0.19),
+				"trim": Color(0.46, 0.51, 0.56), "trim_met": 0.82, "trim_rough": 0.32,
+				"rune1": Color("#fbbf24"), "rune1_em": Color("#f59e0b"),
+				"rune2": Color("#38bdf8"), "rune2_em": Color("#0ea5e9"),
+				"sky_low": Color(0.04, 0.06, 0.09), "sky_mid": Color(0.11, 0.15, 0.21), "sky_neb": Color(0.08, 0.07, 0.04),
+				"amb": Color(0.42, 0.48, 0.56), "sun": Color(0.98, 0.96, 0.92), "fill": Color(0.95, 0.76, 0.50),
+				"rough": 0.55, "met": 0.36, "segs": 4, "height": 3.6, "taper": 0.94,
+			}
+		"helios":
+			return {
+				"seed": 3101, "sky_seed": 818,
+				"base": Color(0.32, 0.28, 0.22), "dark": Color(0.21, 0.18, 0.13),
+				"trim": Color(0.88, 0.72, 0.34), "trim_met": 0.86, "trim_rough": 0.24,
+				"rune1": Color("#fef08a"), "rune1_em": Color("#facc15"),
+				"rune2": Color("#7dd3fc"), "rune2_em": Color("#38bdf8"),
+				"sky_low": Color(0.10, 0.06, 0.02), "sky_mid": Color(0.28, 0.17, 0.06), "sky_neb": Color(0.22, 0.12, 0.03),
+				"amb": Color(0.62, 0.52, 0.36), "sun": Color(1.0, 0.94, 0.82), "fill": Color(1.0, 0.82, 0.42),
+				"rough": 0.62, "met": 0.22, "segs": 8, "height": 5.6, "taper": 0.72,
+			}
+		"glaciar":
+			return {
+				"seed": 5022, "sky_seed": 412,
+				"base": Color(0.16, 0.24, 0.32), "dark": Color(0.09, 0.15, 0.22),
+				"trim": Color(0.55, 0.78, 0.90), "trim_met": 0.68, "trim_rough": 0.18,
+				"rune1": Color("#a5f3fc"), "rune1_em": Color("#22d3ee"),
+				"rune2": Color("#e0f2fe"), "rune2_em": Color("#67e8f9"),
+				"sky_low": Color(0.02, 0.07, 0.13), "sky_mid": Color(0.06, 0.18, 0.28), "sky_neb": Color(0.04, 0.20, 0.26),
+				"amb": Color(0.42, 0.58, 0.72), "sun": Color(0.88, 0.96, 1.0), "fill": Color(0.45, 0.82, 0.95),
+				"rough": 0.36, "met": 0.28, "segs": 6, "height": 6.4, "taper": 0.36,
+			}
+		"null_threshold":
+			return {
+				"seed": 7711, "sky_seed": 313,
+				"base": Color(0.14, 0.11, 0.22), "dark": Color(0.08, 0.06, 0.14),
+				"trim": Color(0.46, 0.36, 0.65), "trim_met": 0.72, "trim_rough": 0.34,
+				"rune1": Color("#d8b4fe"), "rune1_em": Color("#a855f7"),
+				"rune2": Color("#67e8f9"), "rune2_em": Color("#38bdf8"),
+				"sky_low": Color(0.03, 0.01, 0.08), "sky_mid": Color(0.12, 0.05, 0.24), "sky_neb": Color(0.18, 0.06, 0.26),
+				"amb": Color(0.42, 0.32, 0.62), "sun": Color(0.92, 0.88, 1.0), "fill": Color(0.76, 0.42, 0.98),
+				"rough": 0.70, "met": 0.22, "segs": 6, "height": 5.8, "taper": 0.48,
+			}
+		"cindervault":
+			return {
+				"seed": 8842, "sky_seed": 222,
+				"base": Color(0.16, 0.12, 0.11), "dark": Color(0.09, 0.065, 0.06),
+				"trim": Color(0.58, 0.34, 0.18), "trim_met": 0.78, "trim_rough": 0.38,
+				"rune1": Color("#fdba74"), "rune1_em": Color("#f97316"),
+				"rune2": Color("#7dd3fc"), "rune2_em": Color("#fb923c"),
+				"sky_low": Color(0.09, 0.025, 0.015), "sky_mid": Color(0.24, 0.08, 0.03), "sky_neb": Color(0.22, 0.06, 0.02),
+				"amb": Color(0.58, 0.34, 0.24), "sun": Color(1.0, 0.86, 0.74), "fill": Color(0.98, 0.46, 0.16),
+				"rough": 0.80, "met": 0.18, "segs": 8, "height": 4.2, "taper": 0.90,
+			}
+		"verdantia":
+			return {
+				"seed": 9155, "sky_seed": 616,
+				"base": Color(0.12, 0.20, 0.16), "dark": Color(0.075, 0.13, 0.10),
+				"trim": Color(0.56, 0.50, 0.30), "trim_met": 0.48, "trim_rough": 0.52,
+				"rune1": Color("#6ee7b7"), "rune1_em": Color("#10b981"),
+				"rune2": Color("#67e8f9"), "rune2_em": Color("#34d399"),
+				"sky_low": Color(0.02, 0.08, 0.06), "sky_mid": Color(0.06, 0.20, 0.14), "sky_neb": Color(0.04, 0.18, 0.12),
+				"amb": Color(0.36, 0.56, 0.46), "sun": Color(0.92, 1.0, 0.92), "fill": Color(0.28, 0.88, 0.62),
+				"rough": 0.82, "met": 0.08, "segs": 7, "height": 5.2, "taper": 0.65,
+			}
+	return {
+		"seed": 2026, "sky_seed": 777,
+		"base": Color(0.165, 0.205, 0.295), "dark": Color(0.11, 0.14, 0.21),
+		"trim": Color(0.72, 0.54, 0.29), "trim_met": 0.76, "trim_rough": 0.34,
+		"rune1": Color("#fbbf24"), "rune1_em": Color("#f59e0b"),
+		"rune2": Color("#38bdf8"), "rune2_em": Color("#22d3ee"),
+		"sky_low": Color(0.035, 0.045, 0.11), "sky_mid": Color(0.095, 0.085, 0.22), "sky_neb": Color(0.055, 0.03, 0.11),
+		"amb": Color(0.36, 0.45, 0.68), "sun": Color(0.95, 0.96, 1.0), "fill": Color(0.95, 0.76, 0.50),
+		"rough": 0.76, "met": 0.14, "segs": 6, "height": 4.6, "taper": 0.82,
+	}
+
 func _init_sanctuary_materials() -> void:
-	# Procedural Homeworld surface texture (Vaelora flagstones / Malakor basalt / Meridian steel plating)
+	var pal := _get_planet_palette()
 	var tex_sz := 512
 	var img := Image.create(tex_sz, tex_sz, false, Image.FORMAT_RGB8)
 	var rng := RandomNumberGenerator.new()
-	rng.seed = 2026 if _map_id == "vaelora" else (6661 if _map_id == "malakor" else 4044)
+	rng.seed = int(pal["seed"])
 	var tile := 64
-	var base_col := Color(0.165, 0.205, 0.295)
-	if _map_id == "malakor":
-		base_col = Color(0.175, 0.115, 0.135)
-	elif _map_id == "meridian":
-		base_col = Color(0.20, 0.225, 0.255)
+	var base_col: Color = pal["base"]
 
 	for ty in range(tex_sz / tile):
 		for tx in range(tex_sz / tile):
 			var shade := rng.randf_range(-0.028, 0.032)
 			var block_col := Color(
-				clampf(base_col.r + shade, 0.06, 0.45),
-				clampf(base_col.g + shade * 1.05, 0.06, 0.48),
-				clampf(base_col.b + shade * 1.15, 0.08, 0.55),
+				clampf(base_col.r + shade, 0.05, 0.50),
+				clampf(base_col.g + shade * 1.05, 0.05, 0.52),
+				clampf(base_col.b + shade * 1.15, 0.06, 0.58),
 			)
 			var offset_x := (tile / 2) if (ty % 2 == 1 and _map_id != "meridian") else 0
 			for py in range(tile):
@@ -83,72 +169,41 @@ func _init_sanctuary_materials() -> void:
 	_stone_floor_mat.albedo_texture = flagstone_tex
 	_stone_floor_mat.uv1_scale = Vector3(26.0, 26.0, 26.0)
 	_stone_floor_mat.uv1_triplanar = true
-	_stone_floor_mat.roughness = 0.55 if _map_id == "meridian" else 0.76
-	_stone_floor_mat.metallic = 0.36 if _map_id == "meridian" else 0.14
+	_stone_floor_mat.roughness = float(pal["rough"])
+	_stone_floor_mat.metallic = float(pal["met"])
 
 	_stone_dark_mat = StandardMaterial3D.new()
-	_stone_dark_mat.albedo_color = Color(0.11, 0.14, 0.21) if _map_id == "vaelora" else (Color(0.11, 0.075, 0.095) if _map_id == "malakor" else Color(0.14, 0.16, 0.19))
-	_stone_dark_mat.roughness = 0.58 if _map_id == "meridian" else 0.72
-	_stone_dark_mat.metallic = 0.42 if _map_id == "meridian" else 0.22
+	_stone_dark_mat.albedo_color = pal["dark"]
+	_stone_dark_mat.roughness = clampf(float(pal["rough"]) - 0.04, 0.25, 0.85)
+	_stone_dark_mat.metallic = clampf(float(pal["met"]) + 0.08, 0.1, 0.5)
 
 	_bronze_mat = StandardMaterial3D.new()
-	if _map_id == "malakor":
-		_bronze_mat.albedo_color = Color(0.36, 0.24, 0.28)
-		_bronze_mat.metallic = 0.55
-		_bronze_mat.roughness = 0.44
-	elif _map_id == "meridian":
-		_bronze_mat.albedo_color = Color(0.46, 0.51, 0.56)
-		_bronze_mat.metallic = 0.82
-		_bronze_mat.roughness = 0.32
-	else:
-		_bronze_mat.albedo_color = Color(0.72, 0.54, 0.29)
-		_bronze_mat.metallic = 0.76
-		_bronze_mat.roughness = 0.34
+	_bronze_mat.albedo_color = pal["trim"]
+	_bronze_mat.metallic = float(pal["trim_met"])
+	_bronze_mat.roughness = float(pal["trim_rough"])
 
 	_gold_rune_mat = StandardMaterial3D.new()
-	if _map_id == "malakor":
-		_gold_rune_mat.albedo_color = Color("#fb7185")
-		_gold_rune_mat.emission = Color("#e11d48")
-	elif _map_id == "meridian":
-		_gold_rune_mat.albedo_color = Color("#fbbf24")
-		_gold_rune_mat.emission = Color("#f59e0b")
-	else:
-		_gold_rune_mat.albedo_color = Color("#fbbf24")
-		_gold_rune_mat.emission = Color("#f59e0b")
+	_gold_rune_mat.albedo_color = pal["rune1"]
+	_gold_rune_mat.emission = pal["rune1_em"]
 	_gold_rune_mat.emission_enabled = true
 	_gold_rune_mat.emission_energy_multiplier = 2.2
 
 	_cyan_rune_mat = StandardMaterial3D.new()
-	if _map_id == "malakor":
-		_cyan_rune_mat.albedo_color = Color("#f43f5e")
-		_cyan_rune_mat.emission = Color("#fb7185")
-	elif _map_id == "meridian":
-		_cyan_rune_mat.albedo_color = Color("#38bdf8")
-		_cyan_rune_mat.emission = Color("#0ea5e9")
-	else:
-		_cyan_rune_mat.albedo_color = Color("#38bdf8")
-		_cyan_rune_mat.emission = Color("#22d3ee")
+	_cyan_rune_mat.albedo_color = pal["rune2"]
+	_cyan_rune_mat.emission = pal["rune2_em"]
 	_cyan_rune_mat.emission_enabled = true
 	_cyan_rune_mat.emission_energy_multiplier = 2.4
 
 func _setup_lighting_and_sky() -> void:
-	# Procedural Homeworld skybox (Vaelora cosmic indigo / Malakor blood-moon crimson / Meridian orbital steel)
+	var pal := _get_planet_palette()
 	var sky_w := 512
 	var sky_h := 256
 	var sky_img := Image.create(sky_w, sky_h, false, Image.FORMAT_RGB8)
 	var rng := RandomNumberGenerator.new()
-	rng.seed = 777 if _map_id == "vaelora" else (999 if _map_id == "malakor" else 555)
-	var c_low := Color(0.035, 0.045, 0.11)
-	var c_mid := Color(0.095, 0.085, 0.22)
-	var c_neb := Color(0.055, 0.03, 0.11)
-	if _map_id == "malakor":
-		c_low = Color(0.08, 0.02, 0.04)
-		c_mid = Color(0.22, 0.05, 0.08)
-		c_neb = Color(0.16, 0.02, 0.04)
-	elif _map_id == "meridian":
-		c_low = Color(0.04, 0.06, 0.09)
-		c_mid = Color(0.11, 0.15, 0.21)
-		c_neb = Color(0.08, 0.07, 0.04)
+	rng.seed = int(pal["sky_seed"])
+	var c_low: Color = pal["sky_low"]
+	var c_mid: Color = pal["sky_mid"]
+	var c_neb: Color = pal["sky_neb"]
 
 	for y in range(sky_h):
 		var v := float(y) / float(sky_h)
@@ -157,7 +212,6 @@ func _setup_lighting_and_sky() -> void:
 			var nebula := sin(float(x) * 0.045 + sin(float(y) * 0.06) * 2.0) * 0.5 + 0.5
 			var col := bg + c_neb * (nebula * 0.55)
 			sky_img.set_pixel(x, y, col)
-	# Crisp stars
 	for _s in range(420):
 		var sx := rng.randi() % sky_w
 		var sy := rng.randi() % sky_h
@@ -173,7 +227,7 @@ func _setup_lighting_and_sky() -> void:
 	env.background_mode = Environment.BG_SKY
 	env.sky = sky
 	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
-	env.ambient_light_color = Color(0.36, 0.45, 0.68) if _map_id == "vaelora" else (Color(0.56, 0.30, 0.34) if _map_id == "malakor" else Color(0.42, 0.48, 0.56))
+	env.ambient_light_color = pal["amb"]
 	env.ambient_light_energy = 0.80
 	env.tonemap_mode = Environment.TONE_MAPPER_ACES
 	env.glow_enabled = true
@@ -184,9 +238,8 @@ func _setup_lighting_and_sky() -> void:
 	world_env.environment = env
 	add_child(world_env)
 
-	# Key sun tailored to Homeworld planet atmosphere
 	var sun := DirectionalLight3D.new()
-	sun.light_color = Color(0.95, 0.96, 1.0) if _map_id == "vaelora" else (Color(1.0, 0.82, 0.80) if _map_id == "malakor" else Color(0.98, 0.96, 0.92))
+	sun.light_color = pal["sun"]
 	sun.light_energy = 1.50
 	sun.shadow_enabled = true
 	sun.shadow_bias = 0.04
@@ -194,9 +247,8 @@ func _setup_lighting_and_sky() -> void:
 	sun.rotation_degrees = Vector3(-50.0, 34.0, 0.0)
 	add_child(sun)
 
-	# Secondary rim bounce fill
 	var fill := DirectionalLight3D.new()
-	fill.light_color = Color(0.95, 0.76, 0.50) if _map_id != "malakor" else Color(0.95, 0.32, 0.38)
+	fill.light_color = pal["fill"]
 	fill.light_energy = 0.38
 	fill.shadow_enabled = false
 	fill.rotation_degrees = Vector3(-32.0, -142.0, 0.0)
@@ -479,8 +531,10 @@ func _build_lanes_and_bases(sim: GolemSim) -> void:
 		add_child(omesh)
 
 func _build_pillars(sim: GolemSim) -> void:
-	# Homeworld-themed Cover Pillars (Vaelora hex monoliths / Malakor jagged bone spires / Meridian armored bunkers)
-	var segs := 4 if _map_id == "meridian" else (5 if _map_id == "malakor" else 6)
+	var pal := _get_planet_palette()
+	var segs := int(pal["segs"])
+	var ph := float(pal["height"])
+	var ptaper := float(pal["taper"])
 	var base_m := CylinderMesh.new()
 	base_m.top_radius = ArenaMap.PILLAR_RADIUS * 1.06
 	base_m.bottom_radius = ArenaMap.PILLAR_RADIUS * 1.15
@@ -488,21 +542,21 @@ func _build_pillars(sim: GolemSim) -> void:
 	base_m.radial_segments = segs
 
 	var shaft_m := CylinderMesh.new()
-	shaft_m.top_radius = ArenaMap.PILLAR_RADIUS * (0.28 if _map_id == "malakor" else (0.94 if _map_id == "meridian" else 0.82))
+	shaft_m.top_radius = ArenaMap.PILLAR_RADIUS * ptaper
 	shaft_m.bottom_radius = ArenaMap.PILLAR_RADIUS * 0.96
-	shaft_m.height = 7.4 if _map_id == "malakor" else (3.6 if _map_id == "meridian" else 4.6)
+	shaft_m.height = ph
 	shaft_m.radial_segments = segs
 
 	var glow_collar := CylinderMesh.new()
-	glow_collar.top_radius = ArenaMap.PILLAR_RADIUS * (0.65 if _map_id == "malakor" else 0.92)
-	glow_collar.bottom_radius = ArenaMap.PILLAR_RADIUS * (0.65 if _map_id == "malakor" else 0.92)
+	glow_collar.top_radius = ArenaMap.PILLAR_RADIUS * (0.65 if ptaper < 0.5 else 0.92)
+	glow_collar.bottom_radius = ArenaMap.PILLAR_RADIUS * (0.65 if ptaper < 0.5 else 0.92)
 	glow_collar.height = 0.45
 	glow_collar.radial_segments = segs
 
 	var crown_m := CylinderMesh.new()
-	crown_m.top_radius = ArenaMap.PILLAR_RADIUS * (0.05 if _map_id == "malakor" else 0.82)
-	crown_m.bottom_radius = ArenaMap.PILLAR_RADIUS * (0.45 if _map_id == "malakor" else 0.95)
-	crown_m.height = 2.1 if _map_id == "malakor" else 0.85
+	crown_m.top_radius = ArenaMap.PILLAR_RADIUS * (0.05 if ptaper < 0.5 else 0.82)
+	crown_m.bottom_radius = ArenaMap.PILLAR_RADIUS * (0.45 if ptaper < 0.5 else 0.95)
+	crown_m.height = 2.1 if ptaper < 0.5 else 0.85
 	crown_m.radial_segments = segs
 
 	for p in sim.map.pillars:

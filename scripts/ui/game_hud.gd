@@ -22,6 +22,7 @@ var leaderboard: LeaderboardService
 var _root: Control
 var _hud_root: Control
 var _main_menu: MainMenuView
+var _race_draft: RaceDraftView
 var _first_launch_splash: bool = true
 
 # Top-Left System & Telemetry
@@ -142,6 +143,20 @@ func bind(
 			if _main_menu != null and _main_menu.visible and _main_menu.active_tab == "lobby":
 				_main_menu.refresh()
 		)
+		net_session.race_draft_updated.connect(func(st: Dictionary):
+			if bool(st.get("active", false)) and _race_draft != null:
+				if _main_menu != null:
+					_main_menu.visible = false
+				_race_draft.open_network_draft(net_session, profile, sound)
+				_race_draft.apply_network_state(st)
+		)
+		net_session.race_draft_cancelled.connect(func():
+			if _race_draft != null:
+				_race_draft.visible = false
+			if _main_menu != null:
+				_main_menu.visible = true
+				_main_menu.refresh()
+		)
 
 	_minimap.sim = sim
 	_minimap.cam_ctrl = cam_ctrl
@@ -171,6 +186,8 @@ func dismiss_title_screen() -> void:
 func show_launch_modal() -> void:
 	_victory_shown = false
 	_draft_ui_open = false
+	if _race_draft != null:
+		_race_draft.visible = false
 	if _hud_root != null:
 		_hud_root.visible = false
 	if _pause_layer != null:
@@ -193,6 +210,8 @@ func hide_modal_for_network_start() -> void:
 func on_match_started() -> void:
 	if _main_menu != null:
 		_main_menu.visible = false
+	if _race_draft != null:
+		_race_draft.visible = false
 	if _pause_layer != null:
 		_pause_layer.visible = false
 	if _victory_layer != null:
@@ -743,8 +762,12 @@ func _build_ui() -> void:
 	_main_menu = MainMenuView.new()
 	_main_menu.visible = false
 	_main_menu.start_match_requested.connect(func(cfg: Dictionary):
-		on_match_started()
-		start_match_requested.emit(cfg)
+		if bool(cfg.get("skip_race_draft", false)):
+			on_match_started()
+			start_match_requested.emit(cfg)
+		else:
+			_main_menu.visible = false
+			_race_draft.open_solo_draft(cfg, profile, sound)
 	)
 	_main_menu.preview_map_requested.connect(func(mid: String, rid: String):
 		preview_map_requested.emit(mid, rid)
@@ -755,6 +778,19 @@ func _build_ui() -> void:
 	)
 	_main_menu.mute_toggled.connect(func(): mute_toggled.emit())
 	_root.add_child(_main_menu)
+
+	_race_draft = RaceDraftView.new()
+	_race_draft.visible = false
+	_race_draft.draft_completed.connect(func(final_cfg: Dictionary):
+		on_match_started()
+		start_match_requested.emit(final_cfg)
+	)
+	_race_draft.draft_cancelled.connect(func():
+		_race_draft.visible = false
+		_main_menu.visible = true
+		_main_menu.refresh()
+	)
+	_root.add_child(_race_draft)
 
 func _build_hud_top_bars() -> void:
 	# 1. Top-Left Minimal System & Telemetry Pill (with metallic icons!)

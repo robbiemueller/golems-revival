@@ -53,17 +53,22 @@ func _build_symmetry() -> void:
 		# Cover pillars halfway between radial lanes (varied tactically per Homeworld Map!)
 		var mid_angle := angle + PI * 0.125
 		var pr := PILLAR_RING_RADIUS
-		if map_id == "malakor":
-			pr = 28.5
-		elif map_id == "meridian":
-			pr = 38.5
+		match map_id:
+			"malakor": pr = 28.5
+			"meridian": pr = 38.5
+			"helios": pr = 31.0
+			"glaciar": pr = 35.0
+			"null_threshold": pr = 29.5
+			"cindervault": pr = 33.5
+			"verdantia": pr = 36.5
 		pillars.append(Vector2(cos(mid_angle), sin(mid_angle)) * pr)
 
-	if map_id == "malakor":
-		# 4 extra outer Bloodspire flank obelisks for ambush corridors
+	if map_id == "malakor" or map_id == "cindervault" or map_id == "null_threshold":
+		# 4 outer tactical flank monoliths for ambush corridors
+		var outer_r := 56.0 if map_id == "malakor" else (58.0 if map_id == "cindervault" else 52.0)
 		for j in range(4):
 			var fa := float(j) * PI * 0.5 + PI * 0.125
-			pillars.append(Vector2(cos(fa), sin(fa)) * 56.0)
+			pillars.append(Vector2(cos(fa), sin(fa)) * outer_r)
 
 func clamp_to_arena(pos: Vector2) -> Vector2:
 	var dist := pos.length()

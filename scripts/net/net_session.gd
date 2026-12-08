@@ -3,6 +3,8 @@ extends Node
 
 signal lobby_updated
 signal lobby_error(msg: String)
+signal race_draft_updated(draft_state: Dictionary)
+signal race_draft_cancelled
 signal match_starting(match_cfg: Dictionary, local_slot: int)
 signal connection_closed(reason: String)
 signal desync_flagged(turn: int, expected_h: int, local_h: int)
@@ -46,6 +48,9 @@ var _turn_buffer: Dictionary = {} # turn -> {"cmds": Array, "chk_turn": int, "ch
 var _hash_history: Dictionary = {} # turn -> int
 var _remote_checksums: Dictionary = {} # turn -> int
 var _sim_ref: GolemSim = null
+
+var race_draft_state: Dictionary = {"active": false}
+var _draft_seed: int = 1337
 
 func _ready() -> void:
 	_init_empty_slots()
@@ -303,7 +308,11 @@ func host_launch_match(custom_seed: int = -1) -> void:
 	if not is_host or not in_lobby:
 		return
 	var slot_cfgs: Array[Dictionary] = []
-	var ai_races := RaceRegistry.get_starter_race_ids()
+	var ai_pool := RaceRegistry.get_starter_race_ids()
+	var used_races := {}
+	for i in range(8):
+		if str(slots[i]["state"]) == "human":
+			used_races[str(slots[i]["race_id"])] = true
 	for i in range(8):
 		var s: Dictionary = slots[i]
 		var st := str(s["state"])
@@ -320,7 +329,12 @@ func host_launch_match(custom_seed: int = -1) -> void:
 				"mmr": int(s["mmr"]),
 			})
 		else:
-			var ar: String = ai_races[i % ai_races.size()]
+			var ar := str(ai_pool[i % ai_pool.size()])
+			for cand in ai_pool:
+				if not used_races.has(cand):
+					ar = cand
+					used_races[cand] = true
+					break
 			var r_spec := RaceRegistry.get_race(ar)
 			slot_cfgs.append({
 				"active": true,
@@ -346,6 +360,132 @@ func host_launch_match(custom_seed: int = -1) -> void:
 		"is_networked": true,
 	}
 	rpc_start_match.rpc(shared_cfg)
+
+func host_start_race_draft(custom_seed: int = -1) -> void:
+	if not is_host or not in_lobby:
+		return
+	_draft_seed = custom_seed if custom_seed >= 0 else (int(Time.get_unix_time_from_system()) ^ randi())
+	var rng_d := RandomNumberGenerator.new()
+	rng_d.seed = _draft_seed
+	var order: Array[int] = []
+	for i in range(8):
+		if str(slots[i]["state"]) != "closed":
+			order.append(i)
+	for i in range(order.size() - 1, 0, -1):
+		var j := rng_d.randi() % (i + 1)
+		var tmp := order[i]
+		order[i] = order[j]
+		order[j] = tmp
+	var first_slot := order[0] if not order.is_empty() else 0
+	var is_hum_turn := str(slots[first_slot]["state"]) == "human"
+	race_draft_state = {
+		"active": true,
+		"seed": _draft_seed,
+		"pick_order": order,
+		"cursor": 0,
+		"picks": {},
+		"taken": [],
+		"slots": slots.duplicate(true),
+		"turn_remaining": 20.0 if is_hum_turn else 1.2,
+	}
+	rpc_sync_race_draft.rpc(race_draft_state)
+
+func submit_draft_race_pick(race_id: String) -> void:
+	if not bool(race_draft_state.get("active", false)):
+		return
+	if is_host:
+		_apply_host_draft_pick(local_slot, race_id)
+	else:
+		rpc_submit_draft_race_pick.rpc_id(1, race_id)
+
+func cancel_race_draft() -> void:
+	if is_host:
+		rpc_cancel_race_draft.rpc()
+
+@rpc("authority", "call_local", "reliable")
+func rpc_cancel_race_draft() -> void:
+	race_draft_state = {"active": false}
+	race_draft_cancelled.emit()
+
+@rpc("any_peer", "reliable")
+func rpc_submit_draft_race_pick(race_id: String) -> void:
+	if not is_host or not bool(race_draft_state.get("active", false)):
+		return
+	var sid := multiplayer.get_remote_sender_id()
+	var idx := _find_slot_by_peer(sid if sid > 0 else 1)
+	if idx >= 0:
+		_apply_host_draft_pick(idx, race_id)
+
+@rpc("authority", "call_local", "reliable")
+func rpc_sync_race_draft(state_dict: Dictionary) -> void:
+	race_draft_state = state_dict.duplicate(true)
+	race_draft_updated.emit(race_draft_state)
+
+func pump_race_draft(dt: float) -> void:
+	if not is_host or not bool(race_draft_state.get("active", false)):
+		return
+	var order: Array = race_draft_state.get("pick_order", [])
+	var cursor: int = int(race_draft_state.get("cursor", 0))
+	if cursor >= order.size():
+		return
+	var active_slot: int = int(order[cursor])
+	var rem := float(race_draft_state.get("turn_remaining", 1.2)) - dt
+	race_draft_state["turn_remaining"] = rem
+	if rem <= 0.0:
+		var taken: Array = race_draft_state.get("taken", [])
+		var taken_strs: Array[String] = []
+		for t_raw in taken:
+			taken_strs.append(str(t_raw))
+		var pick := _pick_counter_race(taken_strs, _draft_seed + cursor)
+		_apply_host_draft_pick(active_slot, pick)
+
+func _pick_counter_race(taken: Array[String], seed_val: int) -> String:
+	var pool := RaceRegistry.get_starter_race_ids()
+	var avail: Array[String] = []
+	for r in pool:
+		if not taken.has(r):
+			avail.append(r)
+	if avail.is_empty():
+		return "aetherian"
+	var best := avail[0]
+	var best_sc := -999.0
+	var rng_d := RandomNumberGenerator.new()
+	rng_d.seed = seed_val
+	for cand in avail:
+		var sc := RaceRegistry.get_counter_score(cand, taken) + rng_d.randf_range(0.0, 0.35)
+		if sc > best_sc:
+			best_sc = sc
+			best = cand
+	return best
+
+func _apply_host_draft_pick(slot_idx: int, race_id: String) -> void:
+	if not bool(race_draft_state.get("active", false)):
+		return
+	var order: Array = race_draft_state.get("pick_order", [])
+	var cursor: int = int(race_draft_state.get("cursor", 0))
+	if cursor >= order.size() or int(order[cursor]) != slot_idx:
+		return
+	var taken: Array = race_draft_state.get("taken", [])
+	if taken.has(race_id):
+		return
+	taken.append(race_id)
+	var picks: Dictionary = race_draft_state.get("picks", {})
+	picks[slot_idx] = race_id
+	slots[slot_idx]["race_id"] = race_id
+	cursor += 1
+	race_draft_state["cursor"] = cursor
+	race_draft_state["picks"] = picks
+	race_draft_state["taken"] = taken
+	race_draft_state["slots"] = slots.duplicate(true)
+	if cursor >= order.size():
+		race_draft_state["active"] = false
+		rpc_sync_race_draft.rpc(race_draft_state)
+		host_launch_match(_draft_seed)
+		return
+	var next_slot: int = int(order[cursor])
+	var next_hum := str(slots[next_slot]["state"]) == "human"
+	race_draft_state["turn_remaining"] = 20.0 if next_hum else 1.2
+	rpc_sync_race_draft.rpc(race_draft_state)
 
 @rpc("authority", "call_local", "reliable")
 func rpc_start_match(shared_cfg: Dictionary) -> void:

@@ -565,20 +565,23 @@ func _build_play_tab(parent: Container) -> void:
 	var map_col_box := VBoxContainer.new()
 	map_col_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	map_col_box.add_theme_constant_override("separation", 6)
-	map_col_box.add_child(_section_label("HOMEWORLD ARENA (3D PREVIEW)"))
-	var map_row := HBoxContainer.new()
-	map_row.add_theme_constant_override("separation", 8)
+	map_col_box.add_child(_section_label("HOMEWORLD ARENA (8 WORLDS • 3D PREVIEW)"))
+	var map_row := GridContainer.new()
+	map_row.columns = 4
+	map_row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	map_row.add_theme_constant_override("h_separation", 6)
+	map_row.add_theme_constant_override("v_separation", 6)
 	for m_spec in RaceRegistry.HOMEWORLD_MAPS:
 		var mid: String = str(m_spec["id"])
 		var active := profile.selected_map == mid
 		var mbtn := Button.new()
 		mbtn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		mbtn.custom_minimum_size = Vector2(0, 58)
-		mbtn.tooltip_text = str(m_spec["theme"])
+		mbtn.custom_minimum_size = Vector2(0, 44)
+		mbtn.tooltip_text = "%s — %s" % [str(m_spec["planet"]), str(m_spec["theme"])]
 		UiTheme.apply_button(mbtn, "card_active" if active else "card", UiTheme.CYAN)
 		var mh := HBoxContainer.new()
-		mh.add_theme_constant_override("separation", 8)
-		mh.add_child(UiTheme.make_portrait_frame(UiTheme.get_map_portrait(mid), Vector2(42, 42), UiTheme.GOLD if active else UiTheme.BORDER_SUBTLE, 6))
+		mh.add_theme_constant_override("separation", 6)
+		mh.add_child(UiTheme.make_portrait_frame(UiTheme.get_map_portrait(mid), Vector2(30, 30), UiTheme.GOLD if active else UiTheme.BORDER_SUBTLE, 5))
 		var mt_v := VBoxContainer.new()
 		mt_v.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		mt_v.size_flags_vertical = Control.SIZE_SHRINK_CENTER
@@ -968,8 +971,8 @@ func _build_lobby_tab(parent: Container) -> void:
 		UiTheme.apply_button(act_btn, "gold", UiTheme.GOLD)
 		act_btn.material = UiTheme.make_sheen_material(UiTheme.GOLD_BRIGHT, 0.6, 3.0)
 		if net_session.is_host:
-			act_btn.text = "LAUNCH MULTIPLAYER MATCH (AUTO-FILL OPEN WITH AI)"
-			act_btn.pressed.connect(func(): net_session.host_launch_match())
+			act_btn.text = "ENTER PANTHEON RACE DRAFT & LAUNCH MATCH"
+			act_btn.pressed.connect(func(): net_session.host_start_race_draft())
 		else:
 			var is_r := bool(net_session.slots[net_session.local_slot].get("ready", false)) if net_session.local_slot < net_session.slots.size() else false
 			act_btn.text = "UNREADY" if is_r else "READY UP FOR MATCH"
