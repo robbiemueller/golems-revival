@@ -191,6 +191,11 @@ var sudden_death_seconds: float = 1800.0
 var human_slot: int = 0
 var draft_schedule: Array[float] = []
 var initial_config: Dictionary = {}
+var slot_configs: Array[Dictionary] = []
+var eliminated_order: Array[int] = []
+var lockstep_turn: int = 0
+var is_networked: bool = false
+var command_sink: Callable = Callable()
 var recorded_commands: Array[Dictionary] = []
 var is_replay: bool = false
 
@@ -239,6 +244,12 @@ func _init(config: Dictionary = {}) -> void:
 	prep_remaining = float(config.get("prep_seconds", 10.0))
 	battle_started = prep_remaining <= 0.0
 	is_replay = bool(config.get("is_replay", false))
+	is_networked = bool(config.get("is_networked", false))
+
+	if config.has("slot_configs"):
+		for sc_raw in config["slot_configs"]:
+			if sc_raw is Dictionary:
+				slot_configs.append((sc_raw as Dictionary).duplicate())
 
 	if config.has("draft_schedule"):
 		for t in config["draft_schedule"]:
@@ -260,6 +271,8 @@ func _init(config: Dictionary = {}) -> void:
 		"prep_seconds": prep_remaining,
 		"draft_schedule": draft_schedule.duplicate(),
 	}
+	if not slot_configs.is_empty():
+		initial_config["slot_configs"] = slot_configs.duplicate(true)
 
 	map = ArenaMap.new(map_id)
 	grid = SpatialGrid.new()
@@ -275,23 +288,39 @@ func _team_for_slot(slot: int) -> int:
 func _init_players() -> void:
 	var start_lines := ["blade", "hound", "ember", "bolt"]
 	var ai_races := RaceRegistry.get_starter_race_ids()
+	var use_slots := slot_configs.size() == 8
 	for i in range(8):
 		var b := map.bases[i]
 		var col_spec: Dictionary = FactionData.PLAYER_COLORS[i]
+		var is_active := true
 		var is_hum := (i == human_slot)
 		var rid: String = human_race if is_hum else ai_races[(i + int(rng.seed % 3)) % ai_races.size()]
-		var r_spec := RaceRegistry.get_race(rid)
+		var skin := human_hero_skin if is_hum else "monolith"
+		var custom_name := ""
 
+		if use_slots:
+			var sc: Dictionary = slot_configs[i]
+			is_active = bool(sc.get("active", true))
+			is_hum = bool(sc.get("is_human", false))
+			rid = str(sc.get("race_id", rid))
+			skin = str(sc.get("hero_skin", "monolith"))
+			custom_name = str(sc.get("name", ""))
+
+		var r_spec := RaceRegistry.get_race(rid)
 		var p := PlayerData.new()
 		p.id = i
 		p.race_id = rid
 		p.trait_id = str(r_spec["trait_id"])
-		p.hero_skin = human_hero_skin if is_hum else "monolith"
-		p.name = "You (%s)" % str(r_spec["short"]) if is_hum else "%s %s" % [col_spec["name"], str(r_spec["short"])]
+		p.hero_skin = skin
+		if custom_name != "":
+			p.name = custom_name
+		else:
+			p.name = "You (%s)" % str(r_spec["short"]) if (i == human_slot) else "%s %s" % [col_spec["name"], str(r_spec["short"])]
 		p.team = _team_for_slot(i)
 		p.color = col_spec["color"]
 		p.color_hex = col_spec["hex"]
 		p.is_human = is_hum
+		p.alive = is_active
 		p.personality = PERSONALITIES[i]
 		p.essence = 0.0
 		p.active_line = "blade" if is_hum else start_lines[i % 4]
@@ -304,18 +333,25 @@ func _init_players() -> void:
 		p.ai_push_timer = 24.0 + float(i) * 3.5
 		players.append(p)
 
-		var core := spawn_unit(i, "core", b["core_pos"])
-		p.core_id = core.id
-		for py_pos in b["pylons"]:
-			spawn_unit(i, "pylon", py_pos)
+		if is_active:
+			var core := spawn_unit(i, "core", b["core_pos"])
+			p.core_id = core.id
+			for py_pos in b["pylons"]:
+				spawn_unit(i, "pylon", py_pos)
 
-		# Every player awakens their shared Blank-Slate Base Hero Golem beside their Core!
-		var hero := spawn_unit(i, "hero_golem", b["spawn_pos"])
-		p.hero_id = hero.id
+			# Every player awakens their shared Blank-Slate Base Hero Golem beside their Core!
+			var hero := spawn_unit(i, "hero_golem", b["spawn_pos"])
+			p.hero_id = hero.id
 
 func enqueue_command(cmd: Dictionary) -> void:
 	if is_replay:
 		return
+	if is_networked and command_sink.is_valid():
+		command_sink.call(cmd)
+		return
+	_cmd_queue.append(cmd)
+
+func enqueue_net_command(cmd: Dictionary) -> void:
 	_cmd_queue.append(cmd)
 
 func enqueue_replay_command(cmd: Dictionary) -> void:
@@ -325,6 +361,15 @@ func _enqueue_ai_command(cmd: Dictionary) -> void:
 	if is_replay:
 		return
 	_cmd_queue.append(cmd)
+
+func advance_lockstep_turn() -> void:
+	lockstep_turn += 1
+	if match_ended:
+		return
+	if draft_active:
+		step_draft(SIM_DT)
+	else:
+		step()
 
 func consume_events() -> Array[Dictionary]:
 	if _events.is_empty():
@@ -523,7 +568,7 @@ func step() -> void:
 					hero.hp = hero.max_hp
 					hero.shield = hero.max_shield
 					_events.append({"type": "hero_respawned", "player_id": p.id, "pos": hero.pos})
-					if p.is_human:
+					if p.id == human_slot:
 						_events.append({
 							"type": "announcer", "clip": "hero_respawned", "player_id": p.id,
 							"headline": "HERO GOLEM AWAKENED!",
@@ -630,6 +675,8 @@ func _process_commands() -> void:
 			continue
 		var ctype: String = cmd.get("type", "")
 		match ctype:
+			"peer_dropped":
+				p.is_human = false
 			"draft_pick":
 				if draft_active:
 					_apply_draft_pick(p, int(cmd.get("card_index", 0)))
@@ -1158,20 +1205,21 @@ func _on_unit_killed(victim: UnitData, killer: PlayerData) -> void:
 			"priority": 80,
 		})
 
-	if killer.is_human and not victim.is_structure:
+	if not victim.is_structure:
 		killer.recent_kills += 1
 		killer.recent_kill_timer = 4.2
-		match killer.recent_kills:
-			2: _events.append({"type": "announcer", "clip": "double_kill", "player_id": killer.id, "headline": "DOUBLE KILL!", "priority": 30})
-			4: _events.append({"type": "announcer", "clip": "multi_kill", "player_id": killer.id, "headline": "MULTI KILL!", "priority": 40})
-			7: _events.append({"type": "announcer", "clip": "mega_kill", "player_id": killer.id, "headline": "MEGA KILL!", "priority": 52})
-			12: _events.append({"type": "announcer", "clip": "ultra_kill", "player_id": killer.id, "headline": "ULTRA KILL!", "priority": 68})
-			20: _events.append({"type": "announcer", "clip": "monster_kill", "player_id": killer.id, "headline": "M-M-MONSTER KILL!", "priority": 85})
+		if killer.id == human_slot:
+			match killer.recent_kills:
+				2: _events.append({"type": "announcer", "clip": "double_kill", "player_id": killer.id, "headline": "DOUBLE KILL!", "priority": 30})
+				4: _events.append({"type": "announcer", "clip": "multi_kill", "player_id": killer.id, "headline": "MULTI KILL!", "priority": 40})
+				7: _events.append({"type": "announcer", "clip": "mega_kill", "player_id": killer.id, "headline": "MEGA KILL!", "priority": 52})
+				12: _events.append({"type": "announcer", "clip": "ultra_kill", "player_id": killer.id, "headline": "ULTRA KILL!", "priority": 68})
+				20: _events.append({"type": "announcer", "clip": "monster_kill", "player_id": killer.id, "headline": "M-M-MONSTER KILL!", "priority": 85})
 
 	for sp in SPREE_MILESTONES:
 		if killer.kills >= int(sp["kills"]) and killer.highest_spree < int(sp["kills"]):
 			killer.highest_spree = int(sp["kills"])
-			if killer.is_human or int(sp["kills"]) >= 300:
+			if killer.id == human_slot or int(sp["kills"]) >= 300:
 				_events.append({
 					"type": "announcer", "clip": sp["clip"], "player_id": killer.id,
 					"headline": sp["label"], "subtext": "%s reached %d kills!" % [killer.name, int(sp["kills"])],
@@ -1186,7 +1234,7 @@ func _on_unit_killed(victim: UnitData, killer: PlayerData) -> void:
 				killer.tier = new_t
 				killer.bonus_rerolls = mini(2, killer.bonus_rerolls + 1)
 				_events.append({"type": "tier_up", "player_id": killer.id, "tier": new_t, "title": ts["title"]})
-				if killer.is_human:
+				if killer.id == human_slot:
 					_events.append({
 						"type": "announcer", "clip": "tier_up", "player_id": killer.id,
 						"headline": "TIER %d UNLOCKED!" % new_t,
@@ -1197,13 +1245,16 @@ func _on_unit_killed(victim: UnitData, killer: PlayerData) -> void:
 
 	if victim.kind == "core":
 		vp.alive = false
+		if not eliminated_order.has(vp.id):
+			eliminated_order.append(vp.id)
 		killer.essence += 320.0
 		_events.append({"type": "core_destroyed", "victim_id": vp.id, "killer_id": killer.id, "pos": victim.pos})
+		var is_local := (vp.id == human_slot)
 		_events.append({
 			"type": "announcer",
-			"clip": "defeat" if vp.is_human else "core_destroyed",
+			"clip": "defeat" if is_local else "core_destroyed",
 			"player_id": killer.id,
-			"headline": "YOUR CORE HAS FALLEN" if vp.is_human else "GOLEM CORE DESTROYED!",
+			"headline": "YOUR CORE HAS FALLEN" if is_local else "GOLEM CORE DESTROYED!",
 			"subtext": "%s eliminated %s (+320 Essence)" % [killer.name, vp.name],
 			"priority": 92,
 		})
@@ -1358,6 +1409,41 @@ func _check_victory() -> void:
 			"subtext": "Total Golem Domination" if won else "Your Core has fallen",
 			"priority": 100,
 		})
+
+func get_player_placement(pid: int) -> int:
+	if pid < 0 or pid >= players.size():
+		return 8
+	var p := players[pid]
+	if p.alive or (match_ended and p.team == winner_team):
+		return 1
+	var active_cnt := 0
+	for i in range(8):
+		if slot_configs.size() == 8:
+			if bool(slot_configs[i].get("active", true)):
+				active_cnt += 1
+		else:
+			active_cnt += 1
+	var idx := eliminated_order.find(pid)
+	if idx >= 0:
+		return clampi(active_cnt - idx, 1, active_cnt)
+	return clampi(active_cnt, 1, 8)
+
+func compute_state_hash() -> int:
+	var h: int = 216613626
+	h = (h * 1664525 + tick) & 0x7FFFFFFF
+	h = (h * 1664525 + draft_round * 7 + (1 if draft_active else 0)) & 0x7FFFFFFF
+	h = (h * 1664525 + units.size()) & 0x7FFFFFFF
+	for p in players:
+		h = (h * 1664525 + p.kills * 13 + int(roundf(p.essence * 10.0))) & 0x7FFFFFFF
+		h = (h * 1664525 + p.hero_build.drafted_cards.size() * 31) & 0x7FFFFFFF
+	for u in units:
+		if not u.alive:
+			continue
+		h = (h * 1664525 + u.id) & 0x7FFFFFFF
+		h = (h * 1664525 + int(roundf(u.pos.x * 20.0))) & 0x7FFFFFFF
+		h = (h * 1664525 + int(roundf(u.pos.y * 20.0))) & 0x7FFFFFFF
+		h = (h * 1664525 + int(roundf(u.hp))) & 0x7FFFFFFF
+	return h
 
 func spawn_unit(owner_id: int, kind: String, pos: Vector2) -> UnitData:
 	var p := players[owner_id]

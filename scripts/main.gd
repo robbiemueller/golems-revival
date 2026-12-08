@@ -2,6 +2,9 @@ extends Node3D
 
 var sim: GolemSim
 var profile: PlayerProfile
+var steam_platform: SteamPlatform
+var net_session: NetSession
+var leaderboard: LeaderboardService
 var arena_world: ArenaWorld
 var unit_visuals: UnitVisualManager
 var cam_ctrl: RtsCameraController
@@ -17,9 +20,24 @@ var _replay_cmds: Array[Dictionary] = []
 var _replay_cursor: int = 0
 var _replay_speed: float = 1.0
 var _replay_saved: bool = false
+var _presence_timer: float = 0.0
 
 func _ready() -> void:
+	steam_platform = SteamPlatform.new()
+	add_child(steam_platform)
+
+	leaderboard = LeaderboardService.new()
+	add_child(leaderboard)
+
+	net_session = NetSession.new()
+	add_child(net_session)
+
 	profile = PlayerProfile.new()
+	if steam_platform.is_available():
+		profile.load_profile(steam_platform)
+		if profile.commander_name == "Commander":
+			profile.commander_name = steam_platform.get_persona_name()
+			profile.save_profile(steam_platform)
 
 	arena_world = ArenaWorld.new()
 	add_child(arena_world)
@@ -54,6 +72,10 @@ func _ready() -> void:
 	hud.start_match_requested.connect(_start_match)
 	hud.preview_map_requested.connect(_preview_map)
 	hud.watch_replay_requested.connect(_on_watch_replay)
+	net_session.match_starting.connect(_start_network_match)
+	net_session.connection_closed.connect(func(reason: String):
+		hud.show_banner("NETWORK DISCONNECTED", reason)
+	)
 	hud.replay_speed_changed.connect(func(spd: float): _replay_speed = spd)
 	hud.exit_replay_requested.connect(func():
 		_replay_cmds.clear()
@@ -98,17 +120,29 @@ func _init_sim(cfg: Dictionary) -> void:
 	cam_ctrl.bind_sim(sim)
 	world_overlay.sim = sim
 	world_overlay.cam_ctrl = cam_ctrl
-	hud.bind(sim, cam_ctrl, sound, profile)
+	hud.bind(sim, cam_ctrl, sound, profile, net_session, steam_platform, leaderboard)
 	_accumulator = 0.0
 	_replay_saved = false
 
 func _start_match(cfg: Dictionary) -> void:
+	if net_session.in_lobby or net_session.in_match:
+		net_session.leave_session()
 	_replay_cmds.clear()
 	_replay_cursor = 0
 	_replay_speed = 1.0
 	_init_sim(cfg)
 	_paused = false
 	hud.set_pause_label(false)
+
+func _start_network_match(shared_cfg: Dictionary, _local_slot: int) -> void:
+	_replay_cmds.clear()
+	_replay_cursor = 0
+	_replay_speed = 1.0
+	_init_sim(shared_cfg)
+	sim.command_sink = func(c: Dictionary): net_session.submit_local_command(c)
+	_paused = false
+	hud.set_pause_label(false)
+	hud.hide_modal_for_network_start()
 
 func _on_watch_replay(use_current_match: bool) -> void:
 	var payload: Dictionary = {}
@@ -151,24 +185,27 @@ func _process(delta: float) -> void:
 
 	var clamped_dt := minf(delta, 0.1)
 	if not _paused and not sim.match_ended:
-		var sim_dt_scale := _replay_speed if sim.is_replay else 1.0
-		if sim.draft_active:
-			if sim.is_replay:
-				_feed_replay_commands(sim.tick, true)
-			sim.step_draft(clamped_dt * sim_dt_scale)
+		if sim.is_networked:
+			net_session.pump_lockstep(sim, clamped_dt)
 		else:
-			_accumulator += clamped_dt * sim_dt_scale
-			var max_steps := int(4.0 * sim_dt_scale)
-			var steps := 0
-			while _accumulator >= GolemSim.SIM_DT and steps < max_steps:
+			var sim_dt_scale := _replay_speed if sim.is_replay else 1.0
+			if sim.draft_active:
 				if sim.is_replay:
-					_feed_replay_commands(sim.tick + 1, false)
-				sim.step()
-				_accumulator -= GolemSim.SIM_DT
-				steps += 1
-				if sim.draft_active:
-					_accumulator = 0.0
-					break
+					_feed_replay_commands(sim.tick, true)
+				sim.step_draft(clamped_dt * sim_dt_scale)
+			else:
+				_accumulator += clamped_dt * sim_dt_scale
+				var max_steps := int(4.0 * sim_dt_scale)
+				var steps := 0
+				while _accumulator >= GolemSim.SIM_DT and steps < max_steps:
+					if sim.is_replay:
+						_feed_replay_commands(sim.tick + 1, false)
+					sim.step()
+					_accumulator -= GolemSim.SIM_DT
+					steps += 1
+					if sim.draft_active:
+						_accumulator = 0.0
+						break
 		var events := sim.consume_events()
 		if not events.is_empty():
 			unit_visuals.ingest_events(events)
@@ -177,11 +214,21 @@ func _process(delta: float) -> void:
 		else:
 			sound.pump_announcer()
 
+	_presence_timer += clamped_dt
+	if _presence_timer >= 3.0:
+		_presence_timer = 0.0
+		if _paused and not sim.is_networked:
+			steam_platform.set_rich_presence("In Main Menu • %d MMR (%s)" % [profile.mmr, profile.get_rank_title()])
+		else:
+			var h := sim.players[sim.human_slot]
+			var q := "Online %s" % sim.match_queue.capitalize() if sim.is_networked else sim.match_queue.capitalize()
+			steam_platform.set_rich_presence("%s • %s • Tier %d (%d Kills)" % [q, RaceRegistry.get_race(h.race_id)["short"], h.tier, h.kills])
+
 	if sim.match_ended and not sim.is_replay and not _replay_saved:
 		_replay_saved = true
 		ReplayManager.save_replay(sim)
 
-	var alpha := 1.0 if (_paused or sim.draft_active) else clampf(_accumulator / GolemSim.SIM_DT, 0.0, 1.0)
+	var alpha := 1.0 if (_paused or sim.draft_active or sim.is_networked) else clampf(_accumulator / GolemSim.SIM_DT, 0.0, 1.0)
 	world_overlay.render_alpha = alpha
 	arena_world.update_visuals(sim, clamped_dt)
 	unit_visuals.sync_visuals(sim, alpha, clamped_dt, cam_ctrl.selected_ids)

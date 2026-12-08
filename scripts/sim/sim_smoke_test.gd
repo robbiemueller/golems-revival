@@ -181,7 +181,45 @@ func _init() -> void:
 		assert(is_equal_approx(sim_b.players[pi].damage_dealt, sim_a.players[pi].damage_dealt))
 		assert(sim_b.players[pi].hero_build.drafted_cards == sim_a.players[pi].hero_build.drafted_cards)
 
-	print("GODOT_SIM_SMOKE_OK units=%d tick=%d round=%d cards=%d races=%d maps=%d replay=OK" % [
+	# 9. Verify Multi-Human Slot Configs, State Hash, Placement Elo MMR & Leaderboard!
+	var slots_cfg := []
+	for si in range(8):
+		if si == 0 or si == 1:
+			slots_cfg.append({"active": true, "is_human": true, "name": "Human %d" % si, "race_id": "nocthral" if si == 1 else "aetherian", "hero_skin": "monolith"})
+		elif si < 6:
+			slots_cfg.append({"active": true, "is_human": false, "name": "Bot %d" % si, "race_id": "meridian", "hero_skin": "monolith"})
+		else:
+			slots_cfg.append({"active": false, "is_human": false})
+	var msim_a := GolemSim.new({"seed": 777, "slot_configs": slots_cfg, "human_slot": 0, "prep_seconds": 0.0})
+	var msim_b := GolemSim.new({"seed": 777, "slot_configs": slots_cfg, "human_slot": 1, "prep_seconds": 0.0})
+	assert(msim_a.units.size() == 24) # 6 active slots * (1 Core + 2 Pylons + 1 Hero) = 24
+	assert(msim_a.players[6].alive == false and msim_a.players[7].alive == false)
+	for _t in range(40):
+		msim_a.step()
+		msim_b.step()
+	assert(msim_a.compute_state_hash() == msim_b.compute_state_hash())
+	msim_a._apply_damage(msim_a.get_unit(msim_a.players[5].core_id), 99999.0, msim_a.players[0])
+	assert(msim_a.get_player_placement(5) == 6)
+
+	var mmr_gain := prof.calculate_elo_delta(1, 8, 1200)
+	var mmr_loss := prof.calculate_elo_delta(8, 8, 900)
+	assert(mmr_gain > 0 and mmr_loss < 0)
+	var pre_mmr := prof.mmr
+	var rinfo := prof.record_match_detailed(1, 8, 1100, 120, true, "aetherian", "vaelora")
+	assert(int(rinfo["mmr_delta"]) > 0 and prof.mmr > pre_mmr)
+	assert(prof.match_history.size() >= 1)
+
+	var ls := LeaderboardService.new()
+	var ladder := ls.get_ladder_entries(prof)
+	assert(ladder.size() >= 10)
+	var found_self := false
+	for le in ladder:
+		if bool(le["is_self"]):
+			found_self = true
+			assert(int(le["mmr"]) == prof.mmr)
+	assert(found_self)
+
+	print("GODOT_SIM_SMOKE_OK units=%d tick=%d round=%d cards=%d races=%d maps=%d replay=OK mp_ready=OK" % [
 		sim.units.size(), sim.tick, sim.draft_round, sim.players[0].hero_build.drafted_cards.size(),
 		RaceRegistry.RACES.size(), RaceRegistry.HOMEWORLD_MAPS.size()
 	])

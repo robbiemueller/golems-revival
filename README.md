@@ -20,13 +20,26 @@ A modern standalone **3D Isometric RTS** built in **Godot 4**, inspired by class
 
 ---
 
+## Online Multiplayer, Ranked Ladder & Replays
+
+- **ENet Lockstep Multiplayer (`scripts/net/net_session.gd`)**:
+  - Host Private or Public **8-Slot Lobbies** (open slots, AI bots, or closed slots) on UDP Port `24777` with synchronized inputs, mid-match disconnect AI takeover, and periodic deterministic checksum verification (`Sync OK`).
+  - Double-click `play-multiplayer-test.bat` on Windows to launch two side-by-side windows (`Host` & `Client`) for instant localhost testing.
+- **Steamworks / GodotSteam Bridge (`scripts/net/steam_platform.gd`)**:
+  - Auto-detects GodotSteam (`Engine.has_singleton("Steam")`) for Steam Friends Invites, Steam Lobbies, Rich Presence, and Steam Cloud saves. See [docs/steamworks-setup.md](docs/steamworks-setup.md) to drop in GodotSteam.
+- **Competitive MMR & Season 1 Ladder**:
+  - 8 Rank Divisions (`Bronze` through `Primordial Apex 2000+`) using placement-based Elo deltas across all 8 players plus match history tracking and deterministic replays (`user://replays/last_match.json`).
+
+---
+
 ## Quick Start
 
 1. Install **Godot 4.7+** (or open `project.godot` in Godot 4).
-2. Double-click `play-game.bat` (Windows) or run `project.godot` from the Godot Editor.
-3. Run headless simulation tests anytime:
+2. Double-click `play-game.bat` (or `play-multiplayer-test.bat` for 2-window multiplayer testing).
+3. Run headless verification tests anytime:
    ```bash
    godot --headless --script res://scripts/sim/sim_smoke_test.gd
+   godot --headless --script res://scripts/sim/net_lockstep_smoke_test.gd
    ```
 
 ## Controls (StarCraft II Standard)

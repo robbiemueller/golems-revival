@@ -13,9 +13,13 @@ var sim: GolemSim
 var cam_ctrl: RtsCameraController
 var sound: SoundManager
 var profile: PlayerProfile
+var net_session: NetSession
+var steam_platform: SteamPlatform
+var leaderboard: LeaderboardService
 
 var _clock_lbl: Label
 var _draft_lbl: Label
+var _net_lbl: Label
 var _sd_lbl: Label
 var _perf_lbl: Label
 var _lock_btn: Button
@@ -69,11 +73,22 @@ var _codex_selected_race: String = "aetherian"
 var _codex_filter: String = "all" # all, unlocked, locked
 var _lobby_queue: String = "casual" # casual, ranked, custom
 var _lobby_private: bool = true
+var _join_ip_txt: String = "127.0.0.1"
+var _join_port_txt: String = "24777"
+var _net_bound: bool = false
 
 func _ready() -> void:
 	_build_ui()
 
-func bind(p_sim: GolemSim, p_cam: RtsCameraController, p_sound: SoundManager, p_profile: PlayerProfile = null) -> void:
+func bind(
+	p_sim: GolemSim,
+	p_cam: RtsCameraController,
+	p_sound: SoundManager,
+	p_profile: PlayerProfile = null,
+	p_net: NetSession = null,
+	p_steam: SteamPlatform = null,
+	p_ladder: LeaderboardService = null
+) -> void:
 	sim = p_sim
 	cam_ctrl = p_cam
 	sound = p_sound
@@ -81,6 +96,25 @@ func bind(p_sim: GolemSim, p_cam: RtsCameraController, p_sound: SoundManager, p_
 		profile = p_profile
 	elif profile == null:
 		profile = PlayerProfile.new()
+	if p_net != null:
+		net_session = p_net
+	if p_steam != null:
+		steam_platform = p_steam
+	if p_ladder != null:
+		leaderboard = p_ladder
+
+	if net_session != null and not _net_bound:
+		_net_bound = true
+		net_session.lobby_updated.connect(func():
+			if _modal_layer != null and _modal_layer.visible and _menu_tab == "lobby":
+				show_launch_modal()
+		)
+		net_session.lobby_error.connect(func(msg: String):
+			show_banner("LOBBY NOTICE", msg)
+			if _modal_layer != null and _modal_layer.visible and _menu_tab == "lobby":
+				show_launch_modal()
+		)
+
 	_minimap.sim = sim
 	_minimap.cam_ctrl = cam_ctrl
 	_victory_shown = false
@@ -88,10 +122,18 @@ func bind(p_sim: GolemSim, p_cam: RtsCameraController, p_sound: SoundManager, p_
 	_draft_rendered_sig = ""
 	if _draft_layer != null:
 		_draft_layer.visible = false
+	if _pause_btn != null:
+		_pause_btn.disabled = sim.is_networked
 	_last_lb_hash = ""
 	_feed_items.clear()
 	_refresh_feed()
 	_refresh_race_unit_buttons()
+
+func hide_modal_for_network_start() -> void:
+	if _modal_layer != null:
+		_modal_layer.visible = false
+	if cam_ctrl != null:
+		cam_ctrl.set_modal_open(false)
 
 func _refresh_race_unit_buttons() -> void:
 	if sim == null:
@@ -209,6 +251,16 @@ func update_hud(fps: int, dt: float) -> void:
 		_sd_lbl.text = "SD OFF"
 
 	_perf_lbl.text = "%d FPS • %d Units" % [fps, sim.units.size()]
+	if _net_lbl != null:
+		_net_lbl.visible = sim.is_networked
+		if sim.is_networked and net_session != null:
+			if net_session.desync_detected:
+				_net_lbl.text = "DESYNC! T%d" % sim.lockstep_turn
+				_net_lbl.add_theme_color_override("font_color", Color("#ff4d5e"))
+			else:
+				var p_txt := ("%dms" % net_session.ping_ms) if not net_session.is_host else "HOST"
+				_net_lbl.text = "ONLINE • T%d • %s • Sync OK" % [sim.lockstep_turn, p_txt]
+				_net_lbl.add_theme_color_override("font_color", Color("#4ade80"))
 	if cam_ctrl != null:
 		_lock_btn.text = "Mouse Confined [L]" if cam_ctrl.mouse_confined else "Free Mouse [L]"
 
@@ -357,17 +409,17 @@ func show_launch_modal() -> void:
 	if profile == null:
 		profile = PlayerProfile.new()
 
-	var card := _make_panel(Vector2(860, 560))
+	var card := _make_panel(Vector2(940, 600))
 	var v := VBoxContainer.new()
 	v.add_theme_constant_override("separation", 10)
 	card.add_child(v)
 
 	# Header bar with Title + Nav Tabs + Wallet/MMR badge
 	var head := HBoxContainer.new()
-	head.add_theme_constant_override("separation", 10)
+	head.add_theme_constant_override("separation", 8)
 	var title := Label.new()
 	title.text = "GOLEMS REVIVAL"
-	title.add_theme_font_size_override("font_size", 26)
+	title.add_theme_font_size_override("font_size", 24)
 	title.add_theme_color_override("font_color", Color("#7dd3fc"))
 	head.add_child(title)
 
@@ -377,13 +429,16 @@ func show_launch_modal() -> void:
 
 	for tab_spec in [
 		{"id": "play", "label": "PLAY ARENA"},
-		{"id": "codex", "label": "RACES & LORE CODEX (%d/100)" % profile.unlocked_races.size()},
-		{"id": "armory", "label": "PROFILE & ARMORY"},
+		{"id": "lobby", "label": "MULTIPLAYER LOBBY"},
+		{"id": "ladder", "label": "RANKED LADDER"},
+		{"id": "codex", "label": "CODEX (%d/100)" % profile.unlocked_races.size()},
+		{"id": "armory", "label": "ARMORY"},
 	]:
 		var tid: String = tab_spec["id"]
 		var tb := Button.new()
 		tb.text = tab_spec["label"]
 		tb.custom_minimum_size = Vector2(0, 34)
+		tb.add_theme_font_size_override("font_size", 12)
 		tb.add_theme_stylebox_override("normal", _make_btn_style(_menu_tab == tid))
 		tb.pressed.connect(func():
 			_menu_tab = tid
@@ -394,8 +449,8 @@ func show_launch_modal() -> void:
 		head.add_child(tb)
 
 	var wallet := Label.new()
-	wallet.text = "◈ %d VP  •  %d MMR" % [profile.valor_points, profile.mmr]
-	wallet.add_theme_font_size_override("font_size", 13)
+	wallet.text = "◈ %d VP • %d MMR" % [profile.valor_points, profile.mmr]
+	wallet.add_theme_font_size_override("font_size", 12)
 	wallet.add_theme_color_override("font_color", Color("#facc15"))
 	head.add_child(wallet)
 	v.add_child(head)
@@ -405,6 +460,10 @@ func show_launch_modal() -> void:
 
 	if _menu_tab == "play":
 		_build_menu_play_tab(v)
+	elif _menu_tab == "lobby":
+		_build_menu_lobby_tab(v)
+	elif _menu_tab == "ladder":
+		_build_menu_ladder_tab(v)
 	elif _menu_tab == "codex":
 		_build_menu_codex_tab(v)
 	else:
@@ -561,18 +620,24 @@ func _build_menu_play_tab(v: VBoxContainer) -> void:
 		var cust_row := HBoxContainer.new()
 		cust_row.add_theme_constant_override("separation", 8)
 		var priv_btn := Button.new()
-		priv_btn.text = "Lobby: PRIVATE (Steam Friends + AI Bots)" if _lobby_private else "Lobby: PUBLIC (Auto-Fill Players + AI)"
+		priv_btn.text = "Lobby: PRIVATE (Friends + AI)" if _lobby_private else "Lobby: PUBLIC (Open + AI Fill)"
 		priv_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		priv_btn.pressed.connect(func():
 			_lobby_private = not _lobby_private
 			show_launch_modal()
 		)
-		var inv_lbl := Label.new()
-		inv_lbl.text = "Steam Friends Invite & Online Sync: Milestone 4 Ready"
-		inv_lbl.add_theme_font_size_override("font_size", 11)
-		inv_lbl.add_theme_color_override("font_color", Color("#94a3b8"))
+		var open_lobby_btn := Button.new()
+		open_lobby_btn.text = "OPEN 8-SLOT MULTIPLAYER LOBBY"
+		open_lobby_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		open_lobby_btn.add_theme_stylebox_override("normal", _make_btn_style(true))
+		open_lobby_btn.pressed.connect(func():
+			_menu_tab = "lobby"
+			if net_session != null and not net_session.in_lobby:
+				net_session.host_lobby(int(_join_port_txt), _lobby_private, profile, "custom")
+			show_launch_modal()
+		)
 		cust_row.add_child(priv_btn)
-		cust_row.add_child(inv_lbl)
+		cust_row.add_child(open_lobby_btn)
 		v.add_child(cust_row)
 
 	var help := Label.new()
@@ -743,6 +808,318 @@ func _build_menu_codex_tab(v: VBoxContainer) -> void:
 	dv.add_child(act_btn)
 	body.add_child(det_panel)
 
+func _build_menu_lobby_tab(v: VBoxContainer) -> void:
+	var steam_str := steam_platform.get_status_label() if steam_platform != null else "ENet Direct / LAN Ready"
+	var top_lbl := Label.new()
+	top_lbl.text = "ONLINE LOCKSTEP MULTIPLAYER (8 Slots • %s)" % steam_str
+	top_lbl.add_theme_font_size_override("font_size", 12)
+	top_lbl.add_theme_color_override("font_color", Color("#94a3b8"))
+	v.add_child(top_lbl)
+
+	# Connection / Host / Join Bar
+	var conn_row := HBoxContainer.new()
+	conn_row.add_theme_constant_override("separation", 6)
+
+	var name_ed := LineEdit.new()
+	name_ed.text = profile.commander_name
+	name_ed.placeholder_text = "Commander Name"
+	name_ed.custom_minimum_size = Vector2(140, 0)
+	name_ed.text_submitted.connect(func(nt: String):
+		profile.commander_name = nt.strip_edges() if nt.strip_edges() != "" else "Commander"
+		profile.save_profile(steam_platform)
+	)
+	name_ed.text_changed.connect(func(nt: String):
+		if nt.strip_edges() != "":
+			profile.commander_name = nt.strip_edges()
+	)
+	conn_row.add_child(_labeled("Commander", name_ed))
+
+	var ip_ed := LineEdit.new()
+	ip_ed.text = _join_ip_txt
+	ip_ed.custom_minimum_size = Vector2(130, 0)
+	ip_ed.text_changed.connect(func(t: String): _join_ip_txt = t)
+	conn_row.add_child(_labeled("Host IP", ip_ed))
+
+	var port_ed := LineEdit.new()
+	port_ed.text = _join_port_txt
+	port_ed.custom_minimum_size = Vector2(76, 0)
+	port_ed.text_changed.connect(func(t: String): _join_port_txt = t)
+	conn_row.add_child(_labeled("Port", port_ed))
+
+	if net_session == null or not net_session.in_lobby:
+		var h_priv := Button.new()
+		h_priv.text = "Host Private"
+		h_priv.pressed.connect(func():
+			profile.save_profile(steam_platform)
+			net_session.host_lobby(int(_join_port_txt), true, profile, "custom")
+			if steam_platform != null and steam_platform.is_available():
+				steam_platform.create_steam_lobby(true, 8)
+			show_launch_modal()
+		)
+		var h_pub := Button.new()
+		h_pub.text = "Host Public"
+		h_pub.pressed.connect(func():
+			profile.save_profile(steam_platform)
+			net_session.host_lobby(int(_join_port_txt), false, profile, "custom")
+			if steam_platform != null and steam_platform.is_available():
+				steam_platform.create_steam_lobby(false, 8)
+			show_launch_modal()
+		)
+		var j_btn := Button.new()
+		j_btn.text = "Join IP"
+		j_btn.add_theme_stylebox_override("normal", _make_btn_style(true))
+		j_btn.pressed.connect(func():
+			profile.save_profile(steam_platform)
+			net_session.join_lobby(_join_ip_txt.strip_edges(), int(_join_port_txt), profile)
+			show_launch_modal()
+		)
+		conn_row.add_child(h_priv)
+		conn_row.add_child(h_pub)
+		conn_row.add_child(j_btn)
+	else:
+		var inv_btn := Button.new()
+		inv_btn.text = "Invite Steam Friends"
+		inv_btn.pressed.connect(func():
+			if steam_platform != null and steam_platform.open_friend_invite_overlay():
+				show_banner("STEAM OVERLAY", "Opened Steam Friends invite dialog")
+			else:
+				DisplayServer.clipboard_set("%s:%s" % [_join_ip_txt, _join_port_txt])
+				show_banner("INVITE COPIED", "Share %s:%s (Install GodotSteam for Steam overlay invites)" % [_join_ip_txt, _join_port_txt])
+		)
+		var leave_btn := Button.new()
+		leave_btn.text = "Leave Lobby"
+		leave_btn.pressed.connect(func():
+			net_session.leave_session()
+			show_launch_modal()
+		)
+		conn_row.add_child(inv_btn)
+		conn_row.add_child(leave_btn)
+	v.add_child(conn_row)
+
+	if net_session != null and net_session.in_lobby:
+		# Settings Row (Host edits live; Clients view live)
+		var srow := HBoxContainer.new()
+		srow.add_theme_constant_override("separation", 8)
+		var lset := net_session.lobby_settings
+
+		var map_opt := OptionButton.new()
+		var sel_m := 0
+		for mi in range(RaceRegistry.HOMEWORLD_MAPS.size()):
+			var ms: Dictionary = RaceRegistry.HOMEWORLD_MAPS[mi]
+			map_opt.add_item("%s — %s" % [str(ms["planet"]), str(ms["name"])], mi)
+			if str(ms["id"]) == str(lset.get("map_id", "vaelora")):
+				sel_m = mi
+		map_opt.selected = sel_m
+		map_opt.disabled = not net_session.is_host
+		map_opt.item_selected.connect(func(idx: int):
+			var mid := str(RaceRegistry.HOMEWORLD_MAPS[idx]["id"])
+			net_session.host_update_settings({"map_id": mid})
+			preview_map_requested.emit(mid, profile.selected_race)
+		)
+		srow.add_child(_labeled("Arena Map", map_opt))
+
+		var mode_opt := OptionButton.new()
+		var m_ids := ["ffa", "2v2v2v2", "4v4"]
+		var m_lbls := ["8P FFA", "2v2v2v2 Teams", "4v4 War"]
+		for ki in range(3):
+			mode_opt.add_item(m_lbls[ki], ki)
+		mode_opt.selected = maxi(0, m_ids.find(str(lset.get("mode", "ffa"))))
+		mode_opt.disabled = not net_session.is_host
+		mode_opt.item_selected.connect(func(idx: int):
+			net_session.host_update_settings({"mode": m_ids[idx]})
+		)
+		srow.add_child(_labeled("Format", mode_opt))
+
+		var my_race_opt := OptionButton.new()
+		var sr_i := 0
+		for ri in range(profile.unlocked_races.size()):
+			var rid := profile.unlocked_races[ri]
+			var rs := RaceRegistry.get_race(rid)
+			my_race_opt.add_item(str(rs["name"]), ri)
+			if rid == profile.selected_race:
+				sr_i = ri
+		my_race_opt.selected = sr_i
+		my_race_opt.item_selected.connect(func(idx: int):
+			var chosen := profile.unlocked_races[idx]
+			profile.selected_race = chosen
+			profile.save_profile(steam_platform)
+			var cur_ready := bool(net_session.slots[net_session.local_slot].get("ready", false))
+			net_session.update_my_slot(chosen, profile.selected_hero_skin, cur_ready)
+		)
+		srow.add_child(_labeled("Your Race", my_race_opt))
+
+		var pace_opt := OptionButton.new()
+		pace_opt.add_item("Draft 2:30", 0)
+		pace_opt.add_item("Fast 0:35", 1)
+		pace_opt.selected = int(lset.get("draft_pace", 0))
+		pace_opt.disabled = not net_session.is_host
+		pace_opt.item_selected.connect(func(idx: int):
+			net_session.host_update_settings({"draft_pace": idx})
+		)
+		srow.add_child(_labeled("Draft Pace", pace_opt))
+		v.add_child(srow)
+
+		# 8-Slot Roster Grid
+		var roster := GridContainer.new()
+		roster.columns = 2
+		roster.size_flags_vertical = Control.SIZE_EXPAND_FILL
+		roster.add_theme_constant_override("h_separation", 8)
+		roster.add_theme_constant_override("v_separation", 4)
+		for si in range(net_session.slots.size()):
+			var sl: Dictionary = net_session.slots[si]
+			var st := str(sl["state"])
+			var sp_panel := _make_panel()
+			var sh := HBoxContainer.new()
+			sh.add_theme_constant_override("separation", 6)
+			var col_rect := ColorRect.new()
+			col_rect.color = FactionData.PLAYER_COLORS[si]["color"]
+			col_rect.custom_minimum_size = Vector2(10, 22)
+			sh.add_child(col_rect)
+
+			var race_short := str(RaceRegistry.get_race(str(sl["race_id"]))["short"])
+			var status_txt := "HOST" if si == 0 else ("READY" if bool(sl["ready"]) else st.to_upper())
+			var lbl := Label.new()
+			lbl.text = "#%d %s • %s (%d MMR) [%s]" % [si + 1, str(sl["name"]), race_short, int(sl["mmr"]), status_txt]
+			lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			lbl.add_theme_font_size_override("font_size", 11)
+			sh.add_child(lbl)
+
+			if net_session.is_host and si > 0 and st != "human":
+				var cyc := Button.new()
+				cyc.text = "AI" if st == "ai" else ("Closed" if st == "closed" else "Open")
+				var target_idx := si
+				var cur_st := st
+				cyc.pressed.connect(func():
+					var nxt_st := "ai" if cur_st == "open" else ("closed" if cur_st == "ai" else "open")
+					net_session.host_set_slot_mode(target_idx, nxt_st)
+				)
+				sh.add_child(cyc)
+			sp_panel.add_child(sh)
+			roster.add_child(sp_panel)
+		v.add_child(roster)
+
+		var act_btn := Button.new()
+		act_btn.custom_minimum_size = Vector2(0, 42)
+		act_btn.add_theme_stylebox_override("normal", _make_btn_style(true))
+		if net_session.is_host:
+			act_btn.text = "LAUNCH MULTIPLAYER MATCH (AUTO-FILL OPEN SLOTS WITH AI)"
+			act_btn.pressed.connect(func(): net_session.host_launch_match())
+		else:
+			var is_r := bool(net_session.slots[net_session.local_slot].get("ready", false)) if net_session.local_slot < net_session.slots.size() else false
+			act_btn.text = "UNREADY" if is_r else "READY UP FOR MATCH"
+			act_btn.pressed.connect(func():
+				net_session.update_my_slot(profile.selected_race, profile.selected_hero_skin, not is_r)
+			)
+		v.add_child(act_btn)
+	else:
+		var guide := Label.new()
+		guide.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		guide.size_flags_vertical = Control.SIZE_EXPAND_FILL
+		guide.text = (
+			"\nHOW TO PLAY ONLINE MULTIPLAYER:\n"
+			+ "• Click 'Host Private' or 'Host Public' to open an 8-slot lockstep lobby on UDP Port %d.\n"
+			+ "• Share your IP (or use Steam Friends invite once GodotSteam is dropped into addons/godotsteam/).\n"
+			+ "• Friends enter Host IP & click 'Join IP' to claim any open slot and pick their Race & Hero Skin.\n"
+			+ "• Run play-multiplayer-test.bat to test two local windows connecting over localhost (127.0.0.1)!"
+		) % NetSession.DEFAULT_PORT
+		guide.add_theme_font_size_override("font_size", 12)
+		guide.add_theme_color_override("font_color", Color("#cbd5e1"))
+		v.add_child(guide)
+
+func _build_menu_ladder_tab(v: VBoxContainer) -> void:
+	var rank_name := profile.get_rank_title()
+	var rank_col := profile.get_rank_color()
+	var banner := _make_panel()
+	var bh := HBoxContainer.new()
+	bh.add_theme_constant_override("separation", 12)
+	var b_left := Label.new()
+	b_left.text = "SEASON %d  •  %s  •  %s (%d MMR)" % [profile.season_id, profile.commander_name, rank_name.to_upper(), profile.mmr]
+	b_left.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	b_left.add_theme_font_size_override("font_size", 16)
+	b_left.add_theme_color_override("font_color", rank_col)
+	var b_right := Label.new()
+	b_right.text = "Peak: %d MMR  •  Record: %dW-%dL  •  Ranked Games: %d" % [profile.peak_mmr, profile.wins, profile.losses, profile.ranked_games_played]
+	b_right.add_theme_font_size_override("font_size", 12)
+	b_right.add_theme_color_override("font_color", Color("#cbd5e1"))
+	bh.add_child(b_left)
+	bh.add_child(b_right)
+	banner.add_child(bh)
+	v.add_child(banner)
+
+	# 8-Division Strip
+	var div_lbl := Label.new()
+	div_lbl.text = "Divisions: Bronze <900 • Silver 900+ • Gold 1050+ • Platinum 1200+ • Diamond 1400+ • Master 1600+ • Archon 1800+ • Primordial Apex 2000+"
+	div_lbl.add_theme_font_size_override("font_size", 11)
+	div_lbl.add_theme_color_override("font_color", Color("#94a3b8"))
+	v.add_child(div_lbl)
+
+	var cols := HBoxContainer.new()
+	cols.add_theme_constant_override("separation", 12)
+	cols.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	v.add_child(cols)
+
+	# Left: Global Season 1 Top Ladder
+	var lad_panel := _make_panel()
+	lad_panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	var lv := VBoxContainer.new()
+	lv.add_theme_constant_override("separation", 4)
+	var lhdr := Label.new()
+	var cstatus := leaderboard.cloud_status if leaderboard != null else "Local Ladder"
+	lhdr.text = "SEASON 1 RANKED LEADERBOARD (%s)" % cstatus
+	lhdr.add_theme_font_size_override("font_size", 11)
+	lhdr.add_theme_color_override("font_color", Color("#38bdf8"))
+	lv.add_child(lhdr)
+
+	var entries := leaderboard.get_ladder_entries(profile) if leaderboard != null else []
+	for i in range(mini(12, entries.size())):
+		var e: Dictionary = entries[i]
+		var is_me := bool(e.get("is_self", false))
+		var row_l := Label.new()
+		var rshort := str(RaceRegistry.get_race(str(e["race_id"]))["short"])
+		var m_val := int(e["mmr"])
+		row_l.text = "#%02d  %-16s  %4d MMR (%s)  •  %s  •  %dW" % [
+			int(e["rank"]), str(e["name"]), m_val, profile.get_rank_title(m_val), rshort, int(e["wins"])
+		]
+		row_l.add_theme_font_size_override("font_size", 11)
+		row_l.add_theme_color_override("font_color", Color("#facc15") if is_me else Color("#e2e8f0"))
+		lv.add_child(row_l)
+	lad_panel.add_child(lv)
+	cols.add_child(lad_panel)
+
+	# Right: Recent Match History
+	var hist_panel := _make_panel(Vector2(340, 0))
+	var hv := VBoxContainer.new()
+	hv.add_theme_constant_override("separation", 4)
+	var hhdr := Label.new()
+	hhdr.text = "RECENT MATCH HISTORY"
+	hhdr.add_theme_font_size_override("font_size", 11)
+	hhdr.add_theme_color_override("font_color", Color("#38bdf8"))
+	hv.add_child(hhdr)
+
+	if profile.match_history.is_empty():
+		var empty_l := Label.new()
+		empty_l.text = "No matches completed yet.\nPlay Casual or Competitive Ranked to record placement & MMR!"
+		empty_l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		empty_l.add_theme_font_size_override("font_size", 11)
+		empty_l.add_theme_color_override("font_color", Color("#94a3b8"))
+		hv.add_child(empty_l)
+	else:
+		for i in range(mini(10, profile.match_history.size())):
+			var mh: Dictionary = profile.match_history[i]
+			var q := str(mh.get("queue", "casual")).to_upper()
+			var md := int(mh.get("mmr_delta", 0))
+			var md_txt := (" (%+d MMR)" % md) if q == "RANKED" else ""
+			var ml := Label.new()
+			ml.text = "#%d/%d %s • %s • %d Kills%s" % [
+				int(mh.get("placement", 1)), int(mh.get("total_players", 8)), q,
+				str(mh.get("race_id", "aetherian")).capitalize(), int(mh.get("kills", 0)), md_txt
+			]
+			ml.add_theme_font_size_override("font_size", 11)
+			ml.add_theme_color_override("font_color", Color("#4ade80") if int(mh.get("placement", 8)) == 1 else Color("#cbd5e1"))
+			hv.add_child(ml)
+	hist_panel.add_child(hv)
+	cols.add_child(hist_panel)
+
 func _build_menu_armory_tab(v: VBoxContainer) -> void:
 	var stats := Label.new()
 	stats.text = (
@@ -835,9 +1212,21 @@ func show_victory_modal() -> void:
 
 	var human := sim.players[sim.human_slot]
 	var won := human.team == sim.winner_team
-	var reward := {"vp_earned": 0, "mmr_delta": 0}
+	var reward := {"vp_earned": 0, "mmr_delta": 0, "placement": 1}
 	if profile != null and not sim.is_replay:
-		reward = profile.record_match(won, human.kills, sim.match_queue == "ranked")
+		var placement := sim.get_player_placement(sim.human_slot)
+		var active_cnt := 0
+		for i in range(8):
+			if sim.slot_configs.size() == 8:
+				if bool(sim.slot_configs[i].get("active", true)):
+					active_cnt += 1
+			else:
+				active_cnt += 1
+		var avg_mmr := net_session.get_lobby_avg_mmr() if (sim.is_networked and net_session != null) else profile.mmr
+		reward = profile.record_match_detailed(placement, active_cnt, avg_mmr, human.kills, sim.match_queue == "ranked", human.race_id, sim.map_id)
+		profile.save_profile(steam_platform)
+		if leaderboard != null and sim.match_queue == "ranked":
+			leaderboard.sync_cloud_ladder(profile)
 
 	var card := _make_panel(Vector2(660, 0))
 	var v := VBoxContainer.new()
@@ -845,14 +1234,14 @@ func show_victory_modal() -> void:
 	card.add_child(v)
 
 	var title := Label.new()
-	title.text = ("REPLAY COMPLETE" if sim.is_replay else ("VICTORY!" if won else "DEFEAT"))
+	title.text = ("REPLAY COMPLETE" if sim.is_replay else ("VICTORY! (#1)" if won else "DEFEAT (Placed #%d)" % int(reward["placement"])))
 	title.add_theme_font_size_override("font_size", 28)
 	title.add_theme_color_override("font_color", Color("#7dd3fc") if sim.is_replay else (Color("#facc15") if won else Color("#ff4d5e")))
 	v.add_child(title)
 
 	if not sim.is_replay:
 		var rew_lbl := Label.new()
-		var mmr_str := ("  •  MMR: %+d (Now %d)" % [int(reward["mmr_delta"]), profile.mmr]) if sim.match_queue == "ranked" else ""
+		var mmr_str := ("  •  MMR: %+d (Now %d • %s)" % [int(reward["mmr_delta"]), profile.mmr, profile.get_rank_title()]) if sim.match_queue == "ranked" else ""
 		rew_lbl.text = "Earned: +◈ %d Valor Points (Total: %d VP)%s" % [int(reward["vp_earned"]), profile.valor_points, mmr_str]
 		rew_lbl.add_theme_font_size_override("font_size", 14)
 		rew_lbl.add_theme_color_override("font_color", Color("#7dd3fc"))
@@ -985,6 +1374,12 @@ func _build_ui() -> void:
 	_perf_lbl.text = "60 FPS"
 	_perf_lbl.add_theme_color_override("font_color", Color("#94a3b8"))
 	tl_h.add_child(_perf_lbl)
+
+	_net_lbl = Label.new()
+	_net_lbl.text = "ONLINE"
+	_net_lbl.visible = false
+	_net_lbl.add_theme_color_override("font_color", Color("#4ade80"))
+	tl_h.add_child(_net_lbl)
 
 	_lock_btn = Button.new()
 	_lock_btn.text = "Mouse Confined [L]"
