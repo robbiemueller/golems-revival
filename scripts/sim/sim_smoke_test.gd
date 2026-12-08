@@ -227,6 +227,35 @@ func _init() -> void:
 			assert(int(le["mmr"]) == prof.mmr)
 	assert(found_self)
 
+	# 10. Verify all 8 launch races' Hero Deity, 4 unit, and 3 structure .glb models exist + soft racial counterplay
+	for s_rid in RaceRegistry.get_starter_race_ids():
+		var sr: Dictionary = RaceRegistry.get_race(s_rid)
+		var dm: String = str(sr.get("deity_model", ""))
+		assert(dm != "" and FileAccess.file_exists("res://assets/models/%s.glb" % dm))
+		for slot_id in ["blade", "hound", "ember", "bolt"]:
+			var umk: String = str(RaceRegistry.get_unit_spec(s_rid, slot_id).get("model", ""))
+			assert(umk != "" and FileAccess.file_exists("res://assets/models/%s.glb" % umk))
+		for st_id in ["core", "pylon", "mini_factory"]:
+			var smk: String = str(RaceRegistry.get_structure_spec(s_rid, st_id).get("model", ""))
+			assert(smk != "" and FileAccess.file_exists("res://assets/models/%s.glb" % smk))
+
+	var cp_slots := []
+	var cp_races := ["pyronis", "solari", "cryovex", "aetherian", "nocthral", "meridian", "voidborn", "sylvanora"]
+	for i in range(8):
+		cp_slots.append({"active": true, "is_human": i == 0, "name": "CP %d" % i, "race_id": cp_races[i], "hero_skin": "monolith"})
+	var csim := GolemSim.new({"seed": 888, "slot_configs": cp_slots, "human_slot": 0, "prep_seconds": 0.0})
+	var p_pyr: GolemSim.PlayerData = csim.players[0]
+	var p_sol: GolemSim.PlayerData = csim.players[1]
+	var p_cry: GolemSim.PlayerData = csim.players[2]
+	var v_aeth: GolemSim.UnitData = csim.get_unit(csim.players[3].hero_id)
+	assert(v_aeth != null)
+	csim._apply_damage(v_aeth, 20.0, p_pyr)
+	assert(v_aeth.shred_timer > 0.0)
+	csim._apply_damage(v_aeth, 20.0, p_sol)
+	assert(v_aeth.sear_timer > 0.0)
+	csim._apply_damage(v_aeth, 20.0, p_cry)
+	assert(v_aeth.slow_timer > 0.0)
+
 	print("GODOT_SIM_SMOKE_OK units=%d tick=%d round=%d cards=%d races=%d maps=%d replay=OK mp_ready=OK" % [
 		sim.units.size(), sim.tick, sim.draft_round, sim.players[0].hero_build.drafted_cards.size(),
 		RaceRegistry.RACES.size(), RaceRegistry.HOMEWORLD_MAPS.size()
