@@ -208,9 +208,15 @@ def process_model(in_path: str, kind: str):
 
     final_min, final_max = get_world_bbox(mesh_objs)
     final_tris = count_tris(mesh_objs)
-    print(
-        f"  Done: H={final_max.z - final_min.z:.2f}m, Z=[{final_min.z:.2f}, {final_max.z:.2f}], tris={final_tris}"
-    )
+    if has_armature:
+        action_names = [a.name for a in bpy.data.actions]
+        print(
+            f"  Done: H={final_max.z - final_min.z:.2f}m, Z=[{final_min.z:.2f}, {final_max.z:.2f}], tris={final_tris}, actions={action_names}"
+        )
+    else:
+        print(
+            f"  Done: H={final_max.z - final_min.z:.2f}m, Z=[{final_min.z:.2f}, {final_max.z:.2f}], tris={final_tris}"
+        )
 
     os.makedirs(OUT_DIR, exist_ok=True)
     bpy.ops.export_scene.gltf(
@@ -231,15 +237,28 @@ def main():
     os.makedirs(ANIM_DIR, exist_ok=True)
     os.makedirs(OUT_DIR, exist_ok=True)
 
-    raw_files = {
-        f for f in os.listdir(RAW_DIR) if f.lower().endswith((".glb", ".gltf"))
-    }
+    cli_args = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
+    only_anim = "--only-anim" in cli_args
+    target_stems = {a.lower() for a in cli_args if not a.startswith("--")}
+
+    raw_files = (
+        set()
+        if only_anim
+        else {f for f in os.listdir(RAW_DIR) if f.lower().endswith((".glb", ".gltf"))}
+    )
     anim_files = {
         f for f in os.listdir(ANIM_DIR) if f.lower().endswith((".glb", ".gltf"))
     }
     files = sorted(raw_files | anim_files)
+    if target_stems:
+        files = [
+            f
+            for f in files
+            if os.path.splitext(f)[0].lower() in target_stems
+            or ALIASES.get(os.path.splitext(f)[0].lower(), "") in target_stems
+        ]
     if not files:
-        print(f"[BlenderPrep] No .glb files found in {RAW_DIR} or {ANIM_DIR}. Drop raw Tripo .glb files there and re-run!")
+        print(f"[BlenderPrep] No matching .glb files found in {RAW_DIR} or {ANIM_DIR}.")
         return
 
     for fname in files:

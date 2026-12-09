@@ -227,17 +227,34 @@ func _init() -> void:
 			assert(int(le["mmr"]) == prof.mmr)
 	assert(found_self)
 
-	# 10. Verify all 8 launch races' Hero Deity, 4 unit, and 3 structure .glb models exist + soft racial counterplay
+	# 10. Verify all 8 launch races' Hero Deity, 4 unit, and 3 structure .glb models exist + skeletal animations + soft racial counterplay
+	var anim_verified := 0
 	for s_rid in RaceRegistry.get_starter_race_ids():
 		var sr: Dictionary = RaceRegistry.get_race(s_rid)
 		var dm: String = str(sr.get("deity_model", ""))
-		assert(dm != "" and FileAccess.file_exists("res://assets/models/%s.glb" % dm))
+		var dm_path := "res://assets/models/%s.glb" % dm
+		assert(dm != "" and FileAccess.file_exists(dm_path))
+		var dscn := load(dm_path) as PackedScene
+		assert(dscn != null)
+		var dinst := dscn.instantiate()
+		var d_skel := _find_skel(dinst)
+		var d_ap := _find_ap(dinst)
+		assert(d_skel != null and d_skel.get_bone_count() > 0)
+		assert(d_ap != null)
+		var d_clips := 0
+		for cname in d_ap.get_animation_list():
+			if str(cname) != "RESET":
+				d_clips += 1
+		assert(d_clips >= 4)
+		dinst.free()
+		anim_verified += 1
 		for slot_id in ["blade", "hound", "ember", "bolt"]:
 			var umk: String = str(RaceRegistry.get_unit_spec(s_rid, slot_id).get("model", ""))
 			assert(umk != "" and FileAccess.file_exists("res://assets/models/%s.glb" % umk))
 		for st_id in ["core", "pylon", "mini_factory"]:
 			var smk: String = str(RaceRegistry.get_structure_spec(s_rid, st_id).get("model", ""))
 			assert(smk != "" and FileAccess.file_exists("res://assets/models/%s.glb" % smk))
+	assert(anim_verified == 8)
 
 	for m_spec in RaceRegistry.HOMEWORLD_MAPS:
 		var mid: String = str(m_spec["id"])
@@ -266,3 +283,21 @@ func _init() -> void:
 		RaceRegistry.RACES.size(), RaceRegistry.HOMEWORLD_MAPS.size()
 	])
 	quit(0)
+
+func _find_ap(n: Node) -> AnimationPlayer:
+	if n is AnimationPlayer:
+		return n as AnimationPlayer
+	for ch in n.get_children():
+		var f := _find_ap(ch)
+		if f != null:
+			return f
+	return null
+
+func _find_skel(n: Node) -> Skeleton3D:
+	if n is Skeleton3D:
+		return n as Skeleton3D
+	for ch in n.get_children():
+		var f := _find_skel(ch)
+		if f != null:
+			return f
+	return null

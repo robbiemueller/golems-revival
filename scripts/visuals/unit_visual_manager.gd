@@ -505,8 +505,9 @@ func sync_visuals(sim: GolemSim, alpha: float, dt: float, selected_ids: Dictiona
 			var walking := u.vel.length_squared() > 0.65
 			var walk_phase := _clock * 12.0 + float(u.id) * 0.7
 			var has_skel := bool(rec.get("has_skeletal", false))
+			var anim_clips_dict: Dictionary = rec.get("anim_clips", {}) as Dictionary
 			var bob := 0.0 if has_skel else (absf(sin(walk_phase)) * 0.16 if walking else sin(_clock * 2.4 + float(u.id)) * 0.028)
-			var lunge_amp := 0.08 if has_skel else 0.26
+			var lunge_amp := 0.08 if (has_skel and anim_clips_dict.has("attack")) else (0.22 if has_skel else 0.26)
 			var lunge := sin((u.attack_anim / 0.22) * PI) * lunge_amp if u.attack_anim > 0.0 else 0.0
 			body.position = Vector3(0.0, bob, lunge)
 			if not has_skel:
@@ -1380,6 +1381,10 @@ func _update_anim_state(ap: AnimationPlayer, clips: Dictionary, walking: bool, a
 		elif ap.is_playing():
 			ap.pause()
 		return
+	if not walking and not attacking and not clips.has("idle"):
+		if ap.is_playing():
+			ap.pause()
+		return
 	var target_name := ""
 	if attacking and clips.has("attack"):
 		target_name = str(clips["attack"])
@@ -1391,10 +1396,10 @@ func _update_anim_state(ap: AnimationPlayer, clips: Dictionary, walking: bool, a
 		target_name = str(clips["walk"])
 	elif clips.has("idle"):
 		target_name = str(clips["idle"])
-	elif clips.has("walk"):
-		target_name = str(clips["walk"])
 	if target_name != "" and ap.current_animation != target_name:
 		ap.play(target_name, 0.14)
+	elif target_name != "" and not ap.is_playing():
+		ap.play(target_name)
 
 func _apply_team_materials_recursive(node: Node, kind: String, owner_id: int, armor_mat: Material, glow_mat: Material, team_col: Color, skin_id: String = "monolith") -> void:
 	if node is MeshInstance3D:
