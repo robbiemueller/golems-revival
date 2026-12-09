@@ -6,6 +6,7 @@ export_presets.cfg
 .DS_Store
 Thumbs.db
 assets/models-raw/
+assets/models-anim/
 export_templates/
 feature_profiles/
 script_templates/

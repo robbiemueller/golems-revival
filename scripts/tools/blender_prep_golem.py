@@ -21,6 +21,7 @@ from mathutils import Vector
 
 REPO_ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
 RAW_DIR = os.path.join(REPO_ROOT, "assets", "models-raw")
+ANIM_DIR = os.path.join(REPO_ROOT, "assets", "models-anim")
 OUT_DIR = os.path.join(REPO_ROOT, "assets", "models")
 
 # Exact metric heights & RTS triangle budgets matching Golems Revival arena scale
@@ -220,24 +221,32 @@ def process_model(in_path: str, kind: str):
         export_texcoords=True,
         export_normals=True,
         export_materials="EXPORT",
+        export_animations=True,
+        export_animation_mode="ACTIONS",
     )
 
 
 def main():
     os.makedirs(RAW_DIR, exist_ok=True)
+    os.makedirs(ANIM_DIR, exist_ok=True)
     os.makedirs(OUT_DIR, exist_ok=True)
 
-    files = sorted(
+    raw_files = {
         f for f in os.listdir(RAW_DIR) if f.lower().endswith((".glb", ".gltf"))
-    )
+    }
+    anim_files = {
+        f for f in os.listdir(ANIM_DIR) if f.lower().endswith((".glb", ".gltf"))
+    }
+    files = sorted(raw_files | anim_files)
     if not files:
-        print(f"[BlenderPrep] No .glb files found in {RAW_DIR}. Drop raw Tripo .glb files there and re-run!")
+        print(f"[BlenderPrep] No .glb files found in {RAW_DIR} or {ANIM_DIR}. Drop raw Tripo .glb files there and re-run!")
         return
 
     for fname in files:
         stem = os.path.splitext(fname)[0].lower()
         kind = ALIASES.get(stem, stem)
-        process_model(os.path.join(RAW_DIR, fname), kind)
+        src_dir = ANIM_DIR if fname in anim_files else RAW_DIR
+        process_model(os.path.join(src_dir, fname), kind)
 
     print("[BlenderPrep] All models prepped cleanly for Godot 4!")
 

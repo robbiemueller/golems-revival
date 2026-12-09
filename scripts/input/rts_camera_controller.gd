@@ -33,6 +33,16 @@ var _last_click_time: int = 0
 var _last_group_key: int = -1
 var _last_group_time: int = 0
 var _sim: GolemSim
+var _shake_time: float = 0.0
+var _shake_dur: float = 0.0
+var _shake_mag: float = 0.0
+var _shake_phase: float = 0.0
+
+func add_shake(magnitude: float, duration: float = 0.35) -> void:
+	if magnitude >= _shake_mag or _shake_time <= 0.0:
+		_shake_mag = magnitude
+	_shake_dur = maxf(0.05, duration)
+	_shake_time = _shake_dur
 
 func _ready() -> void:
 	camera = Camera3D.new()
@@ -164,11 +174,24 @@ func _process(delta: float) -> void:
 		focus_pos += pan.normalized() * spd
 		focus_pos = focus_pos.clamp(Vector2(-94.0, -94.0), Vector2(94.0, 94.0))
 		_apply_camera_transform()
+	elif _shake_time > 0.0:
+		_apply_camera_transform()
+
+	if _shake_time > 0.0:
+		_shake_time = maxf(0.0, _shake_time - delta)
+		_shake_phase += delta * 52.0
+		if _shake_time <= 0.0:
+			_apply_camera_transform()
 
 func _apply_camera_transform() -> void:
 	var rad := deg_to_rad(absf(PITCH_DEG))
 	var back_z := zoom_height / tan(rad)
-	camera.position = Vector3(focus_pos.x, zoom_height, focus_pos.y + back_z)
+	var shake_off := Vector3.ZERO
+	if _shake_time > 0.0 and _shake_dur > 0.0:
+		var env := _shake_time / _shake_dur
+		var amp := _shake_mag * env * env
+		shake_off = Vector3(sin(_shake_phase) * amp, cos(_shake_phase * 1.37) * (amp * 0.45), cos(_shake_phase * 0.83) * amp)
+	camera.position = Vector3(focus_pos.x, zoom_height, focus_pos.y + back_z) + shake_off
 	camera.rotation_degrees = Vector3(PITCH_DEG, 0.0, 0.0)
 
 func screen_to_ground(screen_pos: Vector2) -> Vector2:

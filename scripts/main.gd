@@ -231,6 +231,12 @@ func _process(delta: float) -> void:
 			world_overlay.ingest_events(events)
 			hud.ingest_events(events)
 			sound.ingest_events(events)
+			for ev in events:
+				var et := str(ev.get("type", ""))
+				if et == "hero_slain":
+					cam_ctrl.add_shake(0.55, 0.32)
+				elif et == "core_destroyed":
+					cam_ctrl.add_shake(1.15, 0.55)
 		else:
 			sound.pump_announcer()
 

@@ -8,6 +8,11 @@ var _proj_nodes: Dictionary = {} # id -> MeshInstance3D
 var _vfx_rings: Array[Dictionary] = []
 var _vfx_beams: Array[Dictionary] = []
 var _vfx_shards: Array[Dictionary] = []
+var _vfx_slashes: Array[Dictionary] = []
+var _vfx_puffs: Array[Dictionary] = []
+var _dying_units: Array[Dictionary] = []
+var _dying_structures: Array[Dictionary] = []
+var _craters: Array[Dictionary] = []
 
 # Shared meshes & materials per player for high-FPS batching
 var _stone_dark_mat: StandardMaterial3D
@@ -30,6 +35,9 @@ var _shard_mesh: BoxMesh
 var _beam_mesh: BoxMesh
 var _ring_mesh: TorusMesh
 var _base_ring_mesh: TorusMesh
+var _slash_mesh: ArrayMesh
+var _puff_mesh: SphereMesh
+var _crater_mesh: CylinderMesh
 var _gold_ring_mat: StandardMaterial3D
 var _debuff_mats: Dictionary = {}
 var _clock: float = 0.0
@@ -176,6 +184,20 @@ func _init_shared_resources() -> void:
 	_base_ring_mesh.rings = 18
 	_base_ring_mesh.ring_segments = 6
 
+	_slash_mesh = _build_crescent_slash_mesh()
+
+	_puff_mesh = SphereMesh.new()
+	_puff_mesh.radius = 0.45
+	_puff_mesh.height = 0.82
+	_puff_mesh.radial_segments = 8
+	_puff_mesh.rings = 6
+
+	_crater_mesh = CylinderMesh.new()
+	_crater_mesh.top_radius = 1.0
+	_crater_mesh.bottom_radius = 1.15
+	_crater_mesh.height = 0.28
+	_crater_mesh.radial_segments = 14
+
 	if ResourceLoader.exists("res://scripts/visuals/team_recolor.gdshader"):
 		_recolor_shader = load("res://scripts/visuals/team_recolor.gdshader") as Shader
 
@@ -216,6 +238,21 @@ func clear_all() -> void:
 	for s in _vfx_shards:
 		(s["node"] as Node3D).queue_free()
 	_vfx_shards.clear()
+	for sl in _vfx_slashes:
+		(sl["node"] as Node3D).queue_free()
+	_vfx_slashes.clear()
+	for pf in _vfx_puffs:
+		(pf["node"] as Node3D).queue_free()
+	_vfx_puffs.clear()
+	for du in _dying_units:
+		(du["root"] as Node3D).queue_free()
+	_dying_units.clear()
+	for ds in _dying_structures:
+		(ds["root"] as Node3D).queue_free()
+	_dying_structures.clear()
+	for cr in _craters:
+		(cr["node"] as Node3D).queue_free()
+	_craters.clear()
 
 func add_ground_ping(world_pos: Vector2, color: Color) -> void:
 	_spawn_ring(world_pos, color, 1.45, 0.14, 0.40)
@@ -225,18 +262,29 @@ func add_ground_ping(world_pos: Vector2, color: Color) -> void:
 func ingest_events(events: Array[Dictionary]) -> void:
 	for ev in events:
 		match ev.get("type", ""):
+			"attack_fx":
+				_spawn_attack_vfx(ev)
 			"hit":
-				var r := maxf(0.75, float(ev["radius"]))
-				_spawn_ring(ev["pos"], ev["color"], 0.2, r, 0.28 if ev["style"] == "blast" else 0.18)
-				_spawn_shards(ev["pos"], ev["color"], 4 if ev["style"] == "blast" else 2, 0.85 if ev["style"] == "blast" else 0.6)
+				_spawn_hit_vfx(ev)
 			"unit_died":
 				var is_big: bool = bool(ev.get("is_hero", false)) or bool(ev.get("is_structure", false))
-				var r := 4.5 if ev["is_structure"] else maxf(1.0, float(ev["radius"]) * (3.0 if ev.get("is_hero", false) else 2.1))
-				_spawn_ring(ev["pos"], ev["color"], 0.3, r, 0.58 if is_big else 0.34)
-				_spawn_shards(ev["pos"], Color("#facc15") if bool(ev.get("is_hero", false)) else ev["color"], 12 if is_big else 5, 1.45 if is_big else 0.9)
+				var r := 4.8 if ev["is_structure"] else maxf(1.0, float(ev["radius"]) * (3.0 if ev.get("is_hero", false) else 2.1))
+				var die_pos: Vector2 = ev["pos"]
+				var die_col: Color = ev["color"]
+				_spawn_ring(die_pos, die_col, 0.3, r, 0.62 if is_big else 0.34)
+				_spawn_shards(die_pos, Color("#facc15") if bool(ev.get("is_hero", false)) else die_col, 12 if is_big else 5, 1.45 if is_big else 0.9)
+				if bool(ev.get("is_structure", false)):
+					_spawn_puff(die_pos, 1.4, Color("#ff6a1a"), true, 1.85, 0.45, Vector2.ZERO, 2.2)
+					_spawn_puff(die_pos + Vector2(0.8, -0.5), 1.8, Color("#262228"), false, 2.1, 0.85, Vector2(0.35, 0.2), 1.8)
 			"core_destroyed":
-				_spawn_ring(ev["pos"], Color("#ff4d5e"), 0.5, 9.5, 0.85)
-				_spawn_shards(ev["pos"], Color("#ff4d5e"), 16, 1.8)
+				var cpos: Vector2 = ev["pos"]
+				_spawn_ring(cpos, Color("#ff4d5e"), 0.5, 10.5, 0.92)
+				_spawn_ring(cpos, Color("#facc15"), 0.3, 6.8, 0.65)
+				_spawn_shards(cpos, Color("#ff4d5e"), 18, 1.9)
+				for _k in range(4):
+					var off := Vector2(randf_range(-1.6, 1.6), randf_range(-1.6, 1.6))
+					_spawn_puff(cpos + off, randf_range(1.2, 2.4), Color("#ff5a1f"), true, 2.4, 0.55, off * 0.4, 2.6)
+					_spawn_puff(cpos + off, randf_range(2.0, 3.4), Color("#1e1b22"), false, 2.8, 1.05, off * 0.3, 2.1)
 			"hero_respawned":
 				_spawn_ring(ev["pos"], Color("#facc15"), 0.4, 5.2, 0.65)
 				_spawn_shards(ev["pos"], Color("#facc15"), 10, 1.2)
@@ -244,6 +292,120 @@ func ingest_events(events: Array[Dictionary]) -> void:
 				_spawn_ring(ev["pos"], ev.get("color", Color("#34d399")), 0.4, 4.6, 0.48)
 			"chain_arc":
 				_spawn_beam(ev["from"], ev["to"], ev.get("color", Color("#38bdf8")))
+
+func _race_fx_color(race_id: String, fallback: Color) -> Color:
+	match race_id:
+		"aetherian":
+			return Color("#38bdf8")
+		"pyronis":
+			return Color("#ff5a1f")
+		"cryovex":
+			return Color("#7dd3fc")
+		"sylvanora":
+			return Color("#4ade80")
+		"meridian":
+			return Color("#22d3ee")
+		"nocthral":
+			return Color("#e11d48")
+		"solari":
+			return Color("#facc15")
+		"voidborn":
+			return Color("#c026d3")
+		_:
+			return fallback
+
+func _spawn_attack_vfx(ev: Dictionary) -> void:
+	var pos: Vector2 = ev.get("pos", Vector2.ZERO)
+	var target_pos: Vector2 = ev.get("target_pos", pos)
+	var facing: float = float(ev.get("facing", 0.0))
+	var team_col: Color = ev.get("color", Color("#38bdf8"))
+	var race_id: String = str(ev.get("race_id", "aetherian"))
+	var slot: String = str(ev.get("slot", ""))
+	var is_hero: bool = bool(ev.get("is_hero", false))
+	var is_ranged: bool = bool(ev.get("is_ranged", false))
+	var style: String = str(ev.get("style", ""))
+	var splash: float = float(ev.get("splash", 0.0))
+	var passive_id: String = str(ev.get("passive_id", ""))
+	var fx_col := _race_fx_color(race_id, team_col)
+	var dir_v := target_pos - pos
+	var dir_n := dir_v.normalized() if dir_v.length_squared() > 0.001 else Vector2(sin(facing), cos(facing))
+
+	if not is_ranged:
+		# Signature Melee Crescent Slash Arc + Race Burst
+		var slash_r := 2.45 if is_hero else 1.48
+		var tilt := 0.24 if is_hero else randf_range(-0.32, 0.32)
+		_spawn_slash(pos, facing, fx_col.lerp(team_col, 0.28), slash_r, tilt, 0.20 if is_hero else 0.16)
+		if is_hero:
+			_spawn_slash(pos, facing + 0.18, Color("#fef08a") if race_id == "solari" else fx_col.lightened(0.32), slash_r * 0.86, -tilt, 0.22)
+		match race_id:
+			"pyronis":
+				_spawn_puff(pos + dir_n * 0.9, 1.05, Color("#ff5a1f"), true, 0.85, 0.24, dir_n * 2.2, 1.4)
+				_spawn_shards(target_pos, Color("#fb923c"), 3, 0.65)
+			"cryovex":
+				_spawn_puff(target_pos, 0.95, Color("#bae6fd"), true, 0.72, 0.26, dir_n * 1.1, 0.9)
+			"voidborn":
+				_spawn_slash(target_pos, facing + PI * 0.65, Color("#7c3aed"), slash_r * 0.75, -0.4, 0.18)
+			"sylvanora", "nocthral":
+				var sc := Color("#bef264") if race_id == "sylvanora" else Color("#e11d48")
+				_spawn_puff(target_pos, 0.9, sc, true, 0.82, 0.28, Vector2.ZERO, 1.0)
+			"solari":
+				_spawn_ring(target_pos, Color("#fef08a"), 0.18, 1.35 if is_hero else 0.85, 0.18)
+	else:
+		# Signature Ranged Muzzle Flash + Beams / Cones / Race Trails
+		var muzzle := pos + dir_n * (1.05 if is_hero else 0.68)
+		_spawn_puff(muzzle, 1.22, fx_col.lightened(0.28), true, 0.52, 0.14, dir_n * 1.4, 0.35)
+		if race_id == "meridian" or race_id == "solari":
+			if style == "bolt" or is_hero:
+				_spawn_beam(muzzle, target_pos, fx_col.lightened(0.2))
+		if (race_id == "pyronis" or race_id == "meridian") and (splash > 0.0 or slot == "disruptor"):
+			var cone_col := Color("#ff6a1a") if race_id == "pyronis" else Color("#22d3ee")
+			for step_i in range(1, 4):
+				var frac := float(step_i) / 3.2
+				var cpos := muzzle.lerp(target_pos, frac)
+				_spawn_puff(cpos, 1.05 + 0.15 * float(step_i), cone_col, true, 0.55 + 0.22 * float(step_i), 0.22, dir_n * 2.8, 0.6)
+		elif race_id == "cryovex":
+			_spawn_ring(muzzle, Color("#bae6fd"), 0.12, 0.65, 0.16)
+		elif race_id == "voidborn":
+			_spawn_ring(target_pos, Color("#c026d3"), 0.55, 0.12, 0.18)
+			_spawn_puff(target_pos, 1.0, Color("#7c3aed"), true, 0.68, 0.20, Vector2.ZERO, 0.5)
+
+	if passive_id != "":
+		match passive_id:
+			"radiant_flare":
+				_spawn_ring(target_pos, Color("#facc15"), 0.4, 2.8, 0.34)
+				_spawn_puff(target_pos, 1.4, Color("#fef08a"), true, 1.65, 0.32, Vector2.ZERO, 1.8)
+			"caldera_cleave":
+				_spawn_ring(target_pos, Color("#ff5a1f"), 0.3, 2.3, 0.28)
+				_spawn_puff(target_pos, 1.15, Color("#fb923c"), true, 1.25, 0.28, Vector2.ZERO, 1.5)
+			"phase_strike":
+				_spawn_slash(target_pos, facing + 0.9, Color("#e879f9"), 1.9, 0.5, 0.22)
+			"blood_hunt":
+				_spawn_shards(target_pos, Color("#e11d48"), 4, 0.9)
+
+func _spawn_hit_vfx(ev: Dictionary) -> void:
+	var hpos: Vector2 = ev["pos"]
+	var hcol: Color = ev["color"]
+	var radius := maxf(0.75, float(ev["radius"]))
+	var is_blast := str(ev.get("style", "")) == "blast"
+	var race_id := str(ev.get("race_id", ""))
+	var rcol := _race_fx_color(race_id, hcol) if race_id != "" else hcol
+	_spawn_ring(hpos, rcol, 0.2, radius, 0.30 if is_blast else 0.18)
+	_spawn_shards(hpos, rcol, 4 if is_blast else 2, 0.85 if is_blast else 0.6)
+	if is_blast or radius >= 1.5:
+		match race_id:
+			"cryovex":
+				_spawn_puff(hpos, 0.95, Color("#bae6fd"), true, 1.45, 0.34, Vector2.ZERO, 0.9)
+			"sylvanora", "nocthral":
+				var acol := Color("#4ade80") if race_id == "sylvanora" else Color("#be123c")
+				_spawn_puff(hpos, 1.0, acol, true, 1.55, 0.42, Vector2.ZERO, 1.2)
+			"pyronis":
+				_spawn_puff(hpos, 1.15, Color("#ff5a1f"), true, 1.45, 0.32, Vector2.ZERO, 1.8)
+				_spawn_puff(hpos, 1.5, Color("#292524"), false, 1.6, 0.52, Vector2.ZERO, 1.4)
+			"voidborn":
+				_spawn_ring(hpos, Color("#a855f7"), radius * 1.1, 0.15, 0.26)
+				_spawn_puff(hpos, 1.0, Color("#9333ea"), true, 1.2, 0.28, Vector2.ZERO, 0.8)
+			"meridian", "solari":
+				_spawn_puff(hpos, 1.1, rcol.lightened(0.35), true, 1.25, 0.24, Vector2.ZERO, 1.0)
 
 func _spawn_shards(pos: Vector2, col: Color, count: int, speed_scale: float) -> void:
 	if _vfx_shards.size() >= 160:
@@ -327,8 +489,8 @@ func sync_visuals(sim: GolemSim, alpha: float, dt: float, selected_ids: Dictiona
 		if _unit_nodes.has(u.id):
 			rec = _unit_nodes[u.id]
 		else:
-			var skin_id := sim.players[u.owner].hero_skin if u.is_hero else "monolith"
-			rec = _create_unit_node(u, skin_id)
+			var pl := sim.players[u.owner]
+			rec = _create_unit_node(u, pl.hero_skin if u.is_hero else "monolith", pl.race_id)
 			_unit_nodes[u.id] = rec
 
 		var root: Node3D = rec["root"]
@@ -336,16 +498,23 @@ func sync_visuals(sim: GolemSim, alpha: float, dt: float, selected_ids: Dictiona
 		var sel_ring: MeshInstance3D = rec["sel_ring"]
 
 		var p2 := u.prev_pos.lerp(u.pos, alpha)
+		rec["last_pos"] = p2
 		root.position = Vector3(p2.x, 0.12, p2.y)
 		if not u.is_structure:
 			body.rotation.y = u.facing
 			var walking := u.vel.length_squared() > 0.65
 			var walk_phase := _clock * 12.0 + float(u.id) * 0.7
-			var bob := absf(sin(walk_phase)) * 0.16 if walking else sin(_clock * 2.4 + float(u.id)) * 0.028
-			var lunge := sin((u.attack_anim / 0.22) * PI) * 0.26 if u.attack_anim > 0.0 else 0.0
+			var has_skel := bool(rec.get("has_skeletal", false))
+			var bob := 0.0 if has_skel else (absf(sin(walk_phase)) * 0.16 if walking else sin(_clock * 2.4 + float(u.id)) * 0.028)
+			var lunge_amp := 0.08 if has_skel else 0.26
+			var lunge := sin((u.attack_anim / 0.22) * PI) * lunge_amp if u.attack_anim > 0.0 else 0.0
 			body.position = Vector3(0.0, bob, lunge)
-			body.rotation.z = sin(walk_phase) * 0.08 if walking else 0.0
-			body.rotation.x = 0.09 if walking else (-0.12 * sin((u.attack_anim / 0.22) * PI) if u.attack_anim > 0.0 else 0.0)
+			if not has_skel:
+				body.rotation.z = sin(walk_phase) * 0.08 if walking else 0.0
+				body.rotation.x = 0.09 if walking else (-0.12 * sin((u.attack_anim / 0.22) * PI) if u.attack_anim > 0.0 else 0.0)
+			else:
+				body.rotation.z = 0.0
+				body.rotation.x = 0.0
 			var recoil := 1.0 + (u.flash_timer * 0.55 if u.flash_timer > 0.0 else 0.0) + (sin((u.attack_anim / 0.22) * PI) * 0.08 if u.attack_anim > 0.0 else 0.0)
 			if u.is_hero:
 				var hb := sim.players[u.owner].hero_build
@@ -370,16 +539,39 @@ func sync_visuals(sim: GolemSim, alpha: float, dt: float, selected_ids: Dictiona
 					dr.visible = false
 			var anim_p: AnimationPlayer = rec.get("anim_player", null)
 			if anim_p != null:
-				_update_anim_state(anim_p, walking, u.attack_anim > 0.0)
+				_update_anim_state(anim_p, rec.get("anim_clips", {}), walking, u.attack_anim > 0.0)
 		else:
 			var crystal: Node3D = rec["crystal"]
 			if crystal != null:
 				if u.model_key.begins_with("meridian_"):
-					# Mechanical: slow radar/turret sweep, no floating bob
 					crystal.rotation.y = sin(_clock * 0.6 + float(u.id)) * 1.1
 				else:
 					crystal.rotation.y = _clock * 1.6
 					crystal.position.y = float(rec["crystal_y"]) + sin(_clock * 2.8 + float(u.id)) * 0.22
+			# Progressive building damage: smoke (<65% HP) + fire plumes & structural shudder (<35% HP)
+			var hp_ratio := u.hp / maxf(1.0, u.max_hp)
+			var sr := u.radius
+			var h_top := 3.8 if u.kind == "core" else 2.5
+			if hp_ratio < 0.65:
+				var scd := float(rec.get("smoke_cd", 0.0)) - dt
+				if scd <= 0.0:
+					scd = 0.14 if hp_ratio < 0.35 else 0.28
+					var sx := randf_range(-sr * 0.65, sr * 0.65)
+					var sz := randf_range(-sr * 0.65, sr * 0.65)
+					_spawn_puff(p2 + Vector2(sx, sz), randf_range(h_top * 0.65, h_top + 0.6), Color("#1c191d"), false, 1.75 if u.kind == "core" else 1.25, 1.15, Vector2(0.55, 0.30), 2.5)
+				rec["smoke_cd"] = scd
+			if hp_ratio < 0.35:
+				var fcd := float(rec.get("fire_cd", 0.0)) - dt
+				if fcd <= 0.0:
+					fcd = 0.13
+					var fx := randf_range(-sr * 0.55, sr * 0.55)
+					var fz := randf_range(-sr * 0.55, sr * 0.55)
+					var fcol := Color("#ff5a1f") if randf() > 0.35 else Color("#fbbf24")
+					_spawn_puff(p2 + Vector2(fx, fz), randf_range(h_top * 0.55, h_top + 0.3), fcol, true, 1.35 if u.kind == "core" else 0.95, 0.55, Vector2.ZERO, 2.8)
+				rec["fire_cd"] = fcd
+				body.position = Vector3(sin(_clock * 46.0 + float(u.id)) * 0.08, 0.0, cos(_clock * 53.0 + float(u.id)) * 0.08)
+			else:
+				body.position = Vector3.ZERO
 
 		# Selection ring visibility
 		sel_ring.visible = selected_ids.has(u.id)
@@ -389,14 +581,50 @@ func sync_visuals(sim: GolemSim, alpha: float, dt: float, selected_ids: Dictiona
 		if primary != null:
 			primary.material_override = _flash_mat if u.flash_timer > 0.0 else rec["base_mat"]
 
-	# Cleanup dead unit visuals
+	# Transition newly dead units & collapsing structures instead of popping out instantly
 	var to_remove: Array = []
 	for uid in _unit_nodes.keys():
 		if not alive_ids.has(uid):
 			to_remove.append(uid)
 	for uid in to_remove:
-		(_unit_nodes[uid]["root"] as Node3D).queue_free()
+		var rec: Dictionary = _unit_nodes[uid]
 		_unit_nodes.erase(uid)
+		(rec["sel_ring"] as MeshInstance3D).visible = false
+		var dr_old: MeshInstance3D = rec.get("debuff_ring", null)
+		if dr_old != null:
+			dr_old.visible = false
+		if bool(rec.get("is_structure", false)):
+			var is_core := bool(rec.get("is_core", false))
+			_dying_structures.append({
+				"root": rec["root"],
+				"body": rec["body"],
+				"pos": rec.get("last_pos", Vector2.ZERO),
+				"radius": float(rec.get("radius", 1.8)),
+				"is_core": is_core,
+				"age": 0.0,
+				"dur": 1.65 if is_core else 1.35,
+				"tilt_dir": randf_range(0.0, TAU),
+				"stage": 0,
+			})
+		else:
+			var ap_dead: AnimationPlayer = rec.get("anim_player", null)
+			var clips_dead: Dictionary = rec.get("anim_clips", {})
+			var death_clip := str(clips_dead.get("death", ""))
+			var has_death := (ap_dead != null and death_clip != "")
+			if has_death:
+				var d_anim := ap_dead.get_animation(death_clip)
+				if d_anim != null:
+					d_anim.loop_mode = Animation.LOOP_NONE
+				ap_dead.play(death_clip, 0.10)
+			_dying_units.append({
+				"root": rec["root"],
+				"body": rec["body"],
+				"age": 0.0,
+				"dur": 1.05 if has_death else 0.92,
+				"has_death_clip": has_death,
+				"start_rot_x": (rec["body"] as Node3D).rotation.x,
+				"fall_side": 1.0 if (int(uid) % 2 == 0) else -1.0,
+			})
 
 	# Sync projectiles
 	var alive_projs := {}
@@ -461,6 +689,39 @@ func sync_visuals(sim: GolemSim, alpha: float, dt: float, selected_ids: Dictiona
 			var mat: StandardMaterial3D = v["mat"]
 			mat.albedo_color.a = 1.0 - t
 
+	# Animate melee crescent slash arcs
+	for i in range(_vfx_slashes.size() - 1, -1, -1):
+		var sl := _vfx_slashes[i]
+		sl["age"] = float(sl["age"]) + dt
+		var t := float(sl["age"]) / float(sl["dur"])
+		var snode: Node3D = sl["node"]
+		if t >= 1.0:
+			snode.queue_free()
+			_vfx_slashes.remove_at(i)
+		else:
+			var sc := float(sl["base_sc"]) * (0.72 + t * 0.52)
+			snode.scale = Vector3(sc, sc, sc)
+			snode.rotation.y = float(sl["start_yaw"]) + lerpf(-0.65, 0.85, t)
+			var smat: StandardMaterial3D = sl["mat"]
+			smat.albedo_color.a = (1.0 - t) * 0.92
+
+	# Animate smoke, fire, frost & spore puffs
+	for i in range(_vfx_puffs.size() - 1, -1, -1):
+		var pf := _vfx_puffs[i]
+		pf["age"] = float(pf["age"]) + dt
+		var t := float(pf["age"]) / float(pf["dur"])
+		var pnode: Node3D = pf["node"]
+		if t >= 1.0:
+			pnode.queue_free()
+			_vfx_puffs.remove_at(i)
+		else:
+			var vel: Vector3 = pf["vel"]
+			pnode.position += vel * dt
+			var sc := lerpf(float(pf["base_sc"]) * 0.65, float(pf["base_sc"]) * 1.85, t)
+			pnode.scale = Vector3(sc, sc * 0.92, sc)
+			var pmat: StandardMaterial3D = pf["mat"]
+			pmat.albedo_color.a = (1.0 - t * t) * float(pf["base_alpha"])
+
 	# Animate flying debris & impact spark shards
 	for i in range(_vfx_shards.size() - 1, -1, -1):
 		var sh := _vfx_shards[i]
@@ -484,7 +745,68 @@ func sync_visuals(sim: GolemSim, alpha: float, dt: float, selected_ids: Dictiona
 			var sc: float = float(sh["base_sc"]) * (1.0 - t * t)
 			node.scale = Vector3(sc, sc, sc)
 
-func _create_unit_node(u: GolemSim.UnitData, skin_id: String = "monolith") -> Dictionary:
+	# Animate unit death transitions (baked death clip or tip & sink)
+	for i in range(_dying_units.size() - 1, -1, -1):
+		var du := _dying_units[i]
+		du["age"] = float(du["age"]) + dt
+		var t := float(du["age"]) / float(du["dur"])
+		var root: Node3D = du["root"]
+		if t >= 1.0:
+			root.queue_free()
+			_dying_units.remove_at(i)
+		else:
+			var body: Node3D = du["body"]
+			if not bool(du["has_death_clip"]):
+				var fall_t := clampf(t / 0.42, 0.0, 1.0)
+				body.rotation.x = float(du["start_rot_x"]) - fall_t * 1.42
+				body.rotation.z = fall_t * 0.28 * float(du["fall_side"])
+			var sink_t := clampf((t - 0.45) / 0.55, 0.0, 1.0)
+			body.position.y = -sink_t * 0.95
+			var sc_f := 1.0 - clampf((t - 0.72) / 0.28, 0.0, 1.0) * 0.45
+			root.scale = Vector3(sc_f, sc_f, sc_f)
+
+	# Animate multi-stage building tilt, secondary blasts, collapse & scorched craters
+	for i in range(_dying_structures.size() - 1, -1, -1):
+		var ds := _dying_structures[i]
+		ds["age"] = float(ds["age"]) + dt
+		var t := float(ds["age"]) / float(ds["dur"])
+		var root: Node3D = ds["root"]
+		var pos: Vector2 = ds["pos"]
+		var rad := float(ds["radius"])
+		var stage := int(ds["stage"])
+		if t >= 0.32 and stage < 1:
+			ds["stage"] = 1
+			_spawn_puff(pos + Vector2(randf_range(-0.9, 0.9), randf_range(-0.9, 0.9)), 1.5, Color("#ff6a1a"), true, rad * 0.95, 0.45, Vector2.ZERO, 2.2)
+			_spawn_shards(pos, Color("#fb923c"), 6, 1.15)
+		elif t >= 0.68 and stage < 2:
+			ds["stage"] = 2
+			_spawn_ring(pos, Color("#ff5a1f"), 0.4, rad * 2.2, 0.48)
+			_spawn_puff(pos, 1.8, Color("#262228"), false, rad * 1.25, 0.95, Vector2(0.3, 0.2), 1.9)
+		if t >= 1.0:
+			_spawn_crater(pos, rad * 1.15)
+			root.queue_free()
+			_dying_structures.remove_at(i)
+		else:
+			var body: Node3D = ds["body"]
+			var tilt_a := float(ds["tilt_dir"])
+			var shake := (1.0 - t) * 0.14
+			body.position = Vector3(sin(_clock * 54.0) * shake, -t * t * (3.6 if bool(ds["is_core"]) else 2.5), cos(_clock * 49.0) * shake)
+			body.rotation.x = cos(tilt_a) * t * 0.34
+			body.rotation.z = sin(tilt_a) * t * 0.34
+
+	# Slowly fade older scorched craters
+	for i in range(_craters.size() - 1, -1, -1):
+		var cr := _craters[i]
+		cr["age"] = float(cr["age"]) + dt
+		var t := float(cr["age"]) / float(cr["dur"])
+		if t >= 1.0:
+			(cr["node"] as Node3D).queue_free()
+			_craters.remove_at(i)
+		elif t > 0.7:
+			var cmat: StandardMaterial3D = cr["mat"]
+			cmat.albedo_color.a = (1.0 - (t - 0.7) / 0.3) * 0.85
+
+func _create_unit_node(u: GolemSim.UnitData, skin_id: String = "monolith", race_id: String = "aetherian") -> Dictionary:
 	var root := Node3D.new()
 	var body := Node3D.new()
 	root.add_child(body)
@@ -496,6 +818,8 @@ func _create_unit_node(u: GolemSim.UnitData, skin_id: String = "monolith") -> Di
 	var crystal: Node3D = null
 	var crystal_y := 0.0
 	var anim_player: AnimationPlayer = null
+	var anim_clips: Dictionary = {}
+	var has_skeletal := false
 
 	# Always-on team-color base ring under every combat unit (Gold halo ring for Hero Golems!)
 	if not u.is_structure:
@@ -549,7 +873,18 @@ func _create_unit_node(u: GolemSim.UnitData, skin_id: String = "monolith") -> Di
 	if _custom_scenes.has(mkey):
 		var inst: Node3D = (_custom_scenes[mkey] as PackedScene).instantiate()
 		_apply_team_materials_recursive(inst, raw_key, u.owner, armor_mat, team_mat, FactionData.PLAYER_COLORS[u.owner]["color"], skin_id)
-		anim_player = _start_embedded_anim(inst)
+		anim_player = _find_anim_player(inst)
+		if anim_player != null:
+			var resolved := _resolve_anim_clips(anim_player)
+			anim_clips = resolved["clips"]
+			has_skeletal = bool(resolved["has_skeletal"])
+			var start_clip := str(anim_clips.get("idle", ""))
+			if start_clip != "":
+				anim_player.play(start_clip)
+			elif has_skeletal:
+				var alist := anim_player.get_animation_list()
+				if alist.size() > 0:
+					anim_player.play(alist[0])
 		body.add_child(inst)
 	else:
 		if u.is_hero:
@@ -771,7 +1106,17 @@ func _create_unit_node(u: GolemSim.UnitData, skin_id: String = "monolith") -> Di
 		"evo_crown": null,
 		"evo_titan": null,
 		"anim_player": anim_player,
+		"anim_clips": anim_clips,
+		"has_skeletal": has_skeletal,
 		"debuff_ring": debuff_ring,
+		"is_structure": u.is_structure,
+		"is_core": u.kind == "core",
+		"is_hero": u.is_hero,
+		"radius": u.radius,
+		"race_id": race_id,
+		"last_pos": u.pos,
+		"smoke_cd": randf_range(0.0, 0.25),
+		"fire_cd": randf_range(0.0, 0.15),
 	}
 
 func _sync_hero_evolutions(rec: Dictionary, owner_id: int, hb: GolemSim.HeroBuild) -> void:
@@ -865,49 +1210,191 @@ func _sync_hero_evolutions(rec: Dictionary, owner_id: int, hb: GolemSim.HeroBuil
 		var pulse := 1.0 + sin(_clock * 4.2) * 0.06
 		evo_auras.scale = Vector3(pulse, 1.0, pulse)
 
-func _start_embedded_anim(node: Node) -> AnimationPlayer:
+func _build_crescent_slash_mesh() -> ArrayMesh:
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var segs := 14
+	var span := deg_to_rad(140.0)
+	for i in range(segs):
+		var t0 := float(i) / float(segs)
+		var t1 := float(i + 1) / float(segs)
+		var a0 := (t0 - 0.5) * span
+		var a1 := (t1 - 0.5) * span
+		var w0 := sin(t0 * PI) * 0.34
+		var w1 := sin(t1 * PI) * 0.34
+		var r_out := 1.0
+		var r_in0 := r_out - w0
+		var r_in1 := r_out - w1
+		var p_out0 := Vector3(sin(a0) * r_out, 0.0, cos(a0) * r_out)
+		var p_out1 := Vector3(sin(a1) * r_out, 0.0, cos(a1) * r_out)
+		var p_in0 := Vector3(sin(a0) * r_in0, 0.0, cos(a0) * r_in0)
+		var p_in1 := Vector3(sin(a1) * r_in1, 0.0, cos(a1) * r_in1)
+		st.set_normal(Vector3.UP)
+		st.add_vertex(p_in0)
+		st.set_normal(Vector3.UP)
+		st.add_vertex(p_out0)
+		st.set_normal(Vector3.UP)
+		st.add_vertex(p_out1)
+		st.set_normal(Vector3.UP)
+		st.add_vertex(p_in0)
+		st.set_normal(Vector3.UP)
+		st.add_vertex(p_out1)
+		st.set_normal(Vector3.UP)
+		st.add_vertex(p_in1)
+	return st.commit()
+
+func _spawn_slash(pos: Vector2, facing: float, col: Color, radius: float, tilt: float, dur: float) -> void:
+	if _vfx_slashes.size() >= 48:
+		return
+	var mat := StandardMaterial3D.new()
+	mat.albedo_color = Color(col.lightened(0.25).r, col.lightened(0.25).g, col.lightened(0.25).b, 0.92)
+	mat.emission_enabled = true
+	mat.emission = col
+	mat.emission_energy_multiplier = 3.0
+	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+
+	var m := MeshInstance3D.new()
+	m.mesh = _slash_mesh
+	m.material_override = mat
+	m.position = Vector3(pos.x, 1.08, pos.y)
+	m.rotation = Vector3(tilt * 0.45, facing - 0.65, tilt)
+	m.scale = Vector3(radius * 0.72, radius * 0.72, radius * 0.72)
+	add_child(m)
+	_vfx_slashes.append({
+		"node": m, "mat": mat, "start_yaw": facing, "base_sc": radius, "age": 0.0, "dur": dur,
+	})
+
+func _spawn_puff(pos: Vector2, y_h: float, col: Color, emissive: bool, radius: float, dur: float, drift_xz: Vector2, rise_y: float) -> void:
+	if _vfx_puffs.size() >= 110:
+		return
+	var mat := StandardMaterial3D.new()
+	var alpha := 0.84 if emissive else 0.78
+	mat.albedo_color = Color(col.r, col.g, col.b, alpha)
+	if emissive:
+		mat.emission_enabled = true
+		mat.emission = col
+		mat.emission_energy_multiplier = 2.6
+	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+
+	var m := MeshInstance3D.new()
+	m.mesh = _puff_mesh
+	m.material_override = mat
+	m.position = Vector3(pos.x, y_h, pos.y)
+	m.rotation = Vector3(randf_range(0.0, TAU), randf_range(0.0, TAU), 0.0)
+	m.scale = Vector3(radius * 0.65, radius * 0.65, radius * 0.65)
+	add_child(m)
+	_vfx_puffs.append({
+		"node": m, "mat": mat, "vel": Vector3(drift_xz.x, rise_y, drift_xz.y),
+		"base_sc": radius, "base_alpha": alpha, "age": 0.0, "dur": dur,
+	})
+
+func _spawn_crater(pos: Vector2, radius: float) -> void:
+	while _craters.size() >= 28:
+		(_craters[0]["node"] as Node3D).queue_free()
+		_craters.remove_at(0)
+	var holder := Node3D.new()
+	holder.position = Vector3(pos.x, 0.24, pos.y)
+	var mat := StandardMaterial3D.new()
+	mat.albedo_color = Color(0.06, 0.05, 0.07, 0.92)
+	mat.roughness = 0.96
+	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	var m := MeshInstance3D.new()
+	m.mesh = _crater_mesh
+	m.material_override = mat
+	m.scale = Vector3(radius, 1.0, radius)
+	holder.add_child(m)
+	var ember := MeshInstance3D.new()
+	ember.mesh = _crater_mesh
+	var emat := StandardMaterial3D.new()
+	emat.albedo_color = Color("#ea580c")
+	emat.emission_enabled = true
+	emat.emission = Color("#ff5a1f")
+	emat.emission_energy_multiplier = 1.6
+	emat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	emat.albedo_color.a = 0.72
+	ember.material_override = emat
+	ember.position.y = 0.02
+	ember.scale = Vector3(radius * 0.42, 1.0, radius * 0.42)
+	holder.add_child(ember)
+	add_child(holder)
+	_craters.append({"node": holder, "mat": mat, "age": 0.0, "dur": 26.0})
+
+func _find_anim_player(node: Node) -> AnimationPlayer:
 	if node is AnimationPlayer:
-		var ap := node as AnimationPlayer
-		var list := ap.get_animation_list()
-		if list.size() > 1:
-			ap.play(list[0])
-		return ap
+		return node as AnimationPlayer
 	for child in node.get_children():
-		var found := _start_embedded_anim(child)
+		var found := _find_anim_player(child)
 		if found != null:
 			return found
 	return null
 
-func _update_anim_state(ap: AnimationPlayer, walking: bool, attacking: bool) -> void:
+func _resolve_anim_clips(ap: AnimationPlayer) -> Dictionary:
+	var list := ap.get_animation_list()
+	var clips := {}
+	var valid_count := 0
+	for a_raw in list:
+		var an := str(a_raw)
+		if an == "RESET":
+			continue
+		valid_count += 1
+		var low := an.to_lower()
+		var anim_res := ap.get_animation(an)
+		if "death" in low or "die" in low or "dead" in low or "fall" in low:
+			if not clips.has("death"):
+				clips["death"] = an
+			if anim_res != null:
+				anim_res.loop_mode = Animation.LOOP_NONE
+		elif "attack" in low or "slash" in low or "punch" in low or "cast" in low or "shoot" in low or "strike" in low:
+			if not clips.has("attack"):
+				clips["attack"] = an
+			if anim_res != null:
+				anim_res.loop_mode = Animation.LOOP_NONE
+		elif "walk" in low or "run" in low or "move" in low:
+			if not clips.has("walk"):
+				clips["walk"] = an
+			if anim_res != null:
+				anim_res.loop_mode = Animation.LOOP_LINEAR
+		elif "idle" in low or "stand" in low or "breath" in low:
+			if not clips.has("idle"):
+				clips["idle"] = an
+			if anim_res != null:
+				anim_res.loop_mode = Animation.LOOP_LINEAR
+	var has_skeletal := valid_count > 1 or clips.has("idle") or clips.has("walk")
+	return {"clips": clips, "has_skeletal": has_skeletal}
+
+func _update_anim_state(ap: AnimationPlayer, clips: Dictionary, walking: bool, attacking: bool) -> void:
 	var list := ap.get_animation_list()
 	if list.is_empty():
 		return
-	if list.size() == 1:
-		var anim_name := str(list[0])
+	if clips.is_empty():
+		var fallback := str(list[0])
+		if fallback == "RESET" and list.size() > 1:
+			fallback = str(list[1])
 		if walking:
-			var a := ap.get_animation(anim_name)
+			var a := ap.get_animation(fallback)
 			if a != null:
 				a.loop_mode = Animation.LOOP_LINEAR
-			if ap.current_animation != anim_name or not ap.is_playing():
-				ap.play(anim_name)
+			if ap.current_animation != fallback or not ap.is_playing():
+				ap.play(fallback)
 		elif ap.is_playing():
 			ap.pause()
 		return
 	var target_name := ""
-	for a_raw in list:
-		var an := str(a_raw)
-		var low := an.to_lower()
-		if attacking and ("attack" in low or "slash" in low or "punch" in low):
-			target_name = an
-			break
-		if walking and ("walk" in low or "run" in low):
-			target_name = an
-			break
-		if not walking and not attacking and "idle" in low:
-			target_name = an
-			break
+	if attacking and clips.has("attack"):
+		target_name = str(clips["attack"])
+	elif walking and clips.has("walk"):
+		target_name = str(clips["walk"])
+	elif not walking and not attacking and clips.has("idle"):
+		target_name = str(clips["idle"])
+	elif clips.has("walk") and walking:
+		target_name = str(clips["walk"])
+	elif clips.has("idle"):
+		target_name = str(clips["idle"])
+	elif clips.has("walk"):
+		target_name = str(clips["walk"])
 	if target_name != "" and ap.current_animation != target_name:
-		ap.play(target_name)
+		ap.play(target_name, 0.14)
 
 func _apply_team_materials_recursive(node: Node, kind: String, owner_id: int, armor_mat: Material, glow_mat: Material, team_col: Color, skin_id: String = "monolith") -> void:
 	if node is MeshInstance3D:

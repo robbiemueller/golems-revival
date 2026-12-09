@@ -129,6 +129,7 @@ class ProjectileData:
 	var splash: float
 	var color: Color
 	var style: String
+	var race_id: String = "aetherian"
 	var alive: bool = true
 
 class PlayerData:
@@ -972,44 +973,93 @@ func _update_units() -> void:
 		if u.order == "move":
 			var d := u.pos.distance_to(u.target_pos)
 			if d > 1.8:
-				desired = map.steer_around_pillars(u.pos, u.target_pos)
-				throttle = clampf((d - 1.4) / 2.2, 0.25, 1.0)
-				wants_move = true
+				var crowded_arrived := false
+				if d < 4.6:
+					grid.query_radius(u.pos, u.radius * 3.0, _scratch_neighbors)
+					var allies_at_goal := 0
+					for o_raw in _scratch_neighbors:
+						var o: UnitData = o_raw
+						if o.id != u.id and o.team == u.team and not o.is_structure and o.order == "idle":
+							allies_at_goal += 1
+					if allies_at_goal >= 3:
+						crowded_arrived = true
+				if crowded_arrived:
+					u.order = "idle"
+				else:
+					desired = map.steer_around_pillars(u.pos, u.target_pos)
+					throttle = clampf((d - 1.4) / 2.2, 0.25, 1.0)
+					wants_move = true
 			else:
 				u.order = "idle"
 		elif target != null and not in_range and u.order != "hold":
-			desired = (target.pos - u.pos).normalized()
+			desired = map.steer_around_pillars(u.pos, target.pos)
+			if u.attack_range <= 2.4:
+				# Deterministic melee surround arc around targets so squads wrap cleanly
+				grid.query_radius(u.pos, u.radius * 2.8, _scratch_neighbors)
+				var blocked_front := false
+				for f_raw in _scratch_neighbors:
+					var f_u: UnitData = f_raw
+					if f_u.id != u.id and f_u.team == u.team and not f_u.is_structure:
+						if (f_u.pos - u.pos).dot(desired) > u.radius * 0.65:
+							blocked_front = true
+							break
+				if blocked_front:
+					var perp := Vector2(-desired.y, desired.x) * (1.0 if (u.id % 2 == 0) else -1.0)
+					desired = (desired + perp * 0.72).normalized()
 			wants_move = true
 		elif u.order == "attack_move" and not in_range:
 			var d := u.pos.distance_to(u.target_pos)
 			if d > 2.8:
-				desired = map.steer_around_pillars(u.pos, u.target_pos)
-				throttle = clampf((d - 2.2) / 2.5, 0.25, 1.0)
-				wants_move = true
+				var crowded_am := false
+				if d < 5.0:
+					grid.query_radius(u.pos, u.radius * 3.0, _scratch_neighbors)
+					var am_allies := 0
+					for o_raw in _scratch_neighbors:
+						var o: UnitData = o_raw
+						if o.id != u.id and o.team == u.team and not o.is_structure and o.order == "idle":
+							am_allies += 1
+					if am_allies >= 3:
+						crowded_am = true
+				if crowded_am:
+					u.order = "idle"
+				else:
+					desired = map.steer_around_pillars(u.pos, u.target_pos)
+					throttle = clampf((d - 2.2) / 2.5, 0.25, 1.0)
+					wants_move = true
 			else:
 				u.order = "idle"
 
 		var sep := Vector2.ZERO
-		grid.query_radius(u.pos, u.radius * 2.2, _scratch_neighbors)
+		var slide := Vector2.ZERO
+		var is_ranged_mover := (u.attack_range > 2.4 and wants_move)
+		grid.query_radius(u.pos, u.radius * 2.6 if is_ranged_mover else u.radius * 2.2, _scratch_neighbors)
 		for other_raw in _scratch_neighbors:
 			var other: UnitData = other_raw
 			if other.id == u.id:
 				continue
 			var diff: Vector2 = u.pos - other.pos
-			var min_d: float = u.radius + other.radius + 0.14
+			var pad := 0.34 if (is_ranged_mover and not other.is_structure) else 0.14
+			var min_d: float = u.radius + other.radius + pad
 			var d_sq: float = diff.length_squared()
 			if d_sq < min_d * min_d:
 				var dist: float = sqrt(d_sq)
 				var push: float = (min_d - dist) / min_d
 				if dist > 0.001:
-					var w: float = 2.2 if other.is_structure else 0.85
-					sep += (diff / dist) * (push * w)
+					var away: Vector2 = diff / dist
+					var w: float = 2.4 if other.is_structure else 0.90
+					sep += away * (push * w)
+					if other.is_structure and wants_move:
+						var tang := Vector2(-away.y, away.x)
+						if tang.dot(desired) < 0.0:
+							tang = -tang
+						slide += tang * (push * 0.95)
 				else:
 					sep += Vector2(float((u.id % 5) - 2) * 0.15, float(((u.id >> 2) % 5) - 2) * 0.15)
 
 		var eff_speed := u.move_speed * (0.82 if u.slow_timer > 0.0 else 1.0)
-		var sep_scale := 2.4 if wants_move else 1.3
-		var target_vel := (desired * (eff_speed * throttle) if wants_move else Vector2.ZERO) + sep * sep_scale
+		var sep_scale := 0.25 if in_range else (2.4 if wants_move else 1.3)
+		var move_dir := (desired + slide).normalized() if (wants_move and (desired + slide).length_squared() > 0.001) else desired
+		var target_vel := (move_dir * (eff_speed * throttle) if wants_move else Vector2.ZERO) + sep * sep_scale
 		if target_vel.length() > eff_speed:
 			target_vel = target_vel.normalized() * eff_speed
 
@@ -1030,6 +1080,7 @@ func _perform_attack(attacker: UnitData, target: UnitData) -> void:
 
 	# Hero Golem Crit, Hero/Core Slayer & Race Deity Signature Attack Passives!
 	var eff_splash := attacker.splash
+	var passive_triggered := ""
 	if attacker.is_hero:
 		attacker.hit_counter += 1
 		var hb := owner_p.hero_build
@@ -1040,13 +1091,17 @@ func _perform_attack(attacker: UnitData, target: UnitData) -> void:
 			dmg *= (1.0 + hb.hero_slayer)
 		if d_passive == "blood_hunt" and target.hp < target.max_hp * 0.45:
 			dmg *= 1.15
+			passive_triggered = "blood_hunt"
 		elif d_passive == "phase_strike" and target.max_hp >= 220.0:
 			dmg *= 1.15
+			passive_triggered = "phase_strike"
 		elif d_passive == "radiant_flare" and attacker.hit_counter % 4 == 0:
 			eff_splash = maxf(eff_splash, 2.2)
 			dmg *= 1.40
+			passive_triggered = "radiant_flare"
 		elif d_passive == "caldera_cleave":
 			eff_splash = maxf(eff_splash, 1.8)
+			passive_triggered = "caldera_cleave"
 		# If Prism Lance gave ranged attacks to Hero, fire glowing plasma bolts!
 		if attacker.attack_range >= 3.5:
 			proj_style = "plasma"
@@ -1054,6 +1109,14 @@ func _perform_attack(attacker: UnitData, target: UnitData) -> void:
 		# Auto-trigger Chain Lightning bounce on every 3rd hit (or every hit at 5+ chains!)
 		if hb.chain_count > 0 and (hb.chain_count >= 5 or attacker.hit_counter % 3 == 0):
 			_trigger_chain_lightning(attacker, target, dmg * 0.65, hb.chain_count, owner_p)
+
+	_events.append({
+		"type": "attack_fx", "pos": attacker.pos, "target_pos": target.pos,
+		"facing": attacker.facing, "color": owner_p.color,
+		"race_id": owner_p.race_id, "slot": attacker.kind,
+		"is_hero": attacker.is_hero, "is_ranged": proj_style != "",
+		"style": proj_style, "splash": eff_splash, "passive_id": passive_triggered,
+	})
 
 	if proj_style != "":
 		var proj := ProjectileData.new()
@@ -1072,6 +1135,7 @@ func _perform_attack(attacker: UnitData, target: UnitData) -> void:
 		proj.splash = eff_splash
 		proj.color = owner_p.color
 		proj.style = proj_style
+		proj.race_id = owner_p.race_id
 		projectiles.append(proj)
 	else:
 		var rps_mult := FactionData.get_rps_multiplier(attacker.rps_role, target.rps_role)
@@ -1153,7 +1217,7 @@ func _update_projectiles() -> void:
 					_apply_damage(v, p.damage * falloff * rm, owner_p, hero_src)
 				_events.append({
 					"type": "hit", "pos": p.pos, "color": p.color,
-					"radius": p.splash, "style": "blast",
+					"radius": p.splash, "style": "blast", "race_id": p.race_id,
 				})
 			elif t_unit and t_unit.alive:
 				var rm := FactionData.get_rps_multiplier(p.attacker_role, t_unit.rps_role)
@@ -1165,7 +1229,7 @@ func _update_projectiles() -> void:
 					})
 				_events.append({
 					"type": "hit", "pos": t_unit.pos, "color": p.color,
-					"radius": 0.65, "style": "spark",
+					"radius": 0.65, "style": "spark", "race_id": p.race_id,
 				})
 		else:
 			p.pos += (delta / dist) * step_d
@@ -1231,9 +1295,9 @@ func _on_unit_killed(victim: UnitData, killer: PlayerData) -> void:
 	var vp := players[victim.owner]
 	vp.deaths += 1
 	_events.append({
-		"type": "unit_died", "pos": victim.pos, "color": vp.color,
+		"type": "unit_died", "unit_id": victim.id, "pos": victim.pos, "color": vp.color,
 		"radius": victim.radius, "is_structure": victim.is_structure, "is_hero": victim.is_hero,
-		"race_id": vp.race_id,
+		"race_id": vp.race_id, "kind": victim.kind, "model_key": victim.model_key, "facing": victim.facing,
 	})
 
 	# Volatile Martyrs proc when an ally dies near their Hero Golem!
