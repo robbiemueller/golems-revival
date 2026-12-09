@@ -5,6 +5,7 @@ signal start_match_requested(config: Dictionary)
 signal preview_map_requested(map_id: String, race_id: String)
 signal watch_replay_requested
 signal mute_toggled
+signal settings_requested
 
 var profile: PlayerProfile
 var net_session: NetSession
@@ -491,6 +492,18 @@ func _build_left_nav_rail() -> PanelContainer:
 		DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_WINDOWED if is_fs else DisplayServer.WINDOW_MODE_FULLSCREEN)
 	)
 	util_h.add_child(fs_b)
+
+	var cfg_b := Button.new()
+	cfg_b.text = "SET"
+	cfg_b.tooltip_text = "Controls & Display Settings"
+	cfg_b.custom_minimum_size = Vector2(44, 34)
+	cfg_b.add_theme_font_size_override("font_size", 10)
+	UiTheme.apply_button(cfg_b, "ghost", UiTheme.GOLD)
+	cfg_b.pressed.connect(func():
+		_play_click()
+		settings_requested.emit()
+	)
+	util_h.add_child(cfg_b)
 
 	var quit_b := Button.new()
 	quit_b.text = "QUIT"

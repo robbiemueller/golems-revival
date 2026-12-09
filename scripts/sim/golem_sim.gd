@@ -101,6 +101,8 @@ class UnitData:
 	var order: String = "idle"
 	var target_id: int = -1
 	var target_pos: Vector2 = Vector2.ZERO
+	var patrol_origin: Vector2 = Vector2.ZERO
+	var order_queue: Array[Dictionary] = []
 	var flash_timer: float = 0.0
 	var attack_anim: float = 0.0
 	var hit_counter: int = 0
@@ -234,6 +236,7 @@ var _next_id: int = 1
 var _cmd_queue: Array[Dictionary] = []
 var _events: Array[Dictionary] = []
 var _scratch_neighbors: Array = []
+var _last_alert_tick: Dictionary = {}
 
 func _init(config: Dictionary = {}) -> void:
 	rng.seed = int(config.get("seed", 1337))
@@ -706,6 +709,34 @@ func _apply_hero_auras_and_pulses() -> void:
 					"radius": 9.5, "style": "blast",
 				})
 
+func _apply_order_dict(u: UnitData, od: Dictionary) -> void:
+	u.order = str(od.get("order", "idle"))
+	u.target_pos = od.get("pos", u.pos)
+	u.target_id = int(od.get("target_id", -1))
+	u.patrol_origin = od.get("patrol_origin", u.pos)
+
+func _pop_next_order(u: UnitData) -> bool:
+	if u.order_queue.is_empty():
+		return false
+	var next_od: Dictionary = u.order_queue.pop_front()
+	_apply_order_dict(u, next_od)
+	return true
+
+func _queue_or_apply_order(u: UnitData, od: Dictionary, queue: bool) -> void:
+	if queue and u.order != "idle" and u.order != "hold":
+		if u.order_queue.size() < 16:
+			var q_od := od.duplicate(true)
+			if str(q_od.get("order", "")) == "patrol":
+				var prev_pos: Vector2 = u.target_pos if u.order_queue.is_empty() else u.order_queue[-1].get("pos", u.pos)
+				q_od["patrol_origin"] = prev_pos
+			u.order_queue.append(q_od)
+	else:
+		u.order_queue.clear()
+		var d := od.duplicate(true)
+		if str(d.get("order", "")) == "patrol":
+			d["patrol_origin"] = u.pos
+		_apply_order_dict(u, d)
+
 func _process_commands() -> void:
 	for cmd in _cmd_queue:
 		if not is_replay:
@@ -736,45 +767,52 @@ func _process_commands() -> void:
 				p.rally_pos = map.clamp_to_arena(cmd["pos"])
 			"move":
 				var tpos := map.clamp_to_arena(cmd["pos"])
+				var is_q := bool(cmd.get("queue", false))
 				for uid in cmd["unit_ids"]:
 					var u := get_unit(uid)
 					if u and u.alive and u.owner == pid and not u.is_structure:
-						u.order = "move"
-						u.target_id = -1
-						u.target_pos = tpos
+						_queue_or_apply_order(u, {"order": "move", "pos": tpos, "target_id": -1}, is_q)
 			"attack_move":
 				var tpos := map.clamp_to_arena(cmd["pos"])
+				var is_q := bool(cmd.get("queue", false))
 				for uid in cmd["unit_ids"]:
 					var u := get_unit(uid)
 					if u and u.alive and u.owner == pid and not u.is_structure:
-						u.order = "attack_move"
-						u.target_id = -1
-						u.target_pos = tpos
+						_queue_or_apply_order(u, {"order": "attack_move", "pos": tpos, "target_id": -1}, is_q)
 			"attack_unit":
 				var target := get_unit(cmd["target_id"])
+				var is_q := bool(cmd.get("queue", false))
 				if target and target.alive and target.team != p.team:
 					for uid in cmd["unit_ids"]:
 						var u := get_unit(uid)
 						if u and u.alive and u.owner == pid and not u.is_structure:
-							u.order = "attack_unit"
-							u.target_id = target.id
-							u.target_pos = target.pos
+							_queue_or_apply_order(u, {"order": "attack_unit", "pos": target.pos, "target_id": target.id}, is_q)
+			"patrol":
+				var tpos := map.clamp_to_arena(cmd["pos"])
+				var is_q := bool(cmd.get("queue", false))
+				for uid in cmd["unit_ids"]:
+					var u := get_unit(uid)
+					if u and u.alive and u.owner == pid and not u.is_structure:
+						_queue_or_apply_order(u, {"order": "patrol", "pos": tpos, "target_id": -1}, is_q)
 			"stop":
 				for uid in cmd["unit_ids"]:
 					var u := get_unit(uid)
 					if u and u.alive and u.owner == pid and not u.is_structure:
+						u.order_queue.clear()
 						u.order = "idle"
 						u.target_id = -1
 			"hold":
 				for uid in cmd["unit_ids"]:
 					var u := get_unit(uid)
 					if u and u.alive and u.owner == pid and not u.is_structure:
+						u.order_queue.clear()
 						u.order = "hold"
 						u.target_id = -1
 			"mass_attack":
 				var tpos := map.clamp_to_arena(cmd["pos"])
 				for u in units:
 					if u.alive and u.owner == pid and not u.is_structure:
+						u.order_queue.clear()
 						u.order = "attack_move"
 						u.target_id = -1
 						u.target_pos = tpos + Vector2(rng.randf_range(-2.2, 2.2), rng.randf_range(-2.2, 2.2))
@@ -943,6 +981,9 @@ func _update_units() -> void:
 				u.target_id = -1
 
 		if target == null and u.order != "move":
+			if u.order == "attack_unit":
+				if not _pop_next_order(u):
+					u.order = "idle"
 			var search_r := u.attack_range + 1.0 if (u.is_structure or u.order == "hold") else maxf(AGGRO_RANGE, u.attack_range + 2.5)
 			target = grid.find_nearest_enemy(u.pos, u.team, search_r)
 			if target:
@@ -984,13 +1025,15 @@ func _update_units() -> void:
 					if allies_at_goal >= 3:
 						crowded_arrived = true
 				if crowded_arrived:
-					u.order = "idle"
+					if not _pop_next_order(u):
+						u.order = "idle"
 				else:
 					desired = map.steer_around_pillars(u.pos, u.target_pos)
 					throttle = clampf((d - 1.4) / 2.2, 0.25, 1.0)
 					wants_move = true
 			else:
-				u.order = "idle"
+				if not _pop_next_order(u):
+					u.order = "idle"
 		elif target != null and not in_range and u.order != "hold":
 			desired = map.steer_around_pillars(u.pos, target.pos)
 			if u.attack_range <= 2.4:
@@ -1021,13 +1064,22 @@ func _update_units() -> void:
 					if am_allies >= 3:
 						crowded_am = true
 				if crowded_am:
-					u.order = "idle"
+					if not _pop_next_order(u):
+						u.order = "idle"
 				else:
 					desired = map.steer_around_pillars(u.pos, u.target_pos)
 					throttle = clampf((d - 2.2) / 2.5, 0.25, 1.0)
 					wants_move = true
 			else:
-				u.order = "idle"
+				if not _pop_next_order(u):
+					u.order = "idle"
+		elif u.order == "patrol" and not in_range:
+			if u.pos.distance_to(u.target_pos) <= 2.2:
+				var tmp := u.patrol_origin
+				u.patrol_origin = u.target_pos
+				u.target_pos = tmp
+			desired = map.steer_around_pillars(u.pos, u.target_pos)
+			wants_move = true
 
 		var sep := Vector2.ZERO
 		var slide := Vector2.ZERO
@@ -1256,6 +1308,12 @@ func _apply_damage(victim: UnitData, raw_dmg: float, attacker: PlayerData, attac
 	attacker.damage_dealt += dmg
 	victim.flash_timer = 0.14
 	victim.shield_regen_delay = 4.5
+	if (victim.is_structure or victim.is_hero) and tick - int(_last_alert_tick.get(victim.owner, -999)) >= 60:
+		_last_alert_tick[victim.owner] = tick
+		_events.append({
+			"type": "under_attack", "player_id": victim.owner,
+			"pos": victim.pos, "is_core": victim.kind == "core", "is_hero": victim.is_hero,
+		})
 
 	# Hero Lifesteal + Nocthral Brood Predatory Frenzy / Blood-Hunt Lifesteal
 	var heal_cut := 0.55 if (attacker_unit != null and attacker_unit.sear_timer > 0.0) else 1.0

@@ -60,6 +60,19 @@ var _last_lb_hash: String = ""
 
 # Bottom-Left Astrolabe Radar
 var _minimap: MinimapControl
+var _minimap_hint_lbl: Label
+
+# Floating Tactical Strip (Control Groups + Selection Filters) & Enemy Inspect Card
+var _cg_box: HBoxContainer
+var _sel_filter_box: HBoxContainer
+var _last_tactical_sig: String = ""
+var _enemy_panel: PanelContainer
+var _enemy_title_lbl: Label
+var _enemy_sub_lbl: Label
+var _enemy_hp_bar: ProgressBar
+var _enemy_sh_bar: ProgressBar
+var _enemy_stats_lbl: Label
+var _enemy_cards_lbl: Label
 
 # Bottom-Center Stepped Command Console
 var _essence_lbl: Label
@@ -90,14 +103,17 @@ var _draft_reroll_btn: Button
 var _draft_rendered_sig: String = ""
 var _draft_ui_open: bool = false
 
-# Pause Menu, Victory Screen & Replay Bar
+# Pause Menu, Settings Modal, Victory Screen, Replay Bar & Top-Layer Crosshair
 var _pause_layer: ColorRect
 var _pause_sim_btn: Button
 var _pause_lock_btn: Button
 var _pause_mute_btn: Button
+var _settings_layer: ColorRect
+var _settings_widgets: Array[Dictionary] = []
 var _victory_layer: ColorRect
 var _replay_bar: PanelContainer
 var _replay_speed_btns: Dictionary = {}
+var _crosshair_overlay: Control
 
 var _victory_shown: bool = false
 var _net_bound: bool = false
@@ -161,6 +177,12 @@ func bind(
 
 	_minimap.sim = sim
 	_minimap.cam_ctrl = cam_ctrl
+	if cam_ctrl != null:
+		cam_ctrl.minimap_ref = _minimap
+		if not cam_ctrl.minimap_ping_requested.is_connected(_on_minimap_ping_requested):
+			cam_ctrl.minimap_ping_requested.connect(_on_minimap_ping_requested)
+	if _crosshair_overlay != null:
+		_crosshair_overlay.set("cam_ctrl", cam_ctrl)
 	_sync_hud_theme_skin()
 	_victory_shown = false
 	_draft_ui_open = false
@@ -171,12 +193,18 @@ func bind(
 		_victory_layer.visible = false
 	if _pause_layer != null:
 		_pause_layer.visible = false
+	if _settings_layer != null:
+		_settings_layer.visible = false
 	if _pause_btn != null:
 		_pause_btn.disabled = sim.is_networked
 	_last_lb_hash = ""
+	_last_tactical_sig = ""
 	_feed_items.clear()
 	_refresh_feed()
 	_refresh_race_visuals()
+	_sync_tactical_strip()
+	_refresh_enemy_inspect()
+	_sync_settings_labels()
 
 func is_title_screen_visible() -> bool:
 	return _main_menu != null and _main_menu.is_splash_visible()
@@ -249,13 +277,35 @@ func _sync_hud_theme_skin() -> void:
 		_build_hud_scoreboard()
 		_build_hud_minimap_dock()
 		_build_hud_command_console()
+		_build_hud_tactical_strip()
 		_build_hud_forge_dock()
+		_build_hud_enemy_inspect()
 		_build_replay_bar()
 		if _minimap != null:
 			_minimap.sim = sim
 			_minimap.cam_ctrl = cam_ctrl
+		if cam_ctrl != null:
+			cam_ctrl.minimap_ref = _minimap
 		_last_lb_hash = ""
+		_last_tactical_sig = ""
 		_refresh_race_visuals()
+		_sync_tactical_strip()
+		_refresh_enemy_inspect()
+
+func _on_minimap_ping_requested(world_pos: Vector2, col: Color, kind: String) -> void:
+	if _minimap != null:
+		_minimap.add_ping(world_pos, col, kind)
+
+func open_settings_modal() -> void:
+	if _settings_layer == null:
+		return
+	_sync_settings_labels()
+	_settings_layer.visible = true
+	UiTheme.animate_fade_scale_in(_settings_layer.get_child(0).get_child(0) as Control, 0.14)
+	if cam_ctrl != null:
+		cam_ctrl.set_modal_open(true)
+	if sound != null:
+		sound.play_ui_click()
 
 func toggle_pause_menu() -> void:
 	if (_main_menu != null and _main_menu.visible) or (_victory_layer != null and _victory_layer.visible):
@@ -263,6 +313,7 @@ func toggle_pause_menu() -> void:
 	var will_open := not _pause_layer.visible
 	_pause_layer.visible = will_open
 	if will_open:
+		_sync_settings_labels()
 		UiTheme.animate_fade_scale_in(_pause_layer.get_child(0).get_child(0) as Control, 0.14)
 	if cam_ctrl != null:
 		cam_ctrl.set_modal_open(will_open)
@@ -326,6 +377,19 @@ func ingest_events(events: Array[Dictionary]) -> void:
 				var hk := sim.players[int(ev["killer_id"])]
 				var hv := sim.players[int(ev["victim_id"])]
 				_push_feed("%s slew %s's Hero Golem! (%ds)" % [hk.name, hv.name, int(ceil(float(ev["respawn"])))], now + 7500)
+				if int(ev.get("victim_id", -1)) == sim.human_slot and ev.has("pos"):
+					var vpos: Vector2 = ev["pos"]
+					if cam_ctrl != null:
+						cam_ctrl.record_alert(vpos)
+					if _minimap != null:
+						_minimap.add_ping(vpos, Color("#fb7185"), "alert")
+			"under_attack":
+				if int(ev.get("player_id", -1)) == sim.human_slot and ev.has("pos"):
+					var apos: Vector2 = ev["pos"]
+					if cam_ctrl != null:
+						cam_ctrl.record_alert(apos)
+					if _minimap != null:
+						_minimap.add_ping(apos, Color("#ff4d5e"), "alert")
 			"hero_respawned":
 				var hp := sim.players[int(ev["player_id"])]
 				_push_feed("%s's Hero Golem re-awakened!" % hp.name, now + 5500)
@@ -535,6 +599,23 @@ func update_hud(fps: int, dt: float) -> void:
 			prog_bar.value = 0.0
 
 	_sync_draft_overlay(human)
+	_sync_tactical_strip()
+	_refresh_enemy_inspect()
+	if _minimap_hint_lbl != null:
+		if cam_ctrl != null and cam_ctrl.cursor_mode == "attack_move":
+			_minimap_hint_lbl.text = "LMB: Attack-Move Target • RMB: Cancel"
+			_minimap_hint_lbl.add_theme_color_override("font_color", UiTheme.CRIMSON)
+		elif cam_ctrl != null and cam_ctrl.cursor_mode == "set_rally":
+			_minimap_hint_lbl.text = "LMB: Set Spawn Rally • RMB: Cancel"
+			_minimap_hint_lbl.add_theme_color_override("font_color", UiTheme.EMERALD)
+		elif cam_ctrl != null and cam_ctrl.cursor_mode == "patrol":
+			_minimap_hint_lbl.text = "LMB: Set Patrol Target • RMB: Cancel"
+			_minimap_hint_lbl.add_theme_color_override("font_color", UiTheme.CYAN_BRIGHT)
+		else:
+			var rm := profile.minimap_right_click if profile != null else "move"
+			var rm_lbl := "Atk-Move" if rm == "attack_move" else ("Off" if rm == "disabled" else "Move")
+			_minimap_hint_lbl.text = "LMB: Pan • RMB: %s • A/R/P: Cmd" % rm_lbl
+			_minimap_hint_lbl.add_theme_color_override("font_color", UiTheme.TEXT_SECONDARY)
 
 	for u_spec in FactionData.UPGRADES:
 		var uid: String = u_spec["id"]
@@ -814,10 +895,13 @@ func _build_ui() -> void:
 	_build_hud_scoreboard()
 	_build_hud_minimap_dock()
 	_build_hud_command_console()
+	_build_hud_tactical_strip()
 	_build_hud_forge_dock()
+	_build_hud_enemy_inspect()
 	_build_replay_bar()
 	_build_draft_showcase()
 	_build_pause_menu()
+	_build_settings_modal()
 
 	_victory_layer = ColorRect.new()
 	_victory_layer.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
@@ -843,6 +927,7 @@ func _build_ui() -> void:
 		watch_replay_requested.emit(false)
 	)
 	_main_menu.mute_toggled.connect(func(): mute_toggled.emit())
+	_main_menu.settings_requested.connect(func(): open_settings_modal())
 	_root.add_child(_main_menu)
 
 	_race_draft = RaceDraftView.new()
@@ -857,6 +942,9 @@ func _build_ui() -> void:
 		_main_menu.refresh()
 	)
 	_root.add_child(_race_draft)
+
+	_crosshair_overlay = _CrosshairOverlay.new()
+	_root.add_child(_crosshair_overlay)
 
 func _build_hud_top_bars() -> void:
 	# 1. Top-Left Minimal System & Telemetry Pill (with metallic icons!)
@@ -1226,17 +1314,17 @@ func _build_hud_minimap_dock() -> void:
 		dock.add_child(bezel)
 
 	var mhint_p := PanelContainer.new()
-	mhint_p.position = Vector2(25, 242)
-	mhint_p.custom_minimum_size = Vector2(202, 22)
+	mhint_p.position = Vector2(20, 242)
+	mhint_p.custom_minimum_size = Vector2(214, 22)
 	mhint_p.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	UiTheme.apply_panel(mhint_p, UiTheme.GOLD_DIM, 6, 3, 0, Color(0.025, 0.038, 0.075, 0.92))
-	var mhint := Label.new()
-	mhint.text = "LMB: Pan  •  RMB: Attack-Move"
-	mhint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	mhint.add_theme_font_size_override("font_size", 10)
-	mhint.add_theme_color_override("font_color", UiTheme.TEXT_SECONDARY)
-	mhint.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	mhint_p.add_child(mhint)
+	_minimap_hint_lbl = Label.new()
+	_minimap_hint_lbl.text = "LMB: Pan • RMB: Move • A/R/P: Cmd"
+	_minimap_hint_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_minimap_hint_lbl.add_theme_font_size_override("font_size", 10)
+	_minimap_hint_lbl.add_theme_color_override("font_color", UiTheme.TEXT_SECONDARY)
+	_minimap_hint_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	mhint_p.add_child(_minimap_hint_lbl)
 	dock.add_child(mhint_p)
 	_hud_root.add_child(dock)
 
@@ -1409,11 +1497,12 @@ func _build_hud_command_console() -> void:
 	var ord_h := HBoxContainer.new()
 	ord_h.add_theme_constant_override("separation", 4)
 	for o_spec in [
-		{"txt": "F1", "tip": "Select Hero [F1]", "fn": func(): if cam_ctrl: cam_ctrl.select_hero(true)},
-		{"txt": "Army F2", "tip": "Select All Army [F2]", "fn": func(): if cam_ctrl: cam_ctrl.select_all_army()},
-		{"txt": "Atk [A]", "tip": "Attack-Move Cursor [A]", "fn": func(): if cam_ctrl: cam_ctrl.cursor_mode = "attack_move"},
-		{"txt": "Rally", "tip": "Set Spawn Rally [R]", "fn": func(): if cam_ctrl: cam_ctrl.begin_rally_mode()},
-		{"txt": "Base", "tip": "Center Base [Space]", "fn": func(): if cam_ctrl: cam_ctrl.focus_own_base()},
+		{"txt": "F1", "tip": "Select Hero [F1 / 2x Snap / Hold Follow]", "fn": func(): if cam_ctrl: cam_ctrl.select_hero(true)},
+		{"txt": "F2", "tip": "Select All Army [F2 / Alt+F2 No Hero]", "fn": func(): if cam_ctrl: cam_ctrl.select_all_army(false)},
+		{"txt": "Atk [A]", "tip": "Attack-Move on Ground/Minimap [A]", "fn": func(): if cam_ctrl: cam_ctrl.begin_attack_mode(false)},
+		{"txt": "Pat [P]", "tip": "Patrol on Ground/Minimap [P]", "fn": func(): if cam_ctrl: cam_ctrl.begin_patrol_mode(false)},
+		{"txt": "Rally", "tip": "Set Spawn Rally on Ground/Minimap [R]", "fn": func(): if cam_ctrl: cam_ctrl.begin_rally_mode(false)},
+		{"txt": "Alert", "tip": "Jump Alert / Base [Space / Backspace]", "fn": func(): if cam_ctrl: cam_ctrl.jump_to_alert_or_base()},
 	]:
 		var ob := Button.new()
 		ob.text = o_spec["txt"]
@@ -1744,8 +1833,8 @@ func _build_pause_menu() -> void:
 	_pause_layer.add_child(center)
 
 	var card := PanelContainer.new()
-	card.custom_minimum_size = Vector2(470, 0)
-	UiTheme.apply_panel(card, UiTheme.GOLD, 14, 22, 3, UiTheme.BG_PANEL)
+	card.custom_minimum_size = Vector2(520, 0)
+	UiTheme.apply_panel(card, UiTheme.GOLD, 14, 20, 3, UiTheme.BG_PANEL)
 	center.add_child(card)
 
 	var v := VBoxContainer.new()
@@ -1814,13 +1903,15 @@ func _build_pause_menu() -> void:
 
 	var fs_b := Button.new()
 	fs_b.text = "Toggle Fullscreen"
-	fs_b.custom_minimum_size = Vector2(0, 36)
+	fs_b.custom_minimum_size = Vector2(0, 34)
 	UiTheme.apply_button(fs_b, "default", UiTheme.CYAN)
 	fs_b.pressed.connect(func():
 		var is_fs := DisplayServer.window_get_mode() == DisplayServer.WINDOW_MODE_FULLSCREEN
 		DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_WINDOWED if is_fs else DisplayServer.WINDOW_MODE_FULLSCREEN)
 	)
 	v.add_child(fs_b)
+
+	v.add_child(_build_settings_controls_box())
 
 	_pause_sim_btn = Button.new()
 	_pause_sim_btn.text = "RETURN TO MAIN MENU"
@@ -2036,3 +2127,394 @@ func set_mute_label(is_muted: bool) -> void:
 		_pause_mute_btn.text = "Audio & Announcer: MUTED" if is_muted else "Audio & Announcer: ON"
 	if _main_menu != null:
 		_main_menu.set_mute_state(is_muted)
+
+func _build_hud_tactical_strip() -> void:
+	var strip := PanelContainer.new()
+	strip.anchor_left = 0.5
+	strip.anchor_right = 0.5
+	strip.anchor_top = 1.0
+	strip.anchor_bottom = 1.0
+	strip.offset_left = -432
+	strip.offset_right = 432
+	strip.offset_top = -224
+	strip.offset_bottom = -190
+	strip.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	UiTheme.apply_panel(strip, Color(0.24, 0.36, 0.52, 0.45), 8, 4, 0, Color(0.02, 0.035, 0.075, 0.78))
+
+	var h := HBoxContainer.new()
+	h.add_theme_constant_override("separation", 8)
+	h.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	strip.add_child(h)
+
+	_cg_box = HBoxContainer.new()
+	_cg_box.add_theme_constant_override("separation", 4)
+	_cg_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	h.add_child(_cg_box)
+
+	var mid_sp := Control.new()
+	mid_sp.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	mid_sp.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	h.add_child(mid_sp)
+
+	_sel_filter_box = HBoxContainer.new()
+	_sel_filter_box.add_theme_constant_override("separation", 4)
+	_sel_filter_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	h.add_child(_sel_filter_box)
+
+	_hud_root.add_child(strip)
+
+func _sync_tactical_strip() -> void:
+	if _cg_box == null or _sel_filter_box == null or sim == null or cam_ctrl == null:
+		return
+	var cg_parts: Array[String] = []
+	var cg_counts := {}
+	for num in range(1, 10):
+		if cam_ctrl.control_groups.has(num):
+			var alive_cnt := 0
+			for uid in cam_ctrl.control_groups[num]:
+				var u := sim.get_unit(uid)
+				if u != null and u.alive and u.owner == sim.human_slot:
+					alive_cnt += 1
+			if alive_cnt > 0:
+				cg_counts[num] = alive_cnt
+				cg_parts.append("%d:%d" % [num, alive_cnt])
+
+	var kind_counts := {}
+	var kind_order: Array[String] = []
+	for uid in cam_ctrl.selected_ids.keys():
+		var u := sim.get_unit(uid)
+		if u != null and u.alive:
+			if not kind_counts.has(u.kind):
+				kind_counts[u.kind] = 0
+				kind_order.append(u.kind)
+			kind_counts[u.kind] = int(kind_counts[u.kind]) + 1
+	kind_order.sort()
+
+	var sel_parts: Array[String] = []
+	for k in kind_order:
+		sel_parts.append("%s:%d" % [k, int(kind_counts[k])])
+	var sig := "%s|%s|%s" % [",".join(cg_parts), ",".join(sel_parts), cam_ctrl.active_subgroup_kind]
+	if sig == _last_tactical_sig:
+		return
+	_last_tactical_sig = sig
+
+	for ch in _cg_box.get_children():
+		ch.queue_free()
+	if cg_counts.is_empty():
+		var hint := Label.new()
+		hint.text = "Groups: Ctrl/Shift/Alt + 1–9"
+		hint.add_theme_font_size_override("font_size", 10)
+		hint.add_theme_color_override("font_color", UiTheme.TEXT_MUTED)
+		_cg_box.add_child(hint)
+	else:
+		for num_raw in cg_counts.keys():
+			var num: int = int(num_raw)
+			var cnt: int = int(cg_counts[num])
+			var gb := Button.new()
+			gb.text = "[%d] %d" % [num, cnt]
+			gb.tooltip_text = "Control Group %d (%d units) — Click select / 2x center" % [num, cnt]
+			gb.custom_minimum_size = Vector2(46, 24)
+			gb.add_theme_font_override("font", UiTheme.font_mono)
+			gb.add_theme_font_size_override("font_size", 10)
+			UiTheme.apply_button(gb, "pill", UiTheme.GOLD)
+			var n_cap := num
+			gb.pressed.connect(func():
+				if cam_ctrl != null:
+					cam_ctrl.recall_control_group(n_cap, false)
+			)
+			_cg_box.add_child(gb)
+
+	for ch in _sel_filter_box.get_children():
+		ch.queue_free()
+	var human_race := sim.players[sim.human_slot].race_id
+	for k in kind_order:
+		var kcnt := int(kind_counts[k])
+		var kname := "Hero" if k == "hero_golem" else ("Core" if k == "core" else ("Outpost" if k == "outpost" else str(RaceRegistry.get_unit_spec(human_race, k).get("short", k.capitalize()))))
+		var is_sub := cam_ctrl.active_subgroup_kind == k
+		var sb := Button.new()
+		sb.text = "%s ×%d" % [kname, kcnt]
+		sb.tooltip_text = "Click: Isolate %s  •  Shift+Click: Remove  •  [Tab] Cycle" % kname
+		sb.custom_minimum_size = Vector2(0, 24)
+		sb.add_theme_font_size_override("font_size", 10)
+		UiTheme.apply_button(sb, "card_active" if is_sub else "pill", UiTheme.CYAN_BRIGHT if is_sub else UiTheme.CYAN)
+		var k_cap := k
+		sb.pressed.connect(func():
+			if cam_ctrl != null:
+				cam_ctrl.filter_selection_by_kind(k_cap, Input.is_key_pressed(KEY_SHIFT))
+		)
+		_sel_filter_box.add_child(sb)
+
+func _build_hud_enemy_inspect() -> void:
+	_enemy_panel = PanelContainer.new()
+	_enemy_panel.anchor_left = 1.0
+	_enemy_panel.anchor_right = 1.0
+	_enemy_panel.anchor_top = 1.0
+	_enemy_panel.anchor_bottom = 1.0
+	_enemy_panel.offset_left = -356
+	_enemy_panel.offset_right = -10
+	_enemy_panel.offset_top = -356
+	_enemy_panel.offset_bottom = -188
+	_enemy_panel.custom_minimum_size = Vector2(346, 0)
+	_enemy_panel.clip_contents = true
+	_enemy_panel.visible = false
+	UiTheme.apply_panel(_enemy_panel, UiTheme.CRIMSON, 10, 10, 2, UiTheme.BG_PANEL)
+
+	var v := VBoxContainer.new()
+	v.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	v.add_theme_constant_override("separation", 4)
+	_enemy_panel.add_child(v)
+
+	_enemy_title_lbl = Label.new()
+	_enemy_title_lbl.clip_text = true
+	_enemy_title_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_enemy_title_lbl.add_theme_font_override("font", UiTheme.font_display)
+	_enemy_title_lbl.add_theme_font_size_override("font_size", 12)
+	_enemy_title_lbl.add_theme_color_override("font_color", UiTheme.CRIMSON)
+	v.add_child(_enemy_title_lbl)
+
+	_enemy_sub_lbl = Label.new()
+	_enemy_sub_lbl.clip_text = true
+	_enemy_sub_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_enemy_sub_lbl.add_theme_font_size_override("font_size", 10)
+	_enemy_sub_lbl.add_theme_color_override("font_color", UiTheme.TEXT_SECONDARY)
+	v.add_child(_enemy_sub_lbl)
+
+	_enemy_hp_bar = ProgressBar.new()
+	_enemy_hp_bar.show_percentage = false
+	_enemy_hp_bar.custom_minimum_size = Vector2(0, 7)
+	UiTheme.set_progress_fill(_enemy_hp_bar, UiTheme.CRIMSON)
+	v.add_child(_enemy_hp_bar)
+
+	_enemy_sh_bar = ProgressBar.new()
+	_enemy_sh_bar.show_percentage = false
+	_enemy_sh_bar.custom_minimum_size = Vector2(0, 5)
+	UiTheme.set_progress_fill(_enemy_sh_bar, UiTheme.CYAN)
+	v.add_child(_enemy_sh_bar)
+
+	_enemy_stats_lbl = Label.new()
+	_enemy_stats_lbl.clip_text = true
+	_enemy_stats_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_enemy_stats_lbl.add_theme_font_override("font", UiTheme.font_mono)
+	_enemy_stats_lbl.add_theme_font_size_override("font_size", 10)
+	v.add_child(_enemy_stats_lbl)
+
+	_enemy_cards_lbl = Label.new()
+	_enemy_cards_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_enemy_cards_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_enemy_cards_lbl.add_theme_font_size_override("font_size", 10)
+	_enemy_cards_lbl.add_theme_color_override("font_color", UiTheme.GOLD_BRIGHT)
+	v.add_child(_enemy_cards_lbl)
+
+	_hud_root.add_child(_enemy_panel)
+
+func _refresh_enemy_inspect() -> void:
+	if _enemy_panel == null or sim == null or cam_ctrl == null:
+		return
+	var eid := cam_ctrl.inspected_enemy_id
+	if eid == -1:
+		_enemy_panel.visible = false
+		return
+	var u := sim.get_unit(eid)
+	if u == null or not u.alive:
+		_enemy_panel.visible = false
+		return
+	var op := sim.players[u.owner]
+	var rspec := RaceRegistry.get_race(op.race_id)
+	var uname := str(rspec.get("deity_name", "Hero Deity")) if u.is_hero else str(RaceRegistry.get_unit_spec(op.race_id, u.kind).get("name", u.kind.capitalize()))
+	_enemy_title_lbl.text = "%s (%s)" % [uname.to_upper(), op.name]
+	_enemy_title_lbl.add_theme_color_override("font_color", op.color.lightened(0.25))
+	_enemy_sub_lbl.text = "%s • Tier %d • %s" % [str(rspec.get("short", op.race_id)), u.tier, u.rps_role.capitalize() if u.rps_role != "" else ("Deity" if u.is_hero else "Structure")]
+	_enemy_hp_bar.value = clampf((u.hp / maxf(1.0, u.max_hp)) * 100.0, 0.0, 100.0)
+	_enemy_sh_bar.visible = u.max_shield > 0.0
+	if _enemy_sh_bar.visible:
+		_enemy_sh_bar.value = clampf((u.shield / maxf(1.0, u.max_shield)) * 100.0, 0.0, 100.0)
+	_enemy_stats_lbl.text = "HP %d/%d  SH %d  DMG %d  ARM %d" % [int(u.hp), int(u.max_hp), int(u.shield), int(u.damage), int(u.armor)]
+	if u.is_hero:
+		var cnames: Array[String] = []
+		for cid in op.hero_build.drafted_cards:
+			var c_spec := AscensionCards.get_card(cid)
+			cnames.append(str(c_spec.get("name", cid)))
+		_enemy_cards_lbl.text = "Ascensions: %s" % (", ".join(cnames) if not cnames.is_empty() else "None yet")
+		_enemy_cards_lbl.visible = true
+	else:
+		_enemy_cards_lbl.visible = false
+	_enemy_panel.visible = true
+
+func _build_settings_modal() -> void:
+	_settings_layer = ColorRect.new()
+	_settings_layer.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_settings_layer.color = Color(0.012, 0.020, 0.048, 0.82)
+	_settings_layer.visible = false
+
+	var center := CenterContainer.new()
+	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_settings_layer.add_child(center)
+
+	var card := PanelContainer.new()
+	card.custom_minimum_size = Vector2(520, 0)
+	UiTheme.apply_panel(card, UiTheme.GOLD, 14, 22, 3, UiTheme.BG_PANEL)
+	center.add_child(card)
+
+	var v := VBoxContainer.new()
+	v.add_theme_constant_override("separation", 10)
+	card.add_child(v)
+
+	var hdr := Label.new()
+	hdr.text = "CONTROLS & TACTICAL SETTINGS"
+	hdr.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	hdr.add_theme_font_override("font", UiTheme.font_hero)
+	hdr.add_theme_font_size_override("font_size", 19)
+	hdr.add_theme_color_override("font_color", UiTheme.GOLD_BRIGHT)
+	v.add_child(hdr)
+
+	v.add_child(_build_settings_controls_box())
+
+	var close_b := Button.new()
+	close_b.text = "SAVE & CLOSE"
+	close_b.custom_minimum_size = Vector2(0, 44)
+	UiTheme.apply_button(close_b, "gold", UiTheme.GOLD)
+	close_b.pressed.connect(func():
+		_settings_layer.visible = false
+		if cam_ctrl != null and _main_menu != null and not _main_menu.visible:
+			cam_ctrl.set_modal_open(false)
+		if sound != null:
+			sound.play_ui_click()
+	)
+	v.add_child(close_b)
+	_root.add_child(_settings_layer)
+
+func _build_settings_controls_box() -> PanelContainer:
+	var box := PanelContainer.new()
+	UiTheme.apply_panel(box, UiTheme.BORDER_SUBTLE, 8, 10, 0, UiTheme.BG_RECESSED)
+	var v := VBoxContainer.new()
+	v.add_theme_constant_override("separation", 6)
+	box.add_child(v)
+
+	var hdr := Label.new()
+	hdr.text = "RTS CONTROLS & DISPLAY PREFERENCES"
+	hdr.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	hdr.add_theme_font_override("font", UiTheme.font_display)
+	hdr.add_theme_font_size_override("font_size", 11)
+	hdr.add_theme_color_override("font_color", UiTheme.GOLD)
+	v.add_child(hdr)
+
+	var hb_btn := Button.new()
+	hb_btn.custom_minimum_size = Vector2(0, 30)
+	UiTheme.apply_button(hb_btn, "default", UiTheme.CYAN)
+	hb_btn.pressed.connect(func():
+		if profile != null:
+			profile.health_bar_mode = "always" if profile.health_bar_mode == "damaged" else "damaged"
+			profile.save_profile(steam_platform)
+			_sync_settings_labels()
+	)
+	v.add_child(hb_btn)
+
+	var qc_btn := Button.new()
+	qc_btn.custom_minimum_size = Vector2(0, 30)
+	UiTheme.apply_button(qc_btn, "default", UiTheme.CYAN)
+	qc_btn.pressed.connect(func():
+		if profile != null:
+			profile.quick_cast = not profile.quick_cast
+			profile.save_profile(steam_platform)
+			_sync_settings_labels()
+	)
+	v.add_child(qc_btn)
+
+	var mr_btn := Button.new()
+	mr_btn.custom_minimum_size = Vector2(0, 30)
+	UiTheme.apply_button(mr_btn, "default", UiTheme.CYAN)
+	mr_btn.pressed.connect(func():
+		if profile != null:
+			var order: Array[String] = ["move", "attack_move", "disabled"]
+			var nxt: String = order[(order.find(profile.minimap_right_click) + 1) % order.size()]
+			profile.minimap_right_click = nxt
+			profile.save_profile(steam_platform)
+			_sync_settings_labels()
+	)
+	v.add_child(mr_btn)
+
+	var rr_btn := Button.new()
+	rr_btn.custom_minimum_size = Vector2(0, 30)
+	UiTheme.apply_button(rr_btn, "default", UiTheme.CYAN)
+	rr_btn.pressed.connect(func():
+		if profile != null:
+			profile.show_range_rings = not profile.show_range_rings
+			profile.save_profile(steam_platform)
+			_sync_settings_labels()
+	)
+	v.add_child(rr_btn)
+
+	var spd_h := HBoxContainer.new()
+	spd_h.add_theme_constant_override("separation", 8)
+	var spd_lbl := Label.new()
+	spd_lbl.custom_minimum_size = Vector2(165, 0)
+	spd_lbl.add_theme_font_size_override("font_size", 11)
+	var spd_sl := HSlider.new()
+	spd_sl.min_value = 0.5
+	spd_sl.max_value = 2.0
+	spd_sl.step = 0.1
+	spd_sl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	spd_sl.value_changed.connect(func(val: float):
+		if profile != null:
+			profile.edge_scroll_speed = val
+			profile.save_profile(steam_platform)
+			_sync_settings_labels()
+	)
+	spd_h.add_child(spd_lbl)
+	spd_h.add_child(spd_sl)
+	v.add_child(spd_h)
+
+	var ref_l := Label.new()
+	ref_l.text = "Shift+Click: Queue  •  P: Patrol  •  Ctrl/Shift/Alt+1–9: Groups (Steal)  •  Ctrl+F5–F8: Cam  •  Space: Alert"
+	ref_l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	ref_l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	ref_l.add_theme_font_size_override("font_size", 10)
+	ref_l.add_theme_color_override("font_color", UiTheme.TEXT_MUTED)
+	v.add_child(ref_l)
+
+	_settings_widgets.append({
+		"hb": hb_btn, "qc": qc_btn, "mr": mr_btn, "rr": rr_btn,
+		"spd_lbl": spd_lbl, "spd_sl": spd_sl,
+	})
+	return box
+
+func _sync_settings_labels() -> void:
+	var hbm := profile.health_bar_mode if profile != null else "damaged"
+	var qc := profile.quick_cast if profile != null else false
+	var mrc := profile.minimap_right_click if profile != null else "move"
+	var rr := profile.show_range_rings if profile != null else true
+	var spd := profile.edge_scroll_speed if profile != null else 1.0
+	var mrc_txt := "Move (SC2)" if mrc == "move" else ("Attack-Move" if mrc == "attack_move" else "Disabled")
+	for w in _settings_widgets:
+		(w["hb"] as Button).text = "Health Bars: %s" % ("Always On" if hbm == "always" else "Damaged + Alt Peek")
+		(w["qc"] as Button).text = "Quick-Cast [A/R/P]: %s" % ("ON" if qc else "OFF")
+		(w["mr"] as Button).text = "Minimap Right-Click: %s" % mrc_txt
+		(w["rr"] as Button).text = "Attack & Aura Range Rings: %s" % ("ON" if rr else "OFF")
+		(w["spd_lbl"] as Label).text = "Scroll Speed: %.1fx" % spd
+		var sl: HSlider = w["spd_sl"]
+		if not is_equal_approx(sl.value, spd):
+			sl.set_value_no_signal(spd)
+
+class _CrosshairOverlay extends Control:
+	var cam_ctrl: RtsCameraController
+
+	func _ready() -> void:
+		mouse_filter = Control.MOUSE_FILTER_IGNORE
+		set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+
+	func _process(_delta: float) -> void:
+		if cam_ctrl != null and cam_ctrl.cursor_mode != "normal" and not cam_ctrl.modal_open:
+			queue_redraw()
+		elif cam_ctrl == null or cam_ctrl.cursor_mode == "normal":
+			queue_redraw()
+
+	func _draw() -> void:
+		if cam_ctrl == null or cam_ctrl.cursor_mode == "normal" or cam_ctrl.modal_open:
+			return
+		var mp := get_viewport().get_mouse_position()
+		var col := Color("#ff4d5e") if cam_ctrl.cursor_mode == "attack_move" else (Color("#4ade80") if cam_ctrl.cursor_mode == "set_rally" else Color("#38bdf8"))
+		draw_arc(mp, 12.0, 0.0, TAU, 24, col, 2.0)
+		draw_line(mp + Vector2(-16, 0), mp + Vector2(-6, 0), col, 2.0)
+		draw_line(mp + Vector2(6, 0), mp + Vector2(16, 0), col, 2.0)
+		draw_line(mp + Vector2(0, -16), mp + Vector2(0, -6), col, 2.0)
+		draw_line(mp + Vector2(0, 6), mp + Vector2(0, 16), col, 2.0)

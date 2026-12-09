@@ -56,18 +56,21 @@ A modern standalone **3D Isometric RTS** built in **Godot 4**, inspired by class
    godot --headless --script res://scripts/sim/net_lockstep_smoke_test.gd
    ```
 
-## Controls (StarCraft II Standard)
+## Controls (StarCraft II Standard + Minimap & Tactical UX)
 
 | Input | Action |
 | :--- | :--- |
-| Edge-Scroll / Arrow Keys / Middle-Drag | Pan Camera |
+| Edge-Scroll / Arrow Keys / Middle-Drag | Pan Camera (speed adjustable in Settings) |
 | Scroll Wheel | Deep Isometric Zoom |
-| Left-Click / Drag | Select Units |
-| Right-Click | Move / Focus Target / Set Rally (when Core selected) |
-| `A` + Left-Click | Attack-Move |
-| `S` / `H` | Stop / Hold Position |
-| `F1` / `F2` / `F3` | Select Hero Golem / Select All Army / Mass Attack Center |
+| Left-Click / Drag / `Ctrl+Click` | Select Unit / Box Select / Select All Matching Visible Type (`Shift+Click` Enemy Inspects) |
+| `Ctrl` / `Shift` / `Alt` + `1..9` | Assign / Add / **Steal** Control Groups (`1..9` recall, double-tap center) |
+| `Tab` / Filter Chips | Cycle Sub-Group / Isolate or `Shift`-Remove Selected Unit Type |
+| Right-Click (Ground or Minimap) | Move / Attack Target / Set Rally if Core Selected (Minimap RMB configurable) |
+| `A` / `P` / `R` + Click (Ground or Minimap) | Attack-Move / Patrol / Set Spawn Rally (`+Shift` to queue waypoints; optional **Quick-Cast**) |
+| `S` / `H` | Stop / Hold Position (clears queue) |
+| `F1` / `F2` / `Alt+F2` / `F3` | Select Hero (`2x` snap, hold follow) / Select All Army / Army excl. Hero / Mass Attack Center |
+| `Space` / `Backspace` | Jump to Latest Under-Attack Alert (`<8s`) or Base / Always Center Base |
+| `Ctrl+F5..F8` / `F5..F8` | Save / Recall Camera Location Bookmarks |
+| `Alt` (Hold) | Temporary Peek All Unit Health Bars (`Always On` available in Settings) |
 | `Z` / `X` / `C` / `V` | Switch Active Unit Line (Vanguard / Swarm / Disruptor / Marksman) |
-| `Ctrl+1..9` / `1..9` | Assign / Recall Control Groups (`1–4` & `R` during Drafts) |
-| `R` + Click / `Space` / `L` | Set Rally / Focus Base / Toggle Mouse Confinement |
-| `ESC` | Cancel Cursor Mode / Toggle Tactical System Menu |
+| `L` / `ESC` | Toggle Mouse Confinement / Cancel Mode or Open System & Settings Menu |

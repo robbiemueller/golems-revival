@@ -133,9 +133,11 @@ func _init_sim(cfg: Dictionary) -> void:
 	sim = GolemSim.new(cfg)
 	arena_world.build_arena(sim)
 	unit_visuals.clear_all()
+	cam_ctrl.bind_profile(profile)
 	cam_ctrl.bind_sim(sim)
 	world_overlay.sim = sim
 	world_overlay.cam_ctrl = cam_ctrl
+	world_overlay.profile = profile
 	world_overlay.clear_callouts()
 	hud.bind(sim, cam_ctrl, sound, profile, net_session, steam_platform, leaderboard)
 	_accumulator = 0.0

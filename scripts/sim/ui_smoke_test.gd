@@ -98,6 +98,52 @@ func _process(_delta: float) -> bool:
 		_main.hud.toggle_pause_menu()
 		assert(not _main.hud._pause_layer.visible)
 
+		# Verify Milestone 8 RTS Controls, Minimap Commands, Stealing, Inspect & Settings
+		var cc: RtsCameraController = _main.get("cam_ctrl")
+		var hsim: GolemSim = _main.get("sim")
+		var hhud: GameHud = _main.get("hud")
+		cc.select_hero(false)
+		assert(cc.selected_ids.size() == 1)
+		var hero_uid: int = hsim.players[0].hero_id
+		cc.begin_rally_mode(false)
+		assert(cc.cursor_mode == "set_rally")
+		assert(cc.handle_minimap_left_click(Vector2(12.0, -18.0), false))
+		assert(cc.cursor_mode == "normal")
+		hsim.step()
+		assert(hsim.players[0].rally_pos.distance_to(Vector2(12.0, -18.0)) < 0.05)
+
+		cc.begin_attack_mode(false)
+		assert(cc.cursor_mode == "attack_move")
+		assert(cc.handle_minimap_left_click(Vector2(-8.0, 4.0), false))
+		assert(cc.cursor_mode == "normal")
+
+		cc.begin_patrol_mode(false)
+		assert(cc.cursor_mode == "patrol")
+		assert(cc.handle_minimap_left_click(Vector2(4.0, 14.0), false))
+		assert(cc.cursor_mode == "normal")
+
+		# Control groups & Alt+Steal
+		cc.assign_control_group(1, false, false)
+		assert(cc.control_groups[1].has(hero_uid))
+		cc.assign_control_group(2, false, true)
+		assert(cc.control_groups[2].has(hero_uid))
+		assert(not cc.control_groups[1].has(hero_uid))
+
+		# Enemy Hero Inspect card
+		var enemy_hero_id: int = hsim.players[1].hero_id
+		cc.call("_set_enemy_inspect", enemy_hero_id)
+		hhud.update_hud(60, 0.08)
+		assert(hhud._enemy_panel.visible)
+		cc.call("_clear_enemy_inspect")
+		hhud.update_hud(60, 0.08)
+		assert(not hhud._enemy_panel.visible)
+
+		# Settings modal toggles
+		hhud.open_settings_modal()
+		assert(hhud._settings_layer.visible)
+		hhud._settings_layer.visible = false
+		cc.set_modal_open(false)
+
 		# Advance sim past Prep -> Battle -> Draft Round 1
 		for _i in range(60):
 			if _main.sim.draft_active:

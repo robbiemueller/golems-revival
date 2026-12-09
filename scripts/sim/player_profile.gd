@@ -43,6 +43,11 @@ var selected_map: String = "vaelora"
 var selected_hero_skin: String = "monolith"
 var selected_ui_theme: String = "aetherian"
 var auto_match_hud_theme: bool = false
+var health_bar_mode: String = "damaged" # "damaged", "always"
+var quick_cast: bool = false
+var edge_scroll_speed: float = 1.0
+var minimap_right_click: String = "move" # "move", "attack_move", "disabled"
+var show_range_rings: bool = true
 var equipped_avatar: String = "aetherian:blade"
 var equipped_border: String = "default"
 var equipped_title: String = ""
@@ -314,6 +319,11 @@ func _to_dict() -> Dictionary:
 		"selected_hero_skin": selected_hero_skin,
 		"selected_ui_theme": selected_ui_theme,
 		"auto_match_hud_theme": auto_match_hud_theme,
+		"health_bar_mode": health_bar_mode,
+		"quick_cast": quick_cast,
+		"edge_scroll_speed": edge_scroll_speed,
+		"minimap_right_click": minimap_right_click,
+		"show_range_rings": show_range_rings,
 		"equipped_avatar": equipped_avatar,
 		"equipped_border": equipped_border,
 		"equipped_title": equipped_title,
@@ -341,6 +351,13 @@ func _apply_dict(parsed: Dictionary) -> void:
 	selected_hero_skin = str(parsed.get("selected_hero_skin", selected_hero_skin))
 	selected_ui_theme = str(parsed.get("selected_ui_theme", selected_ui_theme))
 	auto_match_hud_theme = bool(parsed.get("auto_match_hud_theme", auto_match_hud_theme))
+	var hbm := str(parsed.get("health_bar_mode", health_bar_mode))
+	health_bar_mode = hbm if (hbm == "always" or hbm == "damaged") else "damaged"
+	quick_cast = bool(parsed.get("quick_cast", quick_cast))
+	edge_scroll_speed = clampf(float(parsed.get("edge_scroll_speed", edge_scroll_speed)), 0.5, 2.0)
+	var mrc := str(parsed.get("minimap_right_click", minimap_right_click))
+	minimap_right_click = mrc if (mrc == "move" or mrc == "attack_move" or mrc == "disabled") else "move"
+	show_range_rings = bool(parsed.get("show_range_rings", show_range_rings))
 	equipped_avatar = str(parsed.get("equipped_avatar", equipped_avatar))
 	equipped_border = str(parsed.get("equipped_border", equipped_border))
 	equipped_title = str(parsed.get("equipped_title", equipped_title))

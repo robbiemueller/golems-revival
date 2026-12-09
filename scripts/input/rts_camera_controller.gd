@@ -2,6 +2,9 @@ class_name RtsCameraController
 extends Node3D
 
 signal selection_changed
+signal control_groups_changed
+signal inspected_enemy_changed(unit_id: int)
+signal minimap_ping_requested(world_pos: Vector2, color: Color, kind: String)
 signal ground_ping(world_pos: Vector2, color: Color)
 signal ui_click
 signal command_click(is_attack: bool)
@@ -16,7 +19,15 @@ const PITCH_DEG := -54.0
 
 var selected_ids: Dictionary = {} # uid -> true
 var control_groups: Dictionary = {} # 1..9 -> Array[int]
-var cursor_mode: String = "normal" # normal, attack_move, set_rally
+var cursor_mode: String = "normal" # normal, attack_move, set_rally, patrol
+
+var profile: PlayerProfile
+var minimap_ref: Control = null
+var inspected_enemy_id: int = -1
+var camera_bookmarks: Dictionary = {} # 5..8 -> Vector2
+var last_alert_pos: Vector2 = Vector2.ZERO
+var last_alert_time_ms: int = -999999
+var active_subgroup_kind: String = ""
 
 var is_dragging_box: bool = false
 var drag_start: Vector2 = Vector2.ZERO
@@ -32,6 +43,8 @@ var _last_click_uid: int = -1
 var _last_click_time: int = 0
 var _last_group_key: int = -1
 var _last_group_time: int = 0
+var _last_f1_time: int = 0
+var _f1_hold_time: float = 0.0
 var _sim: GolemSim
 var _shake_time: float = 0.0
 var _shake_dur: float = 0.0
@@ -52,12 +65,22 @@ func _ready() -> void:
 	add_child(camera)
 	_apply_camera_transform()
 
+func bind_profile(p: PlayerProfile) -> void:
+	profile = p
+
 func bind_sim(sim: GolemSim) -> void:
 	_sim = sim
 	selected_ids.clear()
 	control_groups.clear()
+	camera_bookmarks.clear()
+	inspected_enemy_id = -1
+	active_subgroup_kind = ""
+	last_alert_pos = Vector2.ZERO
+	last_alert_time_ms = -999999
 	cursor_mode = "normal"
 	focus_own_base()
+	control_groups_changed.emit()
+	inspected_enemy_changed.emit(-1)
 
 func set_modal_open(open: bool) -> void:
 	modal_open = open
@@ -89,34 +112,99 @@ func focus_own_base() -> void:
 	var base := _sim.map.bases[_sim.human_slot]
 	focus_world(base["core_pos"])
 
-func select_hero(center_camera: bool = true) -> void:
+func select_hero(center_camera: bool = false) -> void:
 	if _sim == null:
 		return
 	var p := _sim.players[_sim.human_slot]
 	var hero := _sim.get_unit(p.hero_id)
 	if hero != null and hero.alive:
+		var now := Time.get_ticks_msec()
+		var double_tap := (now - _last_f1_time) < 350
+		_last_f1_time = now
+		_clear_enemy_inspect()
 		selected_ids.clear()
 		selected_ids[hero.id] = true
-		if center_camera:
+		active_subgroup_kind = ""
+		if center_camera or double_tap:
 			focus_world(hero.pos)
 		selection_changed.emit()
 		ui_click.emit()
 	else:
 		focus_own_base()
 
-func select_all_army() -> void:
+func select_all_army(exclude_hero: bool = false) -> void:
 	if _sim == null:
 		return
+	_clear_enemy_inspect()
 	selected_ids.clear()
+	active_subgroup_kind = ""
 	for u in _sim.units:
 		if u.alive and u.owner == _sim.human_slot and not u.is_structure:
+			if exclude_hero and u.is_hero:
+				continue
 			selected_ids[u.id] = true
 	selection_changed.emit()
 	ui_click.emit()
 
-func begin_rally_mode() -> void:
+func record_alert(pos: Vector2) -> void:
+	last_alert_pos = pos
+	last_alert_time_ms = Time.get_ticks_msec()
+
+func jump_to_alert_or_base() -> void:
+	var now := Time.get_ticks_msec()
+	if last_alert_time_ms > 0 and (now - last_alert_time_ms) < 8000:
+		focus_world(last_alert_pos)
+	else:
+		focus_own_base()
+
+func begin_rally_mode(shift: bool = false) -> void:
+	if _is_quick_cast():
+		_issue_rally_at(_resolve_cursor_world_pos())
+		return
+	var _ignored := shift
 	cursor_mode = "set_rally"
 	ui_click.emit()
+
+func begin_attack_mode(shift: bool = false) -> void:
+	if _get_selected_movable_ids().is_empty():
+		return
+	if _is_quick_cast():
+		var w := _resolve_cursor_world_pos()
+		_issue_target_order_at(w, "attack_move", shift)
+		cursor_mode = "normal"
+		return
+	cursor_mode = "attack_move"
+
+func begin_patrol_mode(shift: bool = false) -> void:
+	if _get_selected_movable_ids().is_empty():
+		return
+	if _is_quick_cast():
+		var w := _resolve_cursor_world_pos()
+		_issue_target_order_at(w, "patrol", shift)
+		cursor_mode = "normal"
+		return
+	cursor_mode = "patrol"
+	ui_click.emit()
+
+func _is_quick_cast() -> bool:
+	return profile != null and profile.quick_cast
+
+func _resolve_cursor_world_pos() -> Vector2:
+	var mpos := get_viewport().get_mouse_position()
+	if minimap_ref != null and minimap_ref.visible and minimap_ref.get_global_rect().has_point(mpos):
+		if minimap_ref.has_method("mini_to_world_global"):
+			return minimap_ref.call("mini_to_world_global", mpos) as Vector2
+	return screen_to_ground(mpos)
+
+func _clear_enemy_inspect() -> void:
+	if inspected_enemy_id != -1:
+		inspected_enemy_id = -1
+		inspected_enemy_changed.emit(-1)
+
+func _set_enemy_inspect(uid: int) -> void:
+	if inspected_enemy_id != uid:
+		inspected_enemy_id = uid
+		inspected_enemy_changed.emit(uid)
 
 func mass_attack(pos: Vector2) -> void:
 	if _sim == null:
@@ -135,7 +223,7 @@ func _process(delta: float) -> void:
 	if _sim == null or modal_open or _sim.draft_active:
 		return
 
-	# Prune dead units from selection
+	# Prune dead units from selection & inspected enemy
 	var dead: Array = []
 	for uid in selected_ids.keys():
 		var u := _sim.get_unit(uid)
@@ -143,6 +231,23 @@ func _process(delta: float) -> void:
 			dead.append(uid)
 	for uid in dead:
 		selected_ids.erase(uid)
+	if not dead.is_empty():
+		selection_changed.emit()
+
+	if inspected_enemy_id != -1:
+		var eu := _sim.get_unit(inspected_enemy_id)
+		if eu == null or not eu.alive:
+			_clear_enemy_inspect()
+
+	# Hold F1 smoothly centers/follows Hero Deity
+	if Input.is_key_pressed(KEY_F1):
+		_f1_hold_time += delta
+		if _f1_hold_time >= 0.25:
+			var hero := _sim.get_unit(_sim.players[_sim.human_slot].hero_id)
+			if hero != null and hero.alive:
+				focus_world(hero.pos)
+	else:
+		_f1_hold_time = 0.0
 
 	# Pan via Arrow Keys + TRUE Native OS Edge-Scrolling!
 	var pan := Vector2.ZERO
@@ -170,7 +275,8 @@ func _process(delta: float) -> void:
 			pan.y += clampf(1.0 - (vp_size.y - mpos.y) / edge, 0.4, 1.0)
 
 	if pan.length_squared() > 0.001:
-		var spd := zoom_height * 1.18 * delta
+		var spd_mult := profile.edge_scroll_speed if profile != null else 1.0
+		var spd := zoom_height * 1.18 * spd_mult * delta
 		focus_pos += pan.normalized() * spd
 		focus_pos = focus_pos.clamp(Vector2(-94.0, -94.0), Vector2(94.0, 94.0))
 		_apply_camera_transform()
@@ -222,10 +328,10 @@ func _unhandled_input(event: InputEvent) -> void:
 				_handle_left_down(mb.position, mb.shift_pressed)
 			else:
 				if is_dragging_box:
-					_finish_box_select(mb.shift_pressed)
+					_finish_box_select(mb.shift_pressed, mb.ctrl_pressed)
 					is_dragging_box = false
 		elif mb.button_index == MOUSE_BUTTON_RIGHT and mb.pressed:
-			_handle_right_click(mb.position)
+			_handle_right_click(mb.position, mb.shift_pressed)
 
 	elif event is InputEventMouseMotion:
 		var mm := event as InputEventMouseMotion
@@ -240,32 +346,95 @@ func _unhandled_input(event: InputEvent) -> void:
 	elif event is InputEventKey and event.pressed and not event.echo:
 		_handle_key(event as InputEventKey)
 
-func _handle_left_down(spos: Vector2, _shift: bool) -> void:
+func _is_core_only_selected() -> bool:
+	if selected_ids.size() != 1:
+		return false
+	var only_id: int = selected_ids.keys()[0]
+	var only_u := _sim.get_unit(only_id)
+	return only_u != null and only_u.kind == "core" and only_u.owner == _sim.human_slot
+
+func _issue_rally_at(world: Vector2) -> void:
+	if _sim == null:
+		return
+	var cpos := _sim.map.clamp_to_arena(world)
+	_sim.enqueue_command({"type": "set_rally", "player_id": _sim.human_slot, "pos": cpos})
+	ground_ping.emit(cpos, Color("#4ade80"))
+	minimap_ping_requested.emit(cpos, Color("#4ade80"), "rally")
+	command_click.emit(false)
+
+func _issue_target_order_at(world: Vector2, order_type: String, shift: bool, enemy_pick: GolemSim.UnitData = null) -> bool:
+	if _sim == null:
+		return false
+	var ids := _get_selected_movable_ids()
+	if ids.is_empty():
+		return false
+	var cpos := _sim.map.clamp_to_arena(world)
+	if enemy_pick != null:
+		_sim.enqueue_command({
+			"type": "attack_unit", "player_id": _sim.human_slot,
+			"unit_ids": ids, "target_id": enemy_pick.id, "queue": shift,
+		})
+		ground_ping.emit(enemy_pick.pos, Color("#ff4d5e"))
+		minimap_ping_requested.emit(enemy_pick.pos, Color("#ff4d5e"), "attack")
+		command_click.emit(true)
+	else:
+		_sim.enqueue_command({
+			"type": order_type, "player_id": _sim.human_slot,
+			"unit_ids": ids, "pos": cpos, "queue": shift,
+		})
+		var pcol := Color("#ff4d5e") if order_type == "attack_move" else (Color("#38bdf8") if order_type == "patrol" else Color("#4ade80"))
+		ground_ping.emit(cpos, pcol)
+		minimap_ping_requested.emit(cpos, pcol, order_type)
+		command_click.emit(order_type == "attack_move")
+	return true
+
+func handle_minimap_left_click(world_pos: Vector2, shift: bool) -> bool:
+	if _sim == null:
+		return false
+	if cursor_mode == "set_rally":
+		_issue_rally_at(world_pos)
+		cursor_mode = "normal"
+		return true
+	if cursor_mode == "attack_move":
+		_issue_target_order_at(world_pos, "attack_move", shift)
+		cursor_mode = "normal"
+		return true
+	if cursor_mode == "patrol":
+		_issue_target_order_at(world_pos, "patrol", shift)
+		cursor_mode = "normal"
+		return true
+	return false
+
+func handle_minimap_right_click(world_pos: Vector2, shift: bool) -> void:
+	if _sim == null:
+		return
+	if cursor_mode != "normal":
+		cursor_mode = "normal"
+		return
+	var rmode := profile.minimap_right_click if profile != null else "move"
+	if rmode == "disabled":
+		return
+	if _is_core_only_selected():
+		_issue_rally_at(world_pos)
+		return
+	var order_type := "attack_move" if rmode == "attack_move" else "move"
+	_issue_target_order_at(world_pos, order_type, shift)
+
+func _handle_left_down(spos: Vector2, shift: bool) -> void:
 	var world := screen_to_ground(spos)
 	if cursor_mode == "set_rally":
-		_sim.enqueue_command({"type": "set_rally", "player_id": _sim.human_slot, "pos": world})
-		ground_ping.emit(world, Color("#4ade80"))
-		command_click.emit(false)
+		_issue_rally_at(world)
 		cursor_mode = "normal"
 		return
 
 	if cursor_mode == "attack_move":
-		var ids := _get_selected_movable_ids()
-		if not ids.is_empty():
-			var enemy := _pick_unit_at(spos, "enemy")
-			if enemy != null:
-				_sim.enqueue_command({
-					"type": "attack_unit", "player_id": _sim.human_slot,
-					"unit_ids": ids, "target_id": enemy.id,
-				})
-				ground_ping.emit(enemy.pos, Color("#ff4d5e"))
-			else:
-				_sim.enqueue_command({
-					"type": "attack_move", "player_id": _sim.human_slot,
-					"unit_ids": ids, "pos": world,
-				})
-				ground_ping.emit(world, Color("#ff4d5e"))
-			command_click.emit(true)
+		var enemy := _pick_unit_at(spos, "enemy")
+		_issue_target_order_at(world, "attack_move", shift, enemy)
+		cursor_mode = "normal"
+		return
+
+	if cursor_mode == "patrol":
+		_issue_target_order_at(world, "patrol", shift)
 		cursor_mode = "normal"
 		return
 
@@ -273,15 +442,26 @@ func _handle_left_down(spos: Vector2, _shift: bool) -> void:
 	drag_start = spos
 	drag_end = spos
 
-func _finish_box_select(shift: bool) -> void:
+func _finish_box_select(shift: bool, ctrl: bool = false) -> void:
 	var rect := Rect2(drag_start, drag_end - drag_start).abs()
 	if rect.size.x < 8.0 and rect.size.y < 8.0:
 		var picked := _pick_unit_at(drag_end, "own")
+		if picked == null and not shift and not ctrl:
+			var enemy_p := _pick_unit_at(drag_end, "enemy")
+			if enemy_p != null:
+				selected_ids.clear()
+				active_subgroup_kind = ""
+				_set_enemy_inspect(enemy_p.id)
+				selection_changed.emit()
+				ui_click.emit()
+				return
+		_clear_enemy_inspect()
 		var now := Time.get_ticks_msec()
 		if not shift:
 			selected_ids.clear()
 		if picked != null:
-			if picked.id == _last_click_uid and (now - _last_click_time) < 350 and not picked.is_structure:
+			var select_all_type := (ctrl or (picked.id == _last_click_uid and (now - _last_click_time) < 350)) and not picked.is_structure
+			if select_all_type:
 				var vp_rect := get_viewport().get_visible_rect()
 				for u in _sim.units:
 					if u.alive and u.owner == _sim.human_slot and u.kind == picked.kind:
@@ -295,6 +475,7 @@ func _finish_box_select(shift: bool) -> void:
 					selected_ids[picked.id] = true
 			_last_click_uid = picked.id
 			_last_click_time = now
+		active_subgroup_kind = ""
 		selection_changed.emit()
 		return
 
@@ -310,85 +491,146 @@ func _finish_box_select(shift: bool) -> void:
 			else:
 				found_units.append(u.id)
 
+	_clear_enemy_inspect()
 	if not shift:
 		selected_ids.clear()
 	var list := found_units if not found_units.is_empty() else found_structs
 	for uid in list:
 		selected_ids[uid] = true
+	active_subgroup_kind = ""
 	selection_changed.emit()
 
-func _handle_right_click(spos: Vector2) -> void:
+func _handle_right_click(spos: Vector2, shift: bool = false) -> void:
 	if cursor_mode != "normal":
 		cursor_mode = "normal"
 		return
 	var world := screen_to_ground(spos)
-
-	# If only Core selected, right-click sets Spawn Rally Point!
-	if selected_ids.size() == 1:
-		var only_id: int = selected_ids.keys()[0]
-		var only_u := _sim.get_unit(only_id)
-		if only_u and only_u.kind == "core" and only_u.owner == _sim.human_slot:
-			_sim.enqueue_command({"type": "set_rally", "player_id": _sim.human_slot, "pos": world})
-			ground_ping.emit(world, Color("#4ade80"))
-			command_click.emit(false)
-			return
-
-	var ids := _get_selected_movable_ids()
-	if ids.is_empty():
+	if _is_core_only_selected():
+		_issue_rally_at(world)
 		return
 	var enemy := _pick_unit_at(spos, "enemy")
-	if enemy != null:
-		_sim.enqueue_command({
-			"type": "attack_unit", "player_id": _sim.human_slot,
-			"unit_ids": ids, "target_id": enemy.id,
-		})
-		ground_ping.emit(enemy.pos, Color("#ff4d5e"))
-		command_click.emit(true)
-	else:
-		_sim.enqueue_command({
-			"type": "move", "player_id": _sim.human_slot,
-			"unit_ids": ids, "pos": world,
-		})
-		ground_ping.emit(world, Color("#4ade80"))
-		command_click.emit(false)
+	_issue_target_order_at(world, "move", shift, enemy)
+
+func assign_control_group(num: int, add_mode: bool, steal_mode: bool) -> void:
+	if _sim == null:
+		return
+	if steal_mode:
+		for gk_raw in control_groups.keys():
+			var gk: int = int(gk_raw)
+			if gk == num and not add_mode:
+				continue
+			var filtered: Array[int] = []
+			for uid in control_groups[gk]:
+				if not selected_ids.has(uid):
+					filtered.append(uid)
+			control_groups[gk] = filtered
+	var next_arr: Array[int] = []
+	if add_mode and control_groups.has(num):
+		for uid in control_groups[num]:
+			var u := _sim.get_unit(uid)
+			if u != null and u.alive and u.owner == _sim.human_slot and not next_arr.has(uid):
+				next_arr.append(uid)
+	for uid in selected_ids.keys():
+		if not next_arr.has(uid):
+			next_arr.append(uid)
+	control_groups[num] = next_arr
+	control_groups_changed.emit()
+	ui_click.emit()
+
+func recall_control_group(num: int, force_center: bool = false) -> void:
+	if _sim == null or not control_groups.has(num):
+		return
+	_clear_enemy_inspect()
+	selected_ids.clear()
+	active_subgroup_kind = ""
+	var avg := Vector2.ZERO
+	var cnt := 0
+	var live_ids: Array[int] = []
+	for uid in control_groups[num]:
+		var u := _sim.get_unit(uid)
+		if u != null and u.alive and u.owner == _sim.human_slot:
+			selected_ids[uid] = true
+			live_ids.append(uid)
+			avg += u.pos
+			cnt += 1
+	control_groups[num] = live_ids
+	var now := Time.get_ticks_msec()
+	if cnt > 0 and (force_center or (_last_group_key == num and (now - _last_group_time) < 350)):
+		focus_world(avg / float(cnt))
+	_last_group_key = num
+	_last_group_time = now
+	control_groups_changed.emit()
+	selection_changed.emit()
+
+func filter_selection_by_kind(kind: String, remove: bool) -> void:
+	if _sim == null:
+		return
+	var next_ids: Array[int] = []
+	for uid in selected_ids.keys():
+		var u := _sim.get_unit(uid)
+		if u == null or not u.alive:
+			continue
+		if remove:
+			if u.kind != kind:
+				next_ids.append(uid)
+		else:
+			if u.kind == kind:
+				next_ids.append(uid)
+	selected_ids.clear()
+	for uid in next_ids:
+		selected_ids[uid] = true
+	active_subgroup_kind = "" if remove else kind
+	selection_changed.emit()
+	ui_click.emit()
+
+func cycle_subgroup() -> void:
+	if _sim == null or selected_ids.is_empty():
+		return
+	var kinds: Array[String] = []
+	for uid in selected_ids.keys():
+		var u := _sim.get_unit(uid)
+		if u != null and u.alive and not kinds.has(u.kind):
+			kinds.append(u.kind)
+	if kinds.size() <= 1:
+		return
+	var idx := kinds.find(active_subgroup_kind)
+	active_subgroup_kind = kinds[(idx + 1) % kinds.size()]
+	selection_changed.emit()
+	ui_click.emit()
 
 func _handle_key(ev: InputEventKey) -> void:
-	# Control groups 1..9 (StarCraft II standard)
+	# Control groups 1..9 (Ctrl=overwrite, Shift=add, Alt=steal, Alt+Shift=steal+add)
 	if ev.keycode >= KEY_1 and ev.keycode <= KEY_9:
 		var num := ev.keycode - KEY_0
-		if ev.ctrl_pressed:
-			var arr: Array[int] = []
-			for uid in selected_ids.keys():
-				arr.append(uid)
-			control_groups[num] = arr
-			ui_click.emit()
+		if ev.ctrl_pressed or ev.shift_pressed or ev.alt_pressed:
+			var add_m := ev.shift_pressed and not ev.ctrl_pressed
+			assign_control_group(num, add_m, ev.alt_pressed)
 		elif control_groups.has(num):
-			selected_ids.clear()
-			var avg := Vector2.ZERO
-			var cnt := 0
-			for uid in control_groups[num]:
-				var u := _sim.get_unit(uid)
-				if u and u.alive and u.owner == _sim.human_slot:
-					selected_ids[uid] = true
-					avg += u.pos
-					cnt += 1
-			var now := Time.get_ticks_msec()
-			if cnt > 0 and _last_group_key == num and (now - _last_group_time) < 350:
-				focus_world(avg / float(cnt))
-			_last_group_key = num
-			_last_group_time = now
-			selection_changed.emit()
+			recall_control_group(num, false)
+		return
+
+	# Camera Location Bookmarks Ctrl+F5..F8 save / F5..F8 recall
+	if ev.keycode >= KEY_F5 and ev.keycode <= KEY_F8:
+		var slot := ev.keycode - KEY_F5
+		if ev.ctrl_pressed:
+			camera_bookmarks[slot] = focus_pos
+			ui_click.emit()
+		elif camera_bookmarks.has(slot):
+			focus_world(camera_bookmarks[slot] as Vector2)
 		return
 
 	match ev.keycode:
 		KEY_ESCAPE:
 			if cursor_mode != "normal":
 				cursor_mode = "normal"
+			elif inspected_enemy_id != -1:
+				_clear_enemy_inspect()
 			else:
 				escape_menu_requested.emit()
 		KEY_A:
-			if not _get_selected_movable_ids().is_empty():
-				cursor_mode = "attack_move"
+			begin_attack_mode(ev.shift_pressed)
+		KEY_P:
+			begin_patrol_mode(ev.shift_pressed)
 		KEY_S:
 			var ids := _get_selected_movable_ids()
 			if not ids.is_empty():
@@ -399,16 +641,21 @@ func _handle_key(ev: InputEventKey) -> void:
 			if not ids.is_empty():
 				_sim.enqueue_command({"type": "hold", "player_id": _sim.human_slot, "unit_ids": ids})
 				command_click.emit(false)
+		KEY_TAB:
+			cycle_subgroup()
+			get_viewport().set_input_as_handled()
 		KEY_SPACE:
+			jump_to_alert_or_base()
+		KEY_BACKSPACE:
 			focus_own_base()
 		KEY_R:
-			begin_rally_mode()
+			begin_rally_mode(ev.shift_pressed)
 		KEY_L:
 			set_mouse_confined(not mouse_confined)
 		KEY_F1:
-			select_hero(true)
+			select_hero(false)
 		KEY_F2:
-			select_all_army()
+			select_all_army(ev.alt_pressed)
 		KEY_F3:
 			mass_attack(Vector2.ZERO)
 		KEY_Z:

@@ -278,6 +278,53 @@ func _init() -> void:
 	csim._apply_damage(v_aeth, 20.0, p_cry)
 	assert(v_aeth.slow_timer > 0.0)
 
+	# 11. Verify Shift-Queue, Patrol bounce, Under-Attack Alert & Profile Controls Persistence
+	var q_hero := csim.get_unit(p_pyr.hero_id)
+	assert(q_hero != null)
+	csim.consume_events()
+	csim.enqueue_command({"type": "move", "player_id": 0, "unit_ids": [q_hero.id], "pos": q_hero.pos + Vector2(0.0, -3.0), "queue": false})
+	csim.enqueue_command({"type": "attack_move", "player_id": 0, "unit_ids": [q_hero.id], "pos": Vector2(0.0, 0.0), "queue": true})
+	csim.step()
+	assert(q_hero.order == "move")
+	assert(q_hero.order_queue.size() == 1)
+	assert(str(q_hero.order_queue[0]["order"]) == "attack_move")
+
+	# Patrol order toggles patrol_origin <-> target_pos cleanly upon arrival
+	var p_start := q_hero.pos
+	var p_end := q_hero.pos + Vector2(0.0, -0.5)
+	csim.enqueue_command({"type": "patrol", "player_id": 0, "unit_ids": [q_hero.id], "pos": p_end, "queue": false})
+	for _s in range(6):
+		csim.step()
+	assert(q_hero.order == "patrol")
+	assert(q_hero.order_queue.is_empty())
+
+	# Hero damage emits "under_attack" event for minimap alerts & Space jump
+	csim.consume_events()
+	var dmg_tick_start := csim.tick
+	csim._apply_damage(q_hero, 15.0, p_sol)
+	var u_evs := csim.consume_events()
+	var saw_alert := false
+	for ev in u_evs:
+		if str(ev.get("type", "")) == "under_attack" and int(ev.get("player_id", -1)) == 0:
+			saw_alert = true
+	assert(saw_alert and dmg_tick_start >= 0)
+
+	# Persisted Profile Controls settings round-trip
+	var p2 := PlayerProfile.new()
+	p2.health_bar_mode = "always"
+	p2.quick_cast = true
+	p2.edge_scroll_speed = 1.6
+	p2.minimap_right_click = "attack_move"
+	p2.show_range_rings = false
+	var d_prof: Dictionary = p2._to_dict()
+	var p3 := PlayerProfile.new()
+	p3._apply_dict(d_prof)
+	assert(p3.health_bar_mode == "always")
+	assert(p3.quick_cast)
+	assert(is_equal_approx(p3.edge_scroll_speed, 1.6))
+	assert(p3.minimap_right_click == "attack_move")
+	assert(not p3.show_range_rings)
+
 	print("GODOT_SIM_SMOKE_OK units=%d tick=%d round=%d cards=%d races=%d maps=%d replay=OK mp_ready=OK" % [
 		sim.units.size(), sim.tick, sim.draft_round, sim.players[0].hero_build.drafted_cards.size(),
 		RaceRegistry.RACES.size(), RaceRegistry.HOMEWORLD_MAPS.size()

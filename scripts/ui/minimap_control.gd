@@ -4,12 +4,29 @@ extends Control
 var sim: GolemSim
 var cam_ctrl: RtsCameraController
 var _dragging := false
+var _pings: Array[Dictionary] = []
 
 func _ready() -> void:
 	custom_minimum_size = Vector2(194, 194)
 	mouse_filter = Control.MOUSE_FILTER_STOP
 
-func _process(_delta: float) -> void:
+func add_ping(world_pos: Vector2, col: Color, kind: String = "cmd") -> void:
+	if _pings.size() >= 18:
+		_pings.remove_at(0)
+	_pings.append({
+		"pos": world_pos, "col": col, "kind": kind,
+		"age": 0.0, "dur": 2.4 if kind == "alert" else 1.15,
+	})
+
+func mini_to_world_global(global_pos: Vector2) -> Vector2:
+	return _mini_to_world(global_pos - global_position)
+
+func _process(delta: float) -> void:
+	for i in range(_pings.size() - 1, -1, -1):
+		var pg := _pings[i]
+		pg["age"] = float(pg["age"]) + delta
+		if float(pg["age"]) >= float(pg["dur"]):
+			_pings.remove_at(i)
 	queue_redraw()
 
 func _world_to_mini(pos: Vector2) -> Vector2:
@@ -28,22 +45,18 @@ func _gui_input(event: InputEvent) -> void:
 	if event is InputEventMouseButton:
 		var mb := event as InputEventMouseButton
 		if mb.button_index == MOUSE_BUTTON_LEFT:
-			_dragging = mb.pressed
 			if mb.pressed:
-				cam_ctrl.focus_world(_mini_to_world(mb.position))
+				var w := _mini_to_world(mb.position)
+				if cam_ctrl.handle_minimap_left_click(w, mb.shift_pressed):
+					_dragging = false
+				else:
+					_dragging = true
+					cam_ctrl.focus_world(w)
+			else:
+				_dragging = false
 			accept_event()
 		elif mb.button_index == MOUSE_BUTTON_RIGHT and mb.pressed:
-			var w := _mini_to_world(mb.position)
-			var ids: Array[int] = []
-			for uid in cam_ctrl.selected_ids.keys():
-				ids.append(uid)
-			if not ids.is_empty():
-				sim.enqueue_command({
-					"type": "attack_move", "player_id": sim.human_slot,
-					"unit_ids": ids, "pos": w,
-				})
-				cam_ctrl.ground_ping.emit(w, Color("#ff4d5e"))
-				cam_ctrl.command_click.emit(true)
+			cam_ctrl.handle_minimap_right_click(_mini_to_world(mb.position), mb.shift_pressed)
 			accept_event()
 	elif event is InputEventMouseMotion and _dragging:
 		cam_ctrl.focus_world(_mini_to_world((event as InputEventMouseMotion).position))
@@ -74,14 +87,33 @@ func _draw() -> void:
 	if sim.center_capture_progress > 0.01:
 		draw_arc(center, r_center + 3.0, -PI * 0.5, -PI * 0.5 + TAU * clampf(sim.center_capture_progress, 0.0, 1.0), 24, Color("#fde047"), 2.0)
 
-	# Own player Spawn Rally Marker
+	# Own player Spawn Rally Marker & dashed rally line when Core selected or setting rally
 	var human := sim.players[sim.human_slot]
 	if human.alive:
 		var rpt := _world_to_mini(human.rally_pos)
+		if cam_ctrl != null and (cam_ctrl.cursor_mode == "set_rally" or cam_ctrl.selected_ids.has(human.core_id)):
+			var core_u := sim.get_unit(human.core_id)
+			if core_u != null and core_u.alive:
+				draw_dashed_line(_world_to_mini(core_u.pos), rpt, Color(0.29, 0.87, 0.50, 0.72), 1.4, 4.0)
 		if rpt.distance_to(center) <= r_arena:
 			draw_arc(rpt, 4.2, 0.0, TAU, 14, Color("#34d399"), 1.3)
 			draw_line(rpt + Vector2(-5, 0), rpt + Vector2(5, 0), Color("#34d399"), 1.1)
 			draw_line(rpt + Vector2(0, -5), rpt + Vector2(0, 5), Color("#34d399"), 1.1)
+
+	# Expanding minimap command & combat alert pings
+	for pg in _pings:
+		var ppt := _world_to_mini(pg["pos"] as Vector2)
+		var d_pg := ppt - center
+		if d_pg.length() > r_arena:
+			ppt = center + d_pg.limit_length(r_arena)
+		var frac := clampf(float(pg["age"]) / maxf(0.05, float(pg["dur"])), 0.0, 1.0)
+		var col: Color = pg["col"]
+		var is_alert := str(pg.get("kind", "")) == "alert"
+		var rad := lerpf(3.0, 19.0 if is_alert else 12.0, fmod(frac * (2.0 if is_alert else 1.0), 1.0))
+		var alpha := (1.0 - frac) * (0.95 if is_alert else 0.85)
+		draw_arc(ppt, rad, 0.0, TAU, 22, Color(col.r, col.g, col.b, alpha), 2.2 if is_alert else 1.6)
+		if is_alert:
+			draw_circle(ppt, 3.0, Color(col.r, col.g, col.b, alpha))
 
 	# Units & Structures (clamp inside circular radar)
 	var heroes: Array[GolemSim.UnitData] = []

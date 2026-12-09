@@ -3,6 +3,7 @@ extends Control
 
 var sim: GolemSim
 var cam_ctrl: RtsCameraController
+var profile: PlayerProfile
 var render_alpha: float = 1.0
 var _callouts: Array[Dictionary] = []
 var _callout_clock: float = 0.0
@@ -58,14 +59,18 @@ func _draw() -> void:
 
 	var cam := cam_ctrl.camera
 	var vp := get_viewport_rect()
+	var show_all_bars := (profile != null and profile.health_bar_mode == "always") or Input.is_key_pressed(KEY_ALT)
+
+	# 0. World-space Tactical Lines: Rally Point, Queued Waypoints & Attack/Aura Range Rings
+	_draw_tactical_world_guides(cam, vp)
 
 	# 1. Crisp 2D Health & Shield Bars projected over damaged, selected, Hero, or structure units
 	for u in sim.units:
 		if not u.alive:
 			continue
 		var damaged := u.hp < u.max_hp or u.shield < u.max_shield
-		var sel := cam_ctrl.selected_ids.has(u.id)
-		if not u.is_structure and not u.is_hero and not damaged and not sel:
+		var sel := cam_ctrl.selected_ids.has(u.id) or cam_ctrl.inspected_enemy_id == u.id
+		if not show_all_bars and not u.is_structure and not u.is_hero and not damaged and not sel:
 			continue
 
 		var p2 := u.prev_pos.lerp(u.pos, render_alpha)
@@ -165,12 +170,106 @@ func _draw() -> void:
 			draw_line(br, br - Vector2(c_len, 0), gcol, 2.2)
 			draw_line(br, br - Vector2(0, c_len), gcol, 2.2)
 
-	# 3. Crisp tactical crosshair ring when in Attack-Move or Set-Rally mode
-	if cam_ctrl.cursor_mode != "normal" and not cam_ctrl.modal_open:
-		var mp := get_viewport().get_mouse_position()
-		var col := Color("#ff4d5e") if cam_ctrl.cursor_mode == "attack_move" else Color("#4ade80")
-		draw_arc(mp, 12.0, 0.0, TAU, 24, col, 2.0)
-		draw_line(mp + Vector2(-16, 0), mp + Vector2(-6, 0), col, 2.0)
-		draw_line(mp + Vector2(6, 0), mp + Vector2(16, 0), col, 2.0)
-		draw_line(mp + Vector2(0, -16), mp + Vector2(0, -6), col, 2.0)
-		draw_line(mp + Vector2(0, 6), mp + Vector2(0, 16), col, 2.0)
+func _draw_tactical_world_guides(cam: Camera3D, vp: Rect2) -> void:
+	var human := sim.players[sim.human_slot]
+	# A) Visual Spawn Rally Line when Core selected or Set-Rally mode active
+	if human.alive and (cam_ctrl.cursor_mode == "set_rally" or cam_ctrl.selected_ids.has(human.core_id)):
+		var r3 := Vector3(human.rally_pos.x, 0.28, human.rally_pos.y)
+		if not cam.is_position_behind(r3):
+			var rsp := cam.unproject_position(r3)
+			_draw_ground_circle(cam, human.rally_pos, 1.35, Color(0.29, 0.87, 0.50, 0.85), 2.0)
+			for u in sim.units:
+				if u.alive and u.owner == sim.human_slot and (u.kind == "core" or u.kind == "outpost"):
+					var s3 := Vector3(u.pos.x, 0.9, u.pos.y)
+					if not cam.is_position_behind(s3):
+						draw_dashed_line(cam.unproject_position(s3), rsp, Color(0.29, 0.87, 0.50, 0.72), 2.0, 9.0)
+
+	# B) Queued Waypoint & Active Order Lines for Selected Units (capped to keep clutter low)
+	var drawn_ways := 0
+	for uid in cam_ctrl.selected_ids.keys():
+		if drawn_ways >= 16:
+			break
+		var u := sim.get_unit(uid)
+		if u == null or not u.alive or u.is_structure or u.owner != sim.human_slot:
+			continue
+		if u.order == "idle" or u.order == "hold":
+			continue
+		drawn_ways += 1
+		var p_cur := u.prev_pos.lerp(u.pos, render_alpha)
+		var w3 := Vector3(p_cur.x, 0.35, p_cur.y)
+		if cam.is_position_behind(w3):
+			continue
+		var last_sp := cam.unproject_position(w3)
+		var first_col := _order_line_color(u.order)
+		var first_w := u.target_pos
+		if u.order == "attack_unit" and u.target_id > 0:
+			var tu := sim.get_unit(u.target_id)
+			if tu != null and tu.alive:
+				first_w = tu.pos
+		var f3 := Vector3(first_w.x, 0.35, first_w.y)
+		if not cam.is_position_behind(f3):
+			var next_sp := cam.unproject_position(f3)
+			if vp.grow(180.0).has_point(last_sp) or vp.grow(180.0).has_point(next_sp):
+				draw_dashed_line(last_sp, next_sp, first_col, 1.8, 7.0)
+				_draw_waypoint_pip(next_sp, first_col)
+				if u.order == "patrol":
+					var o3 := Vector3(u.patrol_origin.x, 0.35, u.patrol_origin.y)
+					if not cam.is_position_behind(o3):
+						var osp := cam.unproject_position(o3)
+						draw_dashed_line(next_sp, osp, Color(0.22, 0.74, 0.97, 0.42), 1.3, 6.0)
+						_draw_waypoint_pip(osp, Color(0.22, 0.74, 0.97, 0.7))
+			last_sp = next_sp
+		for q_raw in u.order_queue:
+			var qd: Dictionary = q_raw
+			var qp: Vector2 = qd.get("pos", first_w)
+			var qcol := _order_line_color(str(qd.get("order", "move")))
+			var q3 := Vector3(qp.x, 0.35, qp.y)
+			if cam.is_position_behind(q3):
+				continue
+			var qsp := cam.unproject_position(q3)
+			draw_dashed_line(last_sp, qsp, qcol, 1.6, 7.0)
+			_draw_waypoint_pip(qsp, qcol)
+			last_sp = qsp
+
+	# C) Attack Range & Hero Deity Aura Preview Rings
+	if profile == null or profile.show_range_rings:
+		var range_shown := false
+		for uid in cam_ctrl.selected_ids.keys():
+			var u := sim.get_unit(uid)
+			if u == null or not u.alive or u.is_structure or u.owner != sim.human_slot:
+				continue
+			var p2 := u.prev_pos.lerp(u.pos, render_alpha)
+			if u.is_hero:
+				var atk_col := Color(0.98, 0.35, 0.40, 0.58) if cam_ctrl.cursor_mode == "attack_move" else Color(0.96, 0.77, 0.32, 0.45)
+				_draw_ground_circle(cam, p2, u.attack_range + u.radius, atk_col, 1.8)
+				var dp := str(RaceRegistry.get_race(human.race_id).get("deity_passive_id", ""))
+				var aura_r := 11.0 if dp == "aegis_pulse" else (12.0 if dp == "bastion_protocol" else (14.0 if dp == "living_roots" else 0.0))
+				if aura_r > 0.0:
+					_draw_ground_circle(cam, p2, aura_r, Color(0.22, 0.82, 0.96, 0.34), 1.4)
+			elif cam_ctrl.cursor_mode == "attack_move" and u.attack_range > 2.4 and not range_shown:
+				range_shown = true
+				_draw_ground_circle(cam, p2, u.attack_range + u.radius, Color(0.98, 0.35, 0.40, 0.48), 1.5)
+
+func _order_line_color(order_name: String) -> Color:
+	if order_name == "attack_move" or order_name == "attack_unit":
+		return Color(0.98, 0.32, 0.38, 0.80)
+	if order_name == "patrol":
+		return Color(0.22, 0.74, 0.97, 0.80)
+	return Color(0.29, 0.87, 0.50, 0.78)
+
+func _draw_waypoint_pip(sp: Vector2, col: Color) -> void:
+	var r := 4.2
+	draw_colored_polygon(PackedVector2Array([
+		sp + Vector2(0, -r), sp + Vector2(r, 0), sp + Vector2(0, r), sp + Vector2(-r, 0)
+	]), col)
+
+func _draw_ground_circle(cam: Camera3D, center_w: Vector2, radius_m: float, col: Color, width: float) -> void:
+	var segs := 28
+	var pts := PackedVector2Array()
+	for i in range(segs + 1):
+		var ang := (float(i) / float(segs)) * TAU
+		var w3 := Vector3(center_w.x + cos(ang) * radius_m, 0.24, center_w.y + sin(ang) * radius_m)
+		if cam.is_position_behind(w3):
+			return
+		pts.append(cam.unproject_position(w3))
+	draw_polyline(pts, col, width)
