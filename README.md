@@ -24,8 +24,9 @@ A modern standalone **3D Isometric RTS** built in **Godot 4**, inspired by class
   7. **The Pyronis Forge** (*Cindervault*) — Deity: *Ignarok, the Furnace Lord* — **Magma Sunder**
   8. **The Sylvanora Rootbound** (*Verdantia*) — Deity: *Elderoot, the World-Heart* — **Verdant Overgrowth**
   - *Codex Expansion Unlocks (Valor Points)*: **The Abyssal Tideborn** (*Thalassor*, `500 VP`, **Tidal Undertow**) & **The Chronos Automata** (*Aion*, `650 VP`, **Temporal Surge**).
-- **64 Custom Tripo 3D Models & GPU Team Recoloring**:
-  - **64 game-ready `.glb` assets** (8 Hero Golem Deities, 32 Racial Units, 24 Racial Structures/Cores/Pylons/Outposts) generated with Tripo v3.5 and normalized in Blender 5.3 with GPU 8-player team recoloring via `scripts/visuals/team_recolor.gdshader`.
+- **80 Custom Tripo 3D Models & Cinematic Homeworld Biomes**:
+  - **80 game-ready `.glb` assets** (8 Hero Golem Deities, 32 Racial Units, 24 Racial Structures/Cores/Pylons/Outposts, **8 Sculpted Homeworld Center Citadels**, and **8 Biome Cover Monoliths**) generated with Tripo v3.5 and normalized in Blender 5.3 with GPU 8-player team recoloring via `scripts/visuals/team_recolor.gdshader`.
+  - **Cinematic Biome Shaders & Combat Juice (`arena_terrain.gdshader`, `lane_conduit.gdshader`, `unit_visual_manager.gd`, `world_overlay.gd`)**: Per-planet procedural PBR floors (molten Cindervault magma rivers, reflective Glaciar-IX fractures, Helios sun marble, Verdantia glowing roots, Null Threshold void rifts), pulsing radial energy conduits, atmospheric fog, batched biome weather particles, procedural unit stride/recoil animation, death shatter bursts, `SHRED`/`SEAR`/`CHILL` debuff pills, and throttled Hero/RPS combat callouts.
 
 ---
 

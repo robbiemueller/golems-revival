@@ -100,6 +100,23 @@ SPECS = {
     "sylvanora_core":      {"height": 5.8,  "max_tris": 10000},
     "sylvanora_pylon":     {"height": 3.5,  "max_tris": 6000},
     "sylvanora_outpost":   {"height": 3.2,  "max_tris": 6500},
+    # Milestone 6B: 8 Homeworld Center Citadels & 8 Biome Cover Monoliths
+    "citadel_vaelora":        {"height": 9.5, "max_tris": 10000},
+    "citadel_malakor":        {"height": 9.5, "max_tris": 10000},
+    "citadel_meridian":       {"height": 9.5, "max_tris": 10000},
+    "citadel_helios":         {"height": 9.5, "max_tris": 10000},
+    "citadel_glaciar":        {"height": 9.5, "max_tris": 10000},
+    "citadel_null_threshold": {"height": 9.5, "max_tris": 10000},
+    "citadel_cindervault":    {"height": 9.5, "max_tris": 10000},
+    "citadel_verdantia":      {"height": 9.5, "max_tris": 10000},
+    "pillar_vaelora":         {"height": 6.2, "max_tris": 5500},
+    "pillar_malakor":         {"height": 6.2, "max_tris": 5500},
+    "pillar_meridian":        {"height": 6.2, "max_tris": 5500},
+    "pillar_helios":          {"height": 6.2, "max_tris": 5500},
+    "pillar_glaciar":         {"height": 6.2, "max_tris": 5500},
+    "pillar_null_threshold":  {"height": 6.2, "max_tris": 5500},
+    "pillar_cindervault":     {"height": 6.2, "max_tris": 5500},
+    "pillar_verdantia":       {"height": 6.2, "max_tris": 5500},
 }
 
 # Accept common Tripo download filenames too (e.g. blade_golem.glb -> blade.glb)

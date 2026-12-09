@@ -239,6 +239,11 @@ func _init() -> void:
 			var smk: String = str(RaceRegistry.get_structure_spec(s_rid, st_id).get("model", ""))
 			assert(smk != "" and FileAccess.file_exists("res://assets/models/%s.glb" % smk))
 
+	for m_spec in RaceRegistry.HOMEWORLD_MAPS:
+		var mid: String = str(m_spec["id"])
+		assert(FileAccess.file_exists("res://assets/models/citadel_%s.glb" % mid))
+		assert(FileAccess.file_exists("res://assets/models/pillar_%s.glb" % mid))
+
 	var cp_slots := []
 	var cp_races := ["pyronis", "solari", "cryovex", "aetherian", "nocthral", "meridian", "voidborn", "sylvanora"]
 	for i in range(8):

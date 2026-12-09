@@ -324,9 +324,9 @@ func _setup_lighting_and_sky() -> void:
 	add_child(fill)
 
 	_citadel_light = OmniLight3D.new()
-	_citadel_light.position = Vector3(0.0, 9.0, 0.0)
+	_citadel_light.position = Vector3(0.0, 14.0, 0.0)
 	_citadel_light.light_color = pal["rune1_em"]
-	_citadel_light.light_energy = 1.8
+	_citadel_light.light_energy = 1.05
 	_citadel_light.omni_range = 34.0
 	_citadel_light.omni_attenuation = 1.1
 	add_child(_citadel_light)
@@ -438,8 +438,8 @@ func _build_center_citadel() -> void:
 			if cinst != null:
 				cinst.position = Vector3(0.0, 1.25, 0.0)
 				add_child(cinst)
-				_crystal_base_y = 11.4
-				_halo_base_y = 10.6
+				_crystal_base_y = 12.6
+				_halo_base_y = 11.4
 	if not has_custom_citadel:
 		var prong_mesh := BoxMesh.new()
 		prong_mesh.size = Vector3(0.95, 5.8, 1.15)
@@ -471,7 +471,7 @@ func _build_center_citadel() -> void:
 	_center_crystal_mat.albedo_color = Color("#fde047")
 	_center_crystal_mat.emission_enabled = true
 	_center_crystal_mat.emission = Color("#f59e0b")
-	_center_crystal_mat.emission_energy_multiplier = 2.6
+	_center_crystal_mat.emission_energy_multiplier = 1.85
 	_center_crystal_mat.roughness = 0.15
 	_center_crystal_mat.metallic = 0.2
 	_center_crystal = MeshInstance3D.new()
@@ -874,7 +874,7 @@ func update_visuals(sim: GolemSim, dt: float) -> void:
 		_center_outer_halo.position.y = _halo_base_y + sin(_clock * 2.2 + 0.8) * 0.25
 	if _citadel_light != null:
 		_citadel_light.light_color = ccol
-		_citadel_light.light_energy = 1.65 + sin(_clock * 2.6) * 0.45
+		_citadel_light.light_energy = 0.95 + sin(_clock * 2.6) * 0.25
 
 	if sim.center_capture_progress > 0.01 and sim.center_capture_progress < 0.99:
 		_center_prog_ring.visible = true
