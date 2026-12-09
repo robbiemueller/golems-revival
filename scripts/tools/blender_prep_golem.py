@@ -127,6 +127,31 @@ SPECS = {
     "env_cindervault_choke":  {"height": 4.2,  "max_tris": 4500},
     "barricade_cindervault":  {"height": 3.8,  "max_tris": 4500},
     "env_cindervault_brazier":{"height": 2.8,  "max_tris": 3000},
+    # Milestone 9B: Remaining 6 Homeworlds (Malakor, Meridian, Helios, Glaciar, Null Threshold, Verdantia)
+    "env_malakor_cliff":      {"height": 12.0, "max_tris": 5500},
+    "env_malakor_choke":      {"height": 4.2,  "max_tris": 4500},
+    "barricade_malakor":      {"height": 3.8,  "max_tris": 4500},
+    "env_malakor_brazier":    {"height": 2.8,  "max_tris": 3000},
+    "env_meridian_cliff":     {"height": 12.0, "max_tris": 5500},
+    "env_meridian_choke":     {"height": 4.2,  "max_tris": 4500},
+    "barricade_meridian":     {"height": 3.8,  "max_tris": 4500},
+    "env_meridian_brazier":   {"height": 2.8,  "max_tris": 3000},
+    "env_helios_cliff":       {"height": 12.0, "max_tris": 5500},
+    "env_helios_choke":       {"height": 4.2,  "max_tris": 4500},
+    "barricade_helios":       {"height": 3.8,  "max_tris": 4500},
+    "env_helios_brazier":     {"height": 2.8,  "max_tris": 3000},
+    "env_glaciar_cliff":      {"height": 12.0, "max_tris": 5500},
+    "env_glaciar_choke":      {"height": 4.2,  "max_tris": 4500},
+    "barricade_glaciar":      {"height": 3.8,  "max_tris": 4500},
+    "env_glaciar_brazier":    {"height": 2.8,  "max_tris": 3000},
+    "env_null_threshold_cliff":  {"height": 11.5, "max_tris": 5500},
+    "env_null_threshold_choke":  {"height": 4.2,  "max_tris": 4500},
+    "barricade_null_threshold":  {"height": 3.8,  "max_tris": 4500},
+    "env_null_threshold_brazier":{"height": 2.8,  "max_tris": 3000},
+    "env_verdantia_cliff":    {"height": 12.0, "max_tris": 5500},
+    "env_verdantia_choke":    {"height": 4.2,  "max_tris": 4500},
+    "barricade_verdantia":    {"height": 3.8,  "max_tris": 4500},
+    "env_verdantia_brazier":  {"height": 2.8,  "max_tris": 3000},
 }
 
 # Accept common Tripo download filenames too (e.g. blade_golem.glb -> blade.glb)
@@ -186,7 +211,7 @@ def process_model(in_path: str, kind: str):
     has_armature = any(o.type == "ARMATURE" for o in bpy.context.scene.objects)
     tris = count_tris(mesh_objs)
     if not has_armature and tris > spec["max_tris"]:
-        ratio = max(0.08, spec["max_tris"] / float(tris))
+        ratio = max(0.002, spec["max_tris"] / float(tris))
         print(f"  Decimating {tris} tris -> ~{spec['max_tris']} tris (ratio={ratio:.3f})")
         for obj in mesh_objs:
             bpy.context.view_layer.objects.active = obj
@@ -248,7 +273,23 @@ def main():
 
     cli_args = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
     only_anim = "--only-anim" in cli_args
+    redecimate_out = "--redecimate-out" in cli_args
     target_stems = {a.lower() for a in cli_args if not a.startswith("--")}
+
+    if redecimate_out:
+        out_files = sorted(f for f in os.listdir(OUT_DIR) if f.lower().endswith((".glb", ".gltf")))
+        if target_stems:
+            out_files = [
+                f for f in out_files
+                if os.path.splitext(f)[0].lower() in target_stems
+                or ALIASES.get(os.path.splitext(f)[0].lower(), "") in target_stems
+            ]
+        for fname in out_files:
+            stem = os.path.splitext(fname)[0].lower()
+            kind = ALIASES.get(stem, stem)
+            process_model(os.path.join(OUT_DIR, fname), kind)
+        print("[BlenderPrep] Re-decimated output models cleanly for Godot 4!")
+        return
 
     raw_files = (
         set()

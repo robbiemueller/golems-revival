@@ -350,6 +350,14 @@ func _init() -> void:
 	var free_pass := csim.map.push_out_of_obstacles(bar0.pos, 0.6, csim.barricades)
 	assert(free_pass.distance_to(bar0.pos) < 0.05)
 
+	# 11b. Milestone 9B: All 8 Homeworlds have PBR terrain textures, skyboxes & Tripo prop kits
+	for hm_raw in RaceRegistry.HOMEWORLD_MAPS:
+		var hid: String = str((hm_raw as Dictionary).get("id", ""))
+		for suf in ["ground_albedo", "ground_normal", "ground_rough", "road_albedo", "road_normal", "road_rough", "sky"]:
+			assert(FileAccess.file_exists("res://assets/textures/terrain/%s_%s.png" % [hid, suf]))
+		for pk in ["env_%s_cliff", "env_%s_choke", "barricade_%s", "env_%s_brazier"]:
+			assert(FileAccess.file_exists("res://assets/models/%s.glb" % (pk % hid)))
+
 	print("GODOT_SIM_SMOKE_OK units=%d tick=%d round=%d cards=%d races=%d maps=%d replay=OK mp_ready=OK" % [
 		sim.units.size(), sim.tick, sim.draft_round, sim.players[0].hero_build.drafted_cards.size(),
 		RaceRegistry.RACES.size(), RaceRegistry.HOMEWORLD_MAPS.size()

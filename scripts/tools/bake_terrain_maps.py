@@ -12,12 +12,30 @@ SCRATCH_ROOT = r"C:\Users\robbi\.gemini\antigravity\brain\ac1fc4aa-41a7-4628-a8f
 OUT_DIR = r"c:\Projects\golems-revival\assets\textures\terrain"
 
 SRC_PATTERNS = {
-    "vaelora_ground": "vaelora_ground_albedo_*.jpg",
-    "vaelora_road": "vaelora_road_albedo_*.jpg",
-    "vaelora_sky": "vaelora_sky_*.jpg",
-    "cindervault_ground": "cindervault_ground_albedo_*.jpg",
-    "cindervault_road": "cindervault_road_albedo_*.jpg",
-    "cindervault_sky": "cindervault_sky_*.jpg",
+    "vaelora_ground": "vaelora_ground_albedo_*.*",
+    "vaelora_road": "vaelora_road_albedo_*.*",
+    "vaelora_sky": "vaelora_sky_*.*",
+    "cindervault_ground": "cindervault_ground_albedo_*.*",
+    "cindervault_road": "cindervault_road_albedo_*.*",
+    "cindervault_sky": "cindervault_sky_*.*",
+    "malakor_ground": "malakor_ground_albedo_*.*",
+    "malakor_road": "malakor_road_albedo_*.*",
+    "malakor_sky": "malakor_sky_*.*",
+    "meridian_ground": "meridian_ground_albedo_*.*",
+    "meridian_road": "meridian_road_albedo_*.*",
+    "meridian_sky": "meridian_sky_*.*",
+    "helios_ground": "helios_ground_albedo_*.*",
+    "helios_road": "helios_road_albedo_*.*",
+    "helios_sky": "helios_sky_*.*",
+    "glaciar_ground": "glaciar_ground_albedo_*.*",
+    "glaciar_road": "glaciar_road_albedo_*.*",
+    "glaciar_sky": "glaciar_sky_*.*",
+    "null_threshold_ground": "null_threshold_ground_albedo_*.*",
+    "null_threshold_road": "null_threshold_road_albedo_*.*",
+    "null_threshold_sky": "null_threshold_sky_*.*",
+    "verdantia_ground": "verdantia_ground_albedo_*.*",
+    "verdantia_road": "verdantia_road_albedo_*.*",
+    "verdantia_sky": "verdantia_sky_*.*",
 }
 
 

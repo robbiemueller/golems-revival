@@ -138,12 +138,30 @@ void fragment() {
 
 		vec3 alb = mix(g_alb * 0.78, r_alb * 0.94, road_mask);
 		alb *= mix(0.74, 1.14, macro_var);
-		if (biome_mode == 6) {
+		if (biome_mode == 1) {
+			// Malakor: deep crimson-charcoal catacomb stone so bloodstone veins & crimson conduits pop
+			alb = mix(alb, g_alb * vec3(0.62, 0.48, 0.52), (1.0 - road_mask) * 0.36);
+		} else if (biome_mode == 2) {
+			// Meridian: crisp gunmetal orbital forge deck contrast against titanium highways
+			alb = mix(alb, g_alb * vec3(0.64, 0.68, 0.74), (1.0 - road_mask) * 0.34);
+		} else if (biome_mode == 3) {
+			// Helios: warm sandstone readability guard so golden marble roads & units never blow out
+			alb = mix(alb, g_alb * vec3(0.76, 0.70, 0.60), (1.0 - road_mask) * 0.34);
+		} else if (biome_mode == 4) {
+			// Glaciar-IX: deep sapphire frost contrast so cyan crystal fissures read cleanly
+			alb = mix(alb, g_alb * vec3(0.56, 0.66, 0.80), (1.0 - road_mask) * 0.36);
+		} else if (biome_mode == 5) {
+			// Null Threshold: deep void obsidian floor contrast against amethyst road circuits
+			alb = mix(alb, g_alb * vec3(0.56, 0.48, 0.72), (1.0 - road_mask) * 0.34);
+		} else if (biome_mode == 6) {
 			// Darken volcanic basalt soil slightly so molten veins, units & obsidian roads pop!
 			float soot = smoothstep(0.45, 0.85, macro_var);
 			alb = mix(alb, g_alb * vec3(0.48, 0.42, 0.42), (1.0 - road_mask) * (0.35 + soot * 0.35));
+		} else if (biome_mode == 7) {
+			// Verdantia: rich mossy forest slate ground against bioluminescent emerald temple roads
+			alb = mix(alb, g_alb * vec3(0.56, 0.68, 0.56), (1.0 - road_mask) * 0.36);
 		} else {
-			// Deepen twilight slate combat ground slightly against brighter sanctuary roads
+			// Vaelora: deepen twilight slate combat ground slightly against brighter sanctuary roads
 			alb = mix(alb, g_alb * vec3(0.68, 0.74, 0.84), (1.0 - road_mask) * 0.28);
 		}
 		vec3 cliff_tint = mix(dark_color.rgb * 0.48, g_alb * 0.56, strata);
@@ -156,9 +174,10 @@ void fragment() {
 			+ (1.0 - smoothstep(0.18, 0.52, abs(r - 80.0))) * 0.35;
 
 		float outer_lava = 0.0;
-		if (biome_mode == 6 && r > arena_radius + 2.0) {
+		if ((biome_mode == 6 || biome_mode == 1 || biome_mode == 4 || biome_mode == 7) && r > arena_radius + 2.0) {
 			float crev = smoothstep(4.2, -0.5, v_world_pos.y) * smoothstep(0.60, 0.86, strata);
-			outer_lava = crev * (0.65 + 0.35 * sin(t * 1.4 + macro_var * 8.0));
+			float g_scale = (biome_mode == 6) ? 1.0 : ((biome_mode == 1) ? 0.72 : 0.48);
+			outer_lava = crev * g_scale * (0.65 + 0.35 * sin(t * 1.4 + macro_var * 8.0));
 		}
 
 		float rim_ao = 1.0 - 0.24 * smoothstep(90.0, 96.5, r) * (1.0 - smoothstep(96.5, 103.0, r));
@@ -169,8 +188,13 @@ void fragment() {
 		NORMAL_MAP = mix(g_nrm, r_nrm, road_mask);
 		NORMAL_MAP_DEPTH = 1.15;
 		ALBEDO = alb;
-		ROUGHNESS = clamp(mix(g_rgh, r_rgh, road_mask) * mix(0.86, 1.12, cliff_mask) - conduit * 0.18, 0.16, 0.96);
-		METALLIC = clamp(mix(metallic_base * 0.55, metallic_base * 1.15, road_mask), 0.02, 0.62);
+		float rgh_val = mix(g_rgh, r_rgh, road_mask) * mix(0.86, 1.12, cliff_mask) - conduit * 0.18;
+		if (biome_mode == 4) {
+			rgh_val *= 0.74;
+		}
+		ROUGHNESS = clamp(rgh_val, 0.16, 0.96);
+		float met_floor = (biome_mode == 2) ? clamp(metallic_base * 1.25, 0.28, 0.72) : mix(metallic_base * 0.55, metallic_base * 1.15, road_mask);
+		METALLIC = clamp(met_floor, 0.02, 0.72);
 		EMISSION = vein_color.rgb * (conduit * pulse * vein_intensity * 0.62 + outer_lava * 1.45)
 			+ accent_color.rgb * (zone_rim * vein_intensity * 0.36);
 	} else {
