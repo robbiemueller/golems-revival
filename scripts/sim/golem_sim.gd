@@ -100,6 +100,7 @@ class UnitData:
 	var kill_val: int = 1
 	var order: String = "idle"
 	var target_id: int = -1
+	var target_barricade_id: int = -1
 	var target_pos: Vector2 = Vector2.ZERO
 	var patrol_origin: Vector2 = Vector2.ZERO
 	var order_queue: Array[Dictionary] = []
@@ -132,6 +133,18 @@ class ProjectileData:
 	var color: Color
 	var style: String
 	var race_id: String = "aetherian"
+	var alive: bool = true
+
+class BarricadeData:
+	var id: int
+	var pos: Vector2
+	var radius: float = 3.8
+	var yaw: float = 0.0
+	var hp: float = 950.0
+	var max_hp: float = 950.0
+	var armor: float = 1.0
+	var flash_timer: float = 0.0
+	var model_key: String = ""
 	var alive: bool = true
 
 class PlayerData:
@@ -229,9 +242,11 @@ var center_bonus_timer: float = 14.0
 
 var players: Array[PlayerData] = []
 var units: Array[UnitData] = []
+var barricades: Array[BarricadeData] = []
 var projectiles: Array[ProjectileData] = []
 
 var _unit_by_id: Dictionary = {}
+var _barricade_by_id: Dictionary = {}
 var _next_id: int = 1
 var _cmd_queue: Array[Dictionary] = []
 var _events: Array[Dictionary] = []
@@ -285,6 +300,7 @@ func _init(config: Dictionary = {}) -> void:
 	map = ArenaMap.new(map_id)
 	grid = SpatialGrid.new()
 	_init_players()
+	_init_barricades()
 
 func _team_for_slot(slot: int) -> int:
 	if mode == "4v4":
@@ -593,6 +609,10 @@ func step() -> void:
 							"priority": 60,
 						})
 
+	for b in barricades:
+		if b.alive and b.flash_timer > 0.0:
+			b.flash_timer = maxf(0.0, b.flash_timer - SIM_DT)
+
 	for u in units:
 		if not u.alive:
 			continue
@@ -713,6 +733,7 @@ func _apply_order_dict(u: UnitData, od: Dictionary) -> void:
 	u.order = str(od.get("order", "idle"))
 	u.target_pos = od.get("pos", u.pos)
 	u.target_id = int(od.get("target_id", -1))
+	u.target_barricade_id = int(od.get("barricade_id", -1))
 	u.patrol_origin = od.get("patrol_origin", u.pos)
 
 func _pop_next_order(u: UnitData) -> bool:
@@ -787,6 +808,14 @@ func _process_commands() -> void:
 						var u := get_unit(uid)
 						if u and u.alive and u.owner == pid and not u.is_structure:
 							_queue_or_apply_order(u, {"order": "attack_unit", "pos": target.pos, "target_id": target.id}, is_q)
+			"attack_barricade":
+				var bar := get_barricade(int(cmd.get("barricade_id", -1)))
+				var is_q := bool(cmd.get("queue", false))
+				if bar and bar.alive:
+					for uid in cmd["unit_ids"]:
+						var u := get_unit(uid)
+						if u and u.alive and u.owner == pid and not u.is_structure:
+							_queue_or_apply_order(u, {"order": "attack_barricade", "pos": bar.pos, "target_id": -1, "barricade_id": bar.id}, is_q)
 			"patrol":
 				var tpos := map.clamp_to_arena(cmd["pos"])
 				var is_q := bool(cmd.get("queue", false))
@@ -801,6 +830,7 @@ func _process_commands() -> void:
 						u.order_queue.clear()
 						u.order = "idle"
 						u.target_id = -1
+						u.target_barricade_id = -1
 			"hold":
 				for uid in cmd["unit_ids"]:
 					var u := get_unit(uid)
@@ -808,6 +838,7 @@ func _process_commands() -> void:
 						u.order_queue.clear()
 						u.order = "hold"
 						u.target_id = -1
+						u.target_barricade_id = -1
 			"mass_attack":
 				var tpos := map.clamp_to_arena(cmd["pos"])
 				for u in units:
@@ -815,6 +846,7 @@ func _process_commands() -> void:
 						u.order_queue.clear()
 						u.order = "attack_move"
 						u.target_id = -1
+						u.target_barricade_id = -1
 						u.target_pos = tpos + Vector2(rng.randf_range(-2.2, 2.2), rng.randf_range(-2.2, 2.2))
 			"buy_upgrade":
 				var upg_id: String = cmd.get("upgrade", "")
@@ -973,36 +1005,58 @@ func _update_units() -> void:
 			u.attack_timer = maxf(0.0, u.attack_timer - SIM_DT * haste)
 
 		var target: UnitData = null
-		if u.target_id > 0:
-			var cand := get_unit(u.target_id)
-			if cand and cand.alive and cand.team != u.team:
-				target = cand
-			else:
-				u.target_id = -1
+		var attacking_bar: BarricadeData = null
+		var in_range := false
 
-		if target == null and u.order != "move":
-			if u.order == "attack_unit":
+		if u.order == "attack_barricade":
+			var cand_bar := get_barricade(u.target_barricade_id)
+			if cand_bar != null and cand_bar.alive:
+				attacking_bar = cand_bar
+				u.target_id = -1
+				var b_delta := cand_bar.pos - u.pos
+				var b_edge := b_delta.length() - u.radius - cand_bar.radius
+				if b_edge <= u.attack_range + 0.35:
+					in_range = true
+					u.facing = atan2(b_delta.x, b_delta.y)
+					if u.attack_timer <= 0.0:
+						_perform_barricade_attack(u, cand_bar)
+						u.attack_timer = u.attack_cd
+						u.attack_anim = 0.22
+			else:
+				u.target_barricade_id = -1
 				if not _pop_next_order(u):
 					u.order = "idle"
-			var search_r := u.attack_range + 1.0 if (u.is_structure or u.order == "hold") else maxf(AGGRO_RANGE, u.attack_range + 2.5)
-			target = grid.find_nearest_enemy(u.pos, u.team, search_r)
-			if target:
-				u.target_id = target.id
 
-		var in_range := false
-		if target != null:
-			var delta := target.pos - u.pos
-			var edge_d := delta.length() - u.radius - target.radius
-			if edge_d <= u.attack_range:
-				in_range = true
-				u.facing = atan2(delta.x, delta.y)
-				if u.attack_timer <= 0.0:
-					_perform_attack(u, target)
-					u.attack_timer = u.attack_cd
-					u.attack_anim = 0.22
-			elif u.is_structure or u.order == "hold":
-				u.target_id = -1
-				target = null
+		if attacking_bar == null:
+			if u.target_id > 0:
+				var cand := get_unit(u.target_id)
+				if cand and cand.alive and cand.team != u.team:
+					target = cand
+				else:
+					u.target_id = -1
+
+			if target == null and u.order != "move" and u.order != "attack_barricade":
+				if u.order == "attack_unit":
+					if not _pop_next_order(u):
+						u.order = "idle"
+				var search_r := u.attack_range + 1.0 if (u.is_structure or u.order == "hold") else maxf(AGGRO_RANGE, u.attack_range + 2.5)
+				target = grid.find_nearest_enemy(u.pos, u.team, search_r)
+				if target:
+					u.target_id = target.id
+
+			if target != null:
+				var delta := target.pos - u.pos
+				var edge_d := delta.length() - u.radius - target.radius
+				if edge_d <= u.attack_range:
+					in_range = true
+					u.facing = atan2(delta.x, delta.y)
+					if u.attack_timer <= 0.0:
+						_perform_attack(u, target)
+						u.attack_timer = u.attack_cd
+						u.attack_anim = 0.22
+				elif u.is_structure or u.order == "hold":
+					u.target_id = -1
+					target = null
 
 		if u.is_structure:
 			continue
@@ -1028,14 +1082,21 @@ func _update_units() -> void:
 					if not _pop_next_order(u):
 						u.order = "idle"
 				else:
-					desired = map.steer_around_pillars(u.pos, u.target_pos)
+					desired = map.steer_around_pillars(u.pos, u.target_pos, barricades)
 					throttle = clampf((d - 1.4) / 2.2, 0.25, 1.0)
 					wants_move = true
 			else:
 				if not _pop_next_order(u):
 					u.order = "idle"
+		elif attacking_bar != null and not in_range:
+			var b_dist := u.pos.distance_to(attacking_bar.pos)
+			if b_dist <= attacking_bar.radius + maxf(u.attack_range + 3.0, 7.0):
+				desired = (attacking_bar.pos - u.pos).normalized()
+			else:
+				desired = map.steer_around_pillars(u.pos, attacking_bar.pos, barricades)
+			wants_move = true
 		elif target != null and not in_range and u.order != "hold":
-			desired = map.steer_around_pillars(u.pos, target.pos)
+			desired = map.steer_around_pillars(u.pos, target.pos, barricades)
 			if u.attack_range <= 2.4:
 				# Deterministic melee surround arc around targets so squads wrap cleanly
 				grid.query_radius(u.pos, u.radius * 2.8, _scratch_neighbors)
@@ -1067,7 +1128,7 @@ func _update_units() -> void:
 					if not _pop_next_order(u):
 						u.order = "idle"
 				else:
-					desired = map.steer_around_pillars(u.pos, u.target_pos)
+					desired = map.steer_around_pillars(u.pos, u.target_pos, barricades)
 					throttle = clampf((d - 2.2) / 2.5, 0.25, 1.0)
 					wants_move = true
 			else:
@@ -1078,7 +1139,7 @@ func _update_units() -> void:
 				var tmp := u.patrol_origin
 				u.patrol_origin = u.target_pos
 				u.target_pos = tmp
-			desired = map.steer_around_pillars(u.pos, u.target_pos)
+			desired = map.steer_around_pillars(u.pos, u.target_pos, barricades)
 			wants_move = true
 
 		var sep := Vector2.ZERO
@@ -1118,7 +1179,7 @@ func _update_units() -> void:
 		u.vel = u.vel.lerp(target_vel, 0.45)
 		var spd := u.vel.length()
 		if spd > 0.22:
-			u.pos = map.push_out_of_obstacles(u.pos + u.vel * SIM_DT, u.radius)
+			u.pos = map.push_out_of_obstacles(u.pos + u.vel * SIM_DT, u.radius, barricades)
 			if not in_range and wants_move and spd > 0.7:
 				u.facing = lerp_angle(u.facing, atan2(u.vel.x, u.vel.y), 0.35)
 		else:
@@ -1664,7 +1725,65 @@ func compute_state_hash() -> int:
 		h = (h * 1664525 + int(roundf(u.pos.x * 20.0))) & 0x7FFFFFFF
 		h = (h * 1664525 + int(roundf(u.pos.y * 20.0))) & 0x7FFFFFFF
 		h = (h * 1664525 + int(roundf(u.hp))) & 0x7FFFFFFF
+	for b in barricades:
+		h = (h * 1664525 + b.id * 17 + (1 if b.alive else 0)) & 0x7FFFFFFF
+		h = (h * 1664525 + int(roundf(b.hp))) & 0x7FFFFFFF
 	return h
+
+func _init_barricades() -> void:
+	barricades.clear()
+	_barricade_by_id.clear()
+	for sp in map.barricade_spawns:
+		var b := BarricadeData.new()
+		b.id = _next_id
+		_next_id += 1
+		b.pos = sp.get("pos", Vector2.ZERO)
+		b.radius = float(sp.get("radius", ArenaMap.BARRICADE_RADIUS))
+		b.yaw = float(sp.get("yaw", 0.0))
+		b.max_hp = 950.0
+		b.hp = b.max_hp
+		b.armor = 1.0
+		b.model_key = "barricade_%s" % map_id
+		b.alive = true
+		barricades.append(b)
+		_barricade_by_id[b.id] = b
+
+func get_barricade(bid: int) -> BarricadeData:
+	return _barricade_by_id.get(bid, null)
+
+func _perform_barricade_attack(attacker: UnitData, bar: BarricadeData) -> void:
+	if not bar.alive:
+		return
+	var owner_p := players[attacker.owner]
+	var arch: Dictionary = FactionData.UNIT_ARCHETYPES[attacker.kind]
+	var proj_style: String = str(arch.get("proj_style", ""))
+	if attacker.is_hero and attacker.attack_range >= 3.5:
+		proj_style = "plasma"
+	_events.append({
+		"type": "attack_fx", "pos": attacker.pos, "target_pos": bar.pos,
+		"facing": attacker.facing, "color": owner_p.color,
+		"race_id": owner_p.race_id, "slot": attacker.kind,
+		"is_hero": attacker.is_hero, "is_ranged": proj_style != "",
+		"style": proj_style, "splash": 0.0, "passive_id": "",
+	})
+	var eff := maxf(2.0, attacker.damage - bar.armor)
+	bar.hp -= eff
+	bar.flash_timer = 0.14
+	_events.append({
+		"type": "hit", "pos": bar.pos + Vector2(rng.randf_range(-0.9, 0.9), rng.randf_range(-0.9, 0.9)),
+		"color": Color("#fb923c"), "radius": 1.15, "style": "spark",
+	})
+	if bar.hp <= 0.0:
+		bar.hp = 0.0
+		bar.alive = false
+		_events.append({
+			"type": "barricade_destroyed", "barricade_id": bar.id,
+			"pos": bar.pos, "radius": bar.radius, "yaw": bar.yaw, "model_key": bar.model_key,
+		})
+		_events.append({
+			"type": "hit", "pos": bar.pos,
+			"color": Color("#fb923c"), "radius": bar.radius * 1.4, "style": "blast",
+		})
 
 func spawn_unit(owner_id: int, kind: String, pos: Vector2) -> UnitData:
 	var p := players[owner_id]

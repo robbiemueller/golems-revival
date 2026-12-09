@@ -115,6 +115,23 @@ func _draw() -> void:
 		if is_alert:
 			draw_circle(ppt, 3.0, Color(col.r, col.g, col.b, alpha))
 
+	# Destructible Flank Barricades (amber diamonds bridging neighbor sectors until shattered)
+	for b in sim.barricades:
+		if not b.alive:
+			continue
+		var bpt := _world_to_mini(b.pos)
+		if bpt.distance_to(center) > r_arena + 2.0:
+			continue
+		var dr := 3.6
+		draw_colored_polygon(PackedVector2Array([
+			bpt + Vector2(0, -dr - 1.0), bpt + Vector2(dr + 1.0, 0),
+			bpt + Vector2(0, dr + 1.0), bpt + Vector2(-dr - 1.0, 0),
+		]), Color(0.02, 0.03, 0.06, 0.92))
+		draw_colored_polygon(PackedVector2Array([
+			bpt + Vector2(0, -dr), bpt + Vector2(dr, 0),
+			bpt + Vector2(0, dr), bpt + Vector2(-dr, 0),
+		]), Color("#fb923c"))
+
 	# Units & Structures (clamp inside circular radar)
 	var heroes: Array[GolemSim.UnitData] = []
 	for u in sim.units:

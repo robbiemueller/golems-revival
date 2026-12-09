@@ -4,6 +4,7 @@ extends Node3D
 # Automatically loads any Tripo/Blender .glb dropped into res://assets/models/<kind>.glb!
 var _custom_scenes: Dictionary = {}
 var _unit_nodes: Dictionary = {} # id -> {root, body, sel_ring, core_crystal, owner_mat}
+var _barricade_nodes: Dictionary = {} # id -> {root, body, pos, radius, smoke_cd, fire_cd}
 var _proj_nodes: Dictionary = {} # id -> MeshInstance3D
 var _vfx_rings: Array[Dictionary] = []
 var _vfx_beams: Array[Dictionary] = []
@@ -73,10 +74,10 @@ func _init_shared_resources() -> void:
 	_flash_mat.emission_energy_multiplier = 2.0
 
 	_sel_ring_mat = StandardMaterial3D.new()
-	_sel_ring_mat.albedo_color = Color("#ffffff")
+	_sel_ring_mat.albedo_color = Color("#e2f5ff")
 	_sel_ring_mat.emission_enabled = true
-	_sel_ring_mat.emission = Color("#ffffff")
-	_sel_ring_mat.emission_energy_multiplier = 2.6
+	_sel_ring_mat.emission = Color("#7dd3fc")
+	_sel_ring_mat.emission_energy_multiplier = 1.25
 
 	_gold_ring_mat = StandardMaterial3D.new()
 	_gold_ring_mat.albedo_color = Color("#facc15")
@@ -214,6 +215,9 @@ func _init_shared_resources() -> void:
 		for s_raw in sset.values():
 			var sspec: Dictionary = s_raw
 			probe_keys[str(sspec["model"])] = true
+	for hm_raw in RaceRegistry.HOMEWORLD_MAPS:
+		var hm: Dictionary = hm_raw
+		probe_keys["barricade_%s" % str(hm.get("id", ""))] = true
 	for key_raw in probe_keys.keys():
 		var mkey: String = str(key_raw)
 		var path := "res://assets/models/%s.glb" % mkey
@@ -222,10 +226,54 @@ func _init_shared_resources() -> void:
 			if scn is PackedScene:
 				_custom_scenes[mkey] = scn
 
+func _create_barricade_node(b: GolemSim.BarricadeData) -> Dictionary:
+	var root := Node3D.new()
+	root.position = Vector3(b.pos.x, 0.0, b.pos.y)
+	var body := Node3D.new()
+	body.rotation.y = b.yaw
+	root.add_child(body)
+
+	var scn: PackedScene = _custom_scenes.get(b.model_key, null)
+	if scn != null:
+		var inst := scn.instantiate() as Node3D
+		if inst != null:
+			inst.scale = Vector3(1.38, 1.05, 1.20)
+			body.add_child(inst)
+	else:
+		var brng := RandomNumberGenerator.new()
+		brng.seed = b.id * 97 + 13
+		for k in range(4):
+			var boulder := MeshInstance3D.new()
+			var bm := BoxMesh.new()
+			var rx := brng.randf_range(1.6, 2.6)
+			var ry := brng.randf_range(1.8, 3.3)
+			bm.size = Vector3(rx, ry, brng.randf_range(1.6, 2.5))
+			boulder.mesh = bm
+			boulder.material_override = _stone_dark_mat if k % 2 == 0 else _stone_mid_mat
+			boulder.position = Vector3(lerpf(-2.4, 2.4, float(k) / 3.0), ry * 0.45, brng.randf_range(-0.9, 0.9))
+			boulder.rotation = Vector3(brng.randf_range(-0.18, 0.18), brng.randf_range(-0.6, 0.6), brng.randf_range(-0.18, 0.18))
+			body.add_child(boulder)
+		var shard := MeshInstance3D.new()
+		var sm := PrismMesh.new()
+		sm.size = Vector3(1.5, 2.8, 1.5)
+		shard.mesh = sm
+		shard.material_override = _gold_ring_mat
+		shard.position = Vector3(0.0, 2.1, 0.0)
+		body.add_child(shard)
+
+	add_child(root)
+	return {
+		"root": root, "body": body, "pos": b.pos,
+		"radius": b.radius, "smoke_cd": 0.0, "fire_cd": 0.0,
+	}
+
 func clear_all() -> void:
 	for rec in _unit_nodes.values():
 		(rec["root"] as Node3D).queue_free()
 	_unit_nodes.clear()
+	for brec in _barricade_nodes.values():
+		(brec["root"] as Node3D).queue_free()
+	_barricade_nodes.clear()
 	for pnode in _proj_nodes.values():
 		(pnode as Node3D).queue_free()
 	_proj_nodes.clear()
@@ -626,6 +674,62 @@ func sync_visuals(sim: GolemSim, alpha: float, dt: float, selected_ids: Dictiona
 				"start_rot_x": (rec["body"] as Node3D).rotation.x,
 				"fall_side": 1.0 if (int(uid) % 2 == 0) else -1.0,
 			})
+
+	# Sync Destructible Flank Barricades (progressive smoke/fire & collapse crater!)
+	var alive_bars := {}
+	for b in sim.barricades:
+		if not b.alive:
+			continue
+		alive_bars[b.id] = true
+		var brec: Dictionary
+		if _barricade_nodes.has(b.id):
+			brec = _barricade_nodes[b.id]
+		else:
+			brec = _create_barricade_node(b)
+			_barricade_nodes[b.id] = brec
+		var bbody: Node3D = brec["body"]
+		var bhp_ratio := b.hp / maxf(1.0, b.max_hp)
+		if bhp_ratio < 0.65:
+			var scd := float(brec.get("smoke_cd", 0.0)) - dt
+			if scd <= 0.0:
+				scd = 0.16 if bhp_ratio < 0.35 else 0.32
+				var ox := randf_range(-b.radius * 0.55, b.radius * 0.55)
+				var oz := randf_range(-b.radius * 0.55, b.radius * 0.55)
+				_spawn_puff(b.pos + Vector2(ox, oz), randf_range(1.6, 2.9), Color("#1c191d"), false, 1.4, 1.1, Vector2(0.45, 0.25), 2.2)
+			brec["smoke_cd"] = scd
+		if bhp_ratio < 0.35:
+			var fcd := float(brec.get("fire_cd", 0.0)) - dt
+			if fcd <= 0.0:
+				fcd = 0.14
+				var fx := randf_range(-b.radius * 0.45, b.radius * 0.45)
+				var fz := randf_range(-b.radius * 0.45, b.radius * 0.45)
+				var fcol := Color("#ff5a1f") if randf() > 0.35 else Color("#fbbf24")
+				_spawn_puff(b.pos + Vector2(fx, fz), randf_range(1.4, 2.4), fcol, true, 1.0, 0.52, Vector2.ZERO, 2.6)
+			brec["fire_cd"] = fcd
+		if b.flash_timer > 0.0:
+			var shake := (b.flash_timer / 0.14) * 0.14
+			bbody.position = Vector3(sin(_clock * 58.0 + float(b.id)) * shake, 0.0, cos(_clock * 64.0 + float(b.id)) * shake)
+		else:
+			bbody.position = Vector3.ZERO
+
+	var dead_bars: Array = []
+	for bid in _barricade_nodes.keys():
+		if not alive_bars.has(bid):
+			dead_bars.append(bid)
+	for bid in dead_bars:
+		var brec: Dictionary = _barricade_nodes[bid]
+		_barricade_nodes.erase(bid)
+		_dying_structures.append({
+			"root": brec["root"],
+			"body": brec["body"],
+			"pos": brec.get("pos", Vector2.ZERO),
+			"radius": float(brec.get("radius", 3.6)),
+			"is_core": false,
+			"age": 0.0,
+			"dur": 1.35,
+			"tilt_dir": randf_range(0.0, TAU),
+			"stage": 0,
+		})
 
 	# Sync projectiles
 	var alive_projs := {}

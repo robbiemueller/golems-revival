@@ -2,6 +2,15 @@ shader_type spatial;
 render_mode blend_mix, depth_draw_opaque, cull_back, diffuse_burley, specular_schlick_ggx;
 
 uniform int biome_mode = 0; // 0:vaelora 1:malakor 2:meridian 3:helios 4:glaciar 5:null_threshold 6:cindervault 7:verdantia
+uniform bool use_pbr_textures = false;
+uniform sampler2D ground_albedo : source_color, filter_linear_mipmap, repeat_enable;
+uniform sampler2D ground_normal : hint_normal, filter_linear_mipmap, repeat_enable;
+uniform sampler2D ground_rough : filter_linear_mipmap, repeat_enable;
+uniform sampler2D road_albedo : source_color, filter_linear_mipmap, repeat_enable;
+uniform sampler2D road_normal : hint_normal, filter_linear_mipmap, repeat_enable;
+uniform sampler2D road_rough : filter_linear_mipmap, repeat_enable;
+uniform float pbr_uv_scale = 0.068;
+
 uniform vec4 base_color : source_color = vec4(0.165, 0.205, 0.295, 1.0);
 uniform vec4 dark_color : source_color = vec4(0.08, 0.10, 0.16, 1.0);
 uniform vec4 vein_color : source_color = vec4(0.98, 0.45, 0.12, 1.0);
@@ -13,6 +22,7 @@ uniform float pulse_speed : hint_range(0.0, 5.0) = 1.4;
 uniform float arena_radius = 100.0;
 
 varying vec3 v_world_pos;
+varying vec3 v_world_normal;
 
 float hash21(vec2 p) {
 	p = fract(p * vec2(123.34, 456.21));
@@ -86,6 +96,7 @@ vec2 voronoi_cracks(vec2 x) {
 
 void vertex() {
 	v_world_pos = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
+	v_world_normal = normalize((MODEL_MATRIX * vec4(NORMAL, 0.0)).xyz);
 }
 
 void fragment() {
@@ -94,6 +105,75 @@ void fragment() {
 	float ang = atan(wp.y, wp.x);
 	float t = TIME * pulse_speed;
 
+	if (use_pbr_textures) {
+		float sector = 6.283185307 / 8.0;
+		float mod_ang = mod(ang + sector * 0.5, sector) - sector * 0.5;
+		float radial_x = r * cos(mod_ang);
+		float lane_perp = r * abs(sin(mod_ang));
+
+		float macro_var = fbm(wp * 0.022);
+		float micro_var = fbm(wp * 0.14);
+
+		float road_edge_noise = (micro_var - 0.5) * 1.65;
+		float road_band = (1.0 - smoothstep(3.0, 5.2, lane_perp + road_edge_noise))
+			* smoothstep(10.5, 13.0, r) * (1.0 - smoothstep(82.0, 89.0, r));
+		float center_plaza = 1.0 - smoothstep(14.0, 17.5, r);
+		float d_base = length(vec2(radial_x - 82.0, r * sin(mod_ang)));
+		float base_plaza = 1.0 - smoothstep(11.0, 14.5, d_base);
+		float road_mask = clamp(max(road_band, max(center_plaza, base_plaza)), 0.0, 1.0);
+		road_mask *= (1.0 - smoothstep(arena_radius - 6.0, arena_radius - 1.0, r));
+
+		vec2 uv_g = wp * pbr_uv_scale;
+		vec2 uv_r = wp * (pbr_uv_scale * 1.22);
+		vec3 g_alb = texture(ground_albedo, uv_g).rgb;
+		vec3 r_alb = texture(road_albedo, uv_r).rgb;
+		vec3 g_nrm = texture(ground_normal, uv_g).rgb;
+		vec3 r_nrm = texture(road_normal, uv_r).rgb;
+		float g_rgh = texture(ground_rough, uv_g).r;
+		float r_rgh = texture(road_rough, uv_r).r;
+
+		float slope = 1.0 - clamp(v_world_normal.y, 0.0, 1.0);
+		float cliff_mask = clamp(smoothstep(0.10, 0.44, slope) + smoothstep(arena_radius - 1.5, arena_radius + 9.0, r) * 0.55, 0.0, 1.0);
+		float strata = fbm(vec2(wp.x * 0.06 + wp.y * 0.06, v_world_pos.y * 0.28));
+
+		vec3 alb = mix(g_alb * 0.78, r_alb * 0.94, road_mask);
+		alb *= mix(0.74, 1.14, macro_var);
+		if (biome_mode == 6) {
+			// Darken volcanic basalt soil slightly so molten veins, units & obsidian roads pop!
+			float soot = smoothstep(0.45, 0.85, macro_var);
+			alb = mix(alb, g_alb * vec3(0.48, 0.42, 0.42), (1.0 - road_mask) * (0.35 + soot * 0.35));
+		} else {
+			// Deepen twilight slate combat ground slightly against brighter sanctuary roads
+			alb = mix(alb, g_alb * vec3(0.68, 0.74, 0.84), (1.0 - road_mask) * 0.28);
+		}
+		vec3 cliff_tint = mix(dark_color.rgb * 0.48, g_alb * 0.56, strata);
+		alb = mix(alb, cliff_tint, cliff_mask * 0.82);
+
+		float conduit = (1.0 - smoothstep(0.14, 0.42, lane_perp)) * smoothstep(15.5, 18.0, r) * (1.0 - smoothstep(70.0, 74.0, r));
+		float pulse = 0.65 + 0.35 * sin(r * 0.42 - t * 2.1);
+		float zone_rim = (1.0 - smoothstep(0.14, 0.45, abs(r - 15.0))) * 0.55
+			+ (1.0 - smoothstep(0.12, 0.42, abs(r - 52.0))) * 0.22
+			+ (1.0 - smoothstep(0.18, 0.52, abs(r - 80.0))) * 0.35;
+
+		float outer_lava = 0.0;
+		if (biome_mode == 6 && r > arena_radius + 2.0) {
+			float crev = smoothstep(4.2, -0.5, v_world_pos.y) * smoothstep(0.60, 0.86, strata);
+			outer_lava = crev * (0.65 + 0.35 * sin(t * 1.4 + macro_var * 8.0));
+		}
+
+		float rim_ao = 1.0 - 0.24 * smoothstep(90.0, 96.5, r) * (1.0 - smoothstep(96.5, 103.0, r));
+		alb = mix(alb, vein_color.rgb * 0.55, clamp(conduit * 0.55 * pulse, 0.0, 0.65));
+		alb = mix(alb, accent_color.rgb * 0.50, clamp(zone_rim * 0.35, 0.0, 0.45));
+		alb = clamp(alb * rim_ao, vec3(0.015), vec3(0.56));
+
+		NORMAL_MAP = mix(g_nrm, r_nrm, road_mask);
+		NORMAL_MAP_DEPTH = 1.15;
+		ALBEDO = alb;
+		ROUGHNESS = clamp(mix(g_rgh, r_rgh, road_mask) * mix(0.86, 1.12, cliff_mask) - conduit * 0.18, 0.16, 0.96);
+		METALLIC = clamp(mix(metallic_base * 0.55, metallic_base * 1.15, road_mask), 0.02, 0.62);
+		EMISSION = vein_color.rgb * (conduit * pulse * vein_intensity * 0.62 + outer_lava * 1.45)
+			+ accent_color.rgb * (zone_rim * vein_intensity * 0.36);
+	} else {
 	float n_macro = fbm(wp * 0.055);
 	float n_micro = fbm(wp * 0.35);
 
@@ -231,4 +311,5 @@ void fragment() {
 	ROUGHNESS = clamp(rough_mod - vein_mask * 0.22, 0.10, 0.96);
 	METALLIC = clamp(met_mod, 0.0, 0.92);
 	EMISSION = vein_color.rgb * (vein_mask * vein_intensity) + accent_color.rgb * (accent_mask * vein_intensity * 0.55);
+	}
 }

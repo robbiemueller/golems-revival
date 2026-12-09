@@ -362,7 +362,7 @@ func _issue_rally_at(world: Vector2) -> void:
 	minimap_ping_requested.emit(cpos, Color("#4ade80"), "rally")
 	command_click.emit(false)
 
-func _issue_target_order_at(world: Vector2, order_type: String, shift: bool, enemy_pick: GolemSim.UnitData = null) -> bool:
+func _issue_target_order_at(world: Vector2, order_type: String, shift: bool, enemy_pick: GolemSim.UnitData = null, bar_pick: GolemSim.BarricadeData = null) -> bool:
 	if _sim == null:
 		return false
 	var ids := _get_selected_movable_ids()
@@ -376,6 +376,14 @@ func _issue_target_order_at(world: Vector2, order_type: String, shift: bool, ene
 		})
 		ground_ping.emit(enemy_pick.pos, Color("#ff4d5e"))
 		minimap_ping_requested.emit(enemy_pick.pos, Color("#ff4d5e"), "attack")
+		command_click.emit(true)
+	elif bar_pick != null and bar_pick.alive:
+		_sim.enqueue_command({
+			"type": "attack_barricade", "player_id": _sim.human_slot,
+			"unit_ids": ids, "barricade_id": bar_pick.id, "queue": shift,
+		})
+		ground_ping.emit(bar_pick.pos, Color("#fb923c"))
+		minimap_ping_requested.emit(bar_pick.pos, Color("#fb923c"), "attack")
 		command_click.emit(true)
 	else:
 		_sim.enqueue_command({
@@ -429,7 +437,8 @@ func _handle_left_down(spos: Vector2, shift: bool) -> void:
 
 	if cursor_mode == "attack_move":
 		var enemy := _pick_unit_at(spos, "enemy")
-		_issue_target_order_at(world, "attack_move", shift, enemy)
+		var bar: GolemSim.BarricadeData = null if enemy != null else _pick_barricade_at(spos)
+		_issue_target_order_at(world, "attack_move", shift, enemy, bar)
 		cursor_mode = "normal"
 		return
 
@@ -509,7 +518,8 @@ func _handle_right_click(spos: Vector2, shift: bool = false) -> void:
 		_issue_rally_at(world)
 		return
 	var enemy := _pick_unit_at(spos, "enemy")
-	_issue_target_order_at(world, "move", shift, enemy)
+	var bar: GolemSim.BarricadeData = null if enemy != null else _pick_barricade_at(spos)
+	_issue_target_order_at(world, "move", shift, enemy, bar)
 
 func assign_control_group(num: int, add_mode: bool, steal_mode: bool) -> void:
 	if _sim == null:
@@ -696,4 +706,20 @@ func _pick_unit_at(spos: Vector2, filter: String) -> GolemSim.UnitData:
 		if d < max_r and d < best_d:
 			best_d = d
 			best = u
+	return best
+
+func _pick_barricade_at(spos: Vector2) -> GolemSim.BarricadeData:
+	if _sim == null:
+		return null
+	var best: GolemSim.BarricadeData = null
+	var best_d := 64.0
+	for b in _sim.barricades:
+		if not b.alive:
+			continue
+		var sp := camera.unproject_position(Vector3(b.pos.x, 1.3, b.pos.y))
+		var d := sp.distance_to(spos)
+		var max_r := maxf(32.0, b.radius * 18.0 * (34.0 / zoom_height))
+		if d < max_r and d < best_d:
+			best_d = d
+			best = b
 	return best

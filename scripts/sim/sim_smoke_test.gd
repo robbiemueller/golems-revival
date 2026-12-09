@@ -325,6 +325,31 @@ func _init() -> void:
 	assert(p3.minimap_right_click == "attack_move")
 	assert(not p3.show_range_rings)
 
+	# 11. Milestone 9A: Obstacles, Destructible Flank Barricades, Attack-Barricade & Passage
+	assert(csim.map.obstacles.size() >= 16)
+	assert(csim.barricades.size() == 8)
+	var bar0 := csim.barricades[0]
+	assert(bar0.alive and bar0.hp == bar0.max_hp)
+	var pushed := csim.map.push_out_of_obstacles(bar0.pos + Vector2(0.4, 0.0), 0.6, csim.barricades)
+	assert(pushed.distance_to(bar0.pos) >= bar0.radius + 0.59)
+	var breaker := csim.spawn_unit(0, "blade", bar0.pos + Vector2(3.5, 0.0))
+	breaker.damage = 600.0
+	breaker.attack_cd = 0.25
+	breaker.attack_timer = 0.0
+	csim.consume_events()
+	csim.enqueue_command({"type": "attack_barricade", "player_id": 0, "unit_ids": [breaker.id], "barricade_id": bar0.id, "queue": false})
+	var saw_bar_dest := false
+	for _bk in range(25):
+		csim.step()
+		for ev in csim.consume_events():
+			if str(ev.get("type", "")) == "barricade_destroyed" and int(ev.get("barricade_id", -1)) == bar0.id:
+				saw_bar_dest = true
+		if not bar0.alive:
+			break
+	assert(not bar0.alive and saw_bar_dest)
+	var free_pass := csim.map.push_out_of_obstacles(bar0.pos, 0.6, csim.barricades)
+	assert(free_pass.distance_to(bar0.pos) < 0.05)
+
 	print("GODOT_SIM_SMOKE_OK units=%d tick=%d round=%d cards=%d races=%d maps=%d replay=OK mp_ready=OK" % [
 		sim.units.size(), sim.tick, sim.draft_round, sim.players[0].hero_build.drafted_cards.size(),
 		RaceRegistry.RACES.size(), RaceRegistry.HOMEWORLD_MAPS.size()

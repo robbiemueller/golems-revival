@@ -133,6 +133,27 @@ func _draw() -> void:
 				draw_string(dfont, Vector2(px_cur + 3.0, by - 5.5), dtxt, HORIZONTAL_ALIGNMENT_LEFT, -1, 8, dcol)
 				px_cur += pw + 2.0
 
+	# 1a. Destructible Flank Barricades (always show when damaged or Alt held)
+	for b in sim.barricades:
+		if not b.alive:
+			continue
+		if b.hp >= b.max_hp and not show_all_bars:
+			continue
+		var bw3 := Vector3(b.pos.x, 4.3, b.pos.y)
+		if cam.is_position_behind(bw3):
+			continue
+		var bsp := cam.unproject_position(bw3)
+		if not vp.grow(40.0).has_point(bsp):
+			continue
+		var bbw := 48.0
+		var bbh := 5.0
+		var bbx := bsp.x - bbw * 0.5
+		var bby := bsp.y - 8.0
+		draw_rect(Rect2(bbx - 2.0, bby - 2.0, bbw + 4.0, bbh + 4.0), Color(0.02, 0.03, 0.06, 0.90))
+		draw_rect(Rect2(bbx - 2.0, bby - 2.0, bbw + 4.0, bbh + 4.0), Color("#fb923c"), false, 1.1)
+		var bratio := clampf(b.hp / maxf(1.0, b.max_hp), 0.0, 1.0)
+		draw_rect(Rect2(bbx, bby, bbw * bratio, bbh), Color("#f59e0b"))
+
 	# 1b. Smart-throttled floating tactical & Deity proc callouts
 	var cfont := ThemeDB.fallback_font
 	for c in _callouts:
@@ -206,6 +227,10 @@ func _draw_tactical_world_guides(cam: Camera3D, vp: Rect2) -> void:
 			var tu := sim.get_unit(u.target_id)
 			if tu != null and tu.alive:
 				first_w = tu.pos
+		elif u.order == "attack_barricade" and u.target_barricade_id > 0:
+			var tb := sim.get_barricade(u.target_barricade_id)
+			if tb != null and tb.alive:
+				first_w = tb.pos
 		var f3 := Vector3(first_w.x, 0.35, first_w.y)
 		if not cam.is_position_behind(f3):
 			var next_sp := cam.unproject_position(f3)
@@ -251,6 +276,8 @@ func _draw_tactical_world_guides(cam: Camera3D, vp: Rect2) -> void:
 				_draw_ground_circle(cam, p2, u.attack_range + u.radius, Color(0.98, 0.35, 0.40, 0.48), 1.5)
 
 func _order_line_color(order_name: String) -> Color:
+	if order_name == "attack_barricade":
+		return Color(0.98, 0.57, 0.24, 0.85)
 	if order_name == "attack_move" or order_name == "attack_unit":
 		return Color(0.98, 0.32, 0.38, 0.80)
 	if order_name == "patrol":

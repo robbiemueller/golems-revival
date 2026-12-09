@@ -118,6 +118,15 @@ SPECS = {
     "pillar_null_threshold":  {"height": 6.2, "max_tris": 5500},
     "pillar_cindervault":     {"height": 6.2, "max_tris": 5500},
     "pillar_verdantia":       {"height": 6.2, "max_tris": 5500},
+    # Milestone 9A: Vaelora & Cindervault AAA Props + Destructible Flank Barricades
+    "env_vaelora_cliff":      {"height": 11.5, "max_tris": 5500},
+    "env_vaelora_choke":      {"height": 4.2,  "max_tris": 4500},
+    "barricade_vaelora":      {"height": 3.8,  "max_tris": 4500},
+    "env_vaelora_brazier":    {"height": 2.8,  "max_tris": 3000},
+    "env_cindervault_cliff":  {"height": 12.0, "max_tris": 5500},
+    "env_cindervault_choke":  {"height": 4.2,  "max_tris": 4500},
+    "barricade_cindervault":  {"height": 3.8,  "max_tris": 4500},
+    "env_cindervault_brazier":{"height": 2.8,  "max_tris": 3000},
 }
 
 # Accept common Tripo download filenames too (e.g. blade_golem.glb -> blade.glb)
