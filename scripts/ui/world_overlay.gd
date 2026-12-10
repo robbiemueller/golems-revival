@@ -90,7 +90,8 @@ func _draw() -> void:
 		var p2 := u.prev_pos.lerp(u.pos, render_alpha)
 		var hero_scale := (1.0 + sim.players[u.owner].hero_build.scale_bonus * 0.42) if (u.is_hero and not is_neu) else 1.0
 		var height := 10.4 if u.kind == "core" else (6.2 if u.is_structure else (5.9 * hero_scale if u.is_hero else (6.2 if u.is_elite else 3.35)))
-		var wpos := Vector3(p2.x, height, p2.y)
+		var terrain_y := ArenaMap.get_terrain_height(p2, sim.map_id)
+		var wpos := Vector3(p2.x, terrain_y + height, p2.y)
 		if cam.is_position_behind(wpos):
 			continue
 		var sp := cam.unproject_position(wpos)
@@ -193,7 +194,7 @@ func _draw() -> void:
 			continue
 		if b.hp >= b.max_hp and not show_all_bars:
 			continue
-		var bw3 := Vector3(b.pos.x, 4.3, b.pos.y)
+		var bw3 := Vector3(b.pos.x, ArenaMap.get_terrain_height(b.pos, sim.map_id) + 4.3, b.pos.y)
 		if cam.is_position_behind(bw3):
 			continue
 		var bsp := cam.unproject_position(bw3)
@@ -215,7 +216,7 @@ func _draw() -> void:
 		var age := float(c["age"])
 		var dur := float(c["dur"])
 		var t := clampf(age / maxf(0.01, dur), 0.0, 1.0)
-		var world3 := Vector3(cw.x, 3.6 + t * 2.4, cw.y)
+		var world3 := Vector3(cw.x, ArenaMap.get_terrain_height(cw, sim.map_id) + 3.6 + t * 2.4, cw.y)
 		if cam.is_position_behind(world3):
 			continue
 		var csp := cam.unproject_position(world3)
@@ -252,7 +253,7 @@ func _draw_tactical_world_guides(cam: Camera3D, vp: Rect2) -> void:
 	var human := sim.players[sim.human_slot]
 	# A) Visual Spawn Rally Line when Core selected or Set-Rally mode active
 	if human.alive and (cam_ctrl.cursor_mode == "set_rally" or cam_ctrl.selected_ids.has(human.core_id)):
-		var r3 := Vector3(human.rally_pos.x, 0.28, human.rally_pos.y)
+		var r3 := Vector3(human.rally_pos.x, ArenaMap.get_terrain_height(human.rally_pos, sim.map_id) + 0.28, human.rally_pos.y)
 		if not cam.is_position_behind(r3):
 			var rsp := cam.unproject_position(r3)
 			_draw_ground_circle(cam, human.rally_pos, 1.35, Color(0.29, 0.87, 0.50, 0.85), 2.0)
@@ -274,7 +275,7 @@ func _draw_tactical_world_guides(cam: Camera3D, vp: Rect2) -> void:
 			continue
 		drawn_ways += 1
 		var p_cur := u.prev_pos.lerp(u.pos, render_alpha)
-		var w3 := Vector3(p_cur.x, 0.35, p_cur.y)
+		var w3 := Vector3(p_cur.x, ArenaMap.get_terrain_height(p_cur, sim.map_id) + 0.35, p_cur.y)
 		if cam.is_position_behind(w3):
 			continue
 		var last_sp := cam.unproject_position(w3)
@@ -288,7 +289,7 @@ func _draw_tactical_world_guides(cam: Camera3D, vp: Rect2) -> void:
 			var tb := sim.get_barricade(u.target_barricade_id)
 			if tb != null and tb.alive:
 				first_w = tb.pos
-		var f3 := Vector3(first_w.x, 0.35, first_w.y)
+		var f3 := Vector3(first_w.x, ArenaMap.get_terrain_height(first_w, sim.map_id) + 0.35, first_w.y)
 		if not cam.is_position_behind(f3):
 			var next_sp := cam.unproject_position(f3)
 			if vp.grow(180.0).has_point(last_sp) or vp.grow(180.0).has_point(next_sp):
@@ -508,7 +509,8 @@ func _draw_ground_circle(cam: Camera3D, center_w: Vector2, radius_m: float, col:
 	var pts := PackedVector2Array()
 	for i in range(segs + 1):
 		var ang := (float(i) / float(segs)) * TAU
-		var w3 := Vector3(center_w.x + cos(ang) * radius_m, 0.24, center_w.y + sin(ang) * radius_m)
+		var pt2 := Vector2(center_w.x + cos(ang) * radius_m, center_w.y + sin(ang) * radius_m)
+		var w3 := Vector3(pt2.x, ArenaMap.get_terrain_height(pt2, sim.map_id) + 0.22, pt2.y)
 		if cam.is_position_behind(w3):
 			return
 		pts.append(cam.unproject_position(w3))

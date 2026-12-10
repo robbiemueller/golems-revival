@@ -55,6 +55,7 @@ var _elite_armor_mat: StandardMaterial3D
 var _elite_ring_mat: StandardMaterial3D
 var _debuff_mats: Dictionary = {}
 var _clock: float = 0.0
+var _cur_map_id: String = "vaelora"
 
 func _init() -> void:
 	_init_shared_resources()
@@ -318,7 +319,8 @@ func _init_shared_resources() -> void:
 
 func _create_barricade_node(b: GolemSim.BarricadeData) -> Dictionary:
 	var root := Node3D.new()
-	root.position = Vector3(b.pos.x, 0.0, b.pos.y)
+	var gy := ArenaMap.get_terrain_height(b.pos, _cur_map_id)
+	root.position = Vector3(b.pos.x, gy, b.pos.y)
 	var body := Node3D.new()
 	body.rotation.y = b.yaw
 	root.add_child(body)
@@ -590,7 +592,7 @@ func _spawn_shards(pos: Vector2, col: Color, count: int, speed_scale: float) -> 
 		var spd := randf_range(3.2, 8.8) * speed_scale
 		var vy := randf_range(4.5, 10.5) * speed_scale
 		var sc := randf_range(0.6, 1.35) * (0.75 + speed_scale * 0.35)
-		m.position = Vector3(pos.x, 0.9, pos.y)
+		m.position = Vector3(pos.x, ArenaMap.get_terrain_height(pos, _cur_map_id) + 0.9, pos.y)
 		m.rotation = Vector3(randf_range(0.0, TAU), randf_range(0.0, TAU), randf_range(0.0, TAU))
 		m.scale = Vector3(sc, sc, sc)
 		add_child(m)
@@ -618,7 +620,7 @@ func _spawn_beam(from_p: Vector2, to_p: Vector2, col: Color) -> void:
 	m.material_override = mat
 	m.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	var mid := (from_p + to_p) * 0.5
-	m.position = Vector3(mid.x, 1.35, mid.y)
+	m.position = Vector3(mid.x, ArenaMap.get_terrain_height(mid, _cur_map_id) + 1.35, mid.y)
 	m.rotation.y = atan2(delta.x, delta.y)
 	m.scale = Vector3(1.0, 1.0, dist)
 	add_child(m)
@@ -638,7 +640,7 @@ func _spawn_ring(pos: Vector2, col: Color, start_r: float, end_r: float, dur: fl
 	m.mesh = _ring_mesh
 	m.material_override = mat
 	m.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	m.position = Vector3(pos.x, 0.22, pos.y)
+	m.position = Vector3(pos.x, ArenaMap.get_terrain_height(pos, _cur_map_id) + 0.14, pos.y)
 	m.scale = Vector3(start_r, 0.25, start_r)
 	add_child(m)
 
@@ -648,6 +650,7 @@ func _spawn_ring(pos: Vector2, col: Color, start_r: float, end_r: float, dur: fl
 
 func sync_visuals(sim: GolemSim, alpha: float, dt: float, selected_ids: Dictionary, cam: Camera3D = null, hovered_uid: int = -1, target_uids: Dictionary = {}, flash_uid: int = -1, flash_t: float = 0.0) -> void:
 	_clock += dt
+	_cur_map_id = sim.map_id
 	var alive_ids := {}
 	var vp_rect := Rect2()
 	var use_frustum := false
@@ -676,7 +679,8 @@ func sync_visuals(sim: GolemSim, alpha: float, dt: float, selected_ids: Dictiona
 		var p2 := sim_p2 if prev_vis.distance_squared_to(sim_p2) > 20.25 else prev_vis.lerp(sim_p2, clampf(dt * 42.0, 0.0, 1.0))
 		rec["vis_pos"] = p2
 		rec["last_pos"] = sim_p2
-		root.position = Vector3(p2.x, 0.12, p2.y)
+		var terrain_y := ArenaMap.get_terrain_height(p2, _cur_map_id)
+		root.position = Vector3(p2.x, terrain_y + 0.08, p2.y)
 
 		var in_view := true
 		if use_frustum:
@@ -955,7 +959,7 @@ func sync_visuals(sim: GolemSim, alpha: float, dt: float, selected_ids: Dictiona
 			add_child(pnode)
 			_proj_nodes[pr.id] = pnode
 		var pp := pr.prev_pos.lerp(pr.pos, alpha)
-		pnode.position = Vector3(pp.x, 1.15, pp.y)
+		pnode.position = Vector3(pp.x, ArenaMap.get_terrain_height(pp, _cur_map_id) + 1.15, pp.y)
 		if pr.style == "bolt":
 			var d := pr.target_pos - pr.pos
 			if d.length_squared() > 0.01:
@@ -1212,7 +1216,7 @@ func _create_unit_node(u: GolemSim.UnitData, skin_id: String = "monolith", race_
 			mkey = u.kind
 	if _custom_scenes.has(mkey):
 		var inst: Node3D = (_custom_scenes[mkey] as PackedScene).instantiate()
-		_apply_team_materials_recursive(inst, raw_key, recolor_owner, armor_mat, team_mat, team_col, skin_id, u.is_hero or u.is_structure or u.is_elite)
+		_apply_team_materials_recursive(inst, raw_key, recolor_owner, armor_mat, team_mat, team_col, skin_id, true)
 		anim_player = _find_anim_player(inst)
 		if anim_player != null:
 			_strip_horizontal_root_motion(inst, anim_player, mkey)
@@ -1638,7 +1642,7 @@ func _spawn_slash(pos: Vector2, facing: float, col: Color, radius: float, tilt: 
 	m.mesh = _slash_mesh
 	m.material_override = mat
 	m.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	m.position = Vector3(pos.x, 1.08, pos.y)
+	m.position = Vector3(pos.x, ArenaMap.get_terrain_height(pos, _cur_map_id) + 1.08, pos.y)
 	m.rotation = Vector3(tilt * 0.45, facing - 0.65, tilt)
 	m.scale = Vector3(radius * 0.72, radius * 0.72, radius * 0.72)
 	add_child(m)
@@ -1662,7 +1666,7 @@ func _spawn_puff(pos: Vector2, y_h: float, col: Color, emissive: bool, radius: f
 	m.mesh = _puff_mesh
 	m.material_override = mat
 	m.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	m.position = Vector3(pos.x, y_h, pos.y)
+	m.position = Vector3(pos.x, ArenaMap.get_terrain_height(pos, _cur_map_id) + y_h, pos.y)
 	m.rotation = Vector3(randf_range(0.0, TAU), randf_range(0.0, TAU), 0.0)
 	m.scale = Vector3(radius * 0.65, radius * 0.65, radius * 0.65)
 	add_child(m)
@@ -1676,7 +1680,7 @@ func _spawn_crater(pos: Vector2, radius: float) -> void:
 		(_craters[0]["node"] as Node3D).queue_free()
 		_craters.remove_at(0)
 	var holder := Node3D.new()
-	holder.position = Vector3(pos.x, 0.24, pos.y)
+	holder.position = Vector3(pos.x, ArenaMap.get_terrain_height(pos, _cur_map_id) + 0.08, pos.y)
 	var mat := StandardMaterial3D.new()
 	mat.albedo_color = Color(0.06, 0.05, 0.07, 0.92)
 	mat.roughness = 0.96
@@ -1926,7 +1930,7 @@ func _apply_team_materials_recursive(node: Node, kind: String, owner_id: int, ar
 					mi.set_surface_override_material(s, glow_mat)
 				elif "teamarmor" in mname or "team_armor" in mname:
 					mi.set_surface_override_material(s, armor_mat)
-				elif _recolor_shader != null and mat is BaseMaterial3D:
+				elif owner_id >= 0 and _recolor_shader != null and mat is BaseMaterial3D:
 					var cache_key := "%s_%s_%d_%d" % [kind, skin_id, owner_id, s]
 					var sm: ShaderMaterial
 					if _recolor_mat_cache.has(cache_key):
@@ -1944,13 +1948,35 @@ func _apply_team_materials_recursive(node: Node, kind: String, owner_id: int, ar
 						if bmat.normal_enabled and bmat.normal_texture != null:
 							sm.set_shader_parameter("normal_tex", bmat.normal_texture)
 							sm.set_shader_parameter("has_normal_tex", true)
+						if bmat.roughness_texture != null:
+							sm.set_shader_parameter("roughness_tex", bmat.roughness_texture)
+							sm.set_shader_parameter("has_roughness_tex", true)
+							sm.set_shader_parameter("roughness_channel", int(bmat.roughness_texture_channel))
+						if bmat.metallic_texture != null:
+							sm.set_shader_parameter("metallic_tex", bmat.metallic_texture)
+							sm.set_shader_parameter("has_metallic_tex", true)
+							sm.set_shader_parameter("metallic_channel", int(bmat.metallic_texture_channel))
+						if bmat.ao_texture != null:
+							sm.set_shader_parameter("ao_tex", bmat.ao_texture)
+							sm.set_shader_parameter("has_ao_tex", true)
+							sm.set_shader_parameter("ao_channel", int(bmat.ao_texture_channel))
+						elif bmat.roughness_texture != null and int(bmat.roughness_texture_channel) == 1:
+							sm.set_shader_parameter("ao_tex", bmat.roughness_texture)
+							sm.set_shader_parameter("has_ao_tex", true)
+							sm.set_shader_parameter("ao_channel", 0)
+						if bmat.emission_enabled:
+							sm.set_shader_parameter("native_emission_color", bmat.emission)
+							sm.set_shader_parameter("native_emission_energy", bmat.emission_energy_multiplier)
+							if bmat.emission_texture != null:
+								sm.set_shader_parameter("emission_tex", bmat.emission_texture)
+								sm.set_shader_parameter("has_emission_tex", true)
 						sm.set_shader_parameter("metallic_val", bmat.metallic)
-						sm.set_shader_parameter("roughness_val", bmat.roughness)
+						sm.set_shader_parameter("roughness_val", maxf(0.16, bmat.roughness))
 						sm.set_shader_parameter("stone_tint", Vector3(stone_tint.r, stone_tint.g, stone_tint.b))
 						sm.set_shader_parameter("team_armor_color", armor_col)
 						sm.set_shader_parameter("team_glow_color", glow_col)
-						sm.set_shader_parameter("rim_strength", 0.62 if is_hero_mdl else (0.54 if owner_id == -2 else (0.35 if owner_id == -1 else 0.56)))
-						sm.set_shader_parameter("is_hero_rim", 1.0 if (is_hero_mdl or owner_id == -2) else 0.0)
+						sm.set_shader_parameter("rim_strength", 0.0)
+						sm.set_shader_parameter("is_hero_rim", 1.0 if is_hero_mdl else 0.0)
 						_recolor_mat_cache[cache_key] = sm
 					mi.set_surface_override_material(s, sm)
 	for child in node.get_children():

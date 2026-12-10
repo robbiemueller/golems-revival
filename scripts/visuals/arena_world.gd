@@ -36,22 +36,7 @@ func _is_cosmic_world() -> bool:
 	return _map_id == "vaelora" or _map_id == "null_threshold"
 
 func _terrain_height(pos2: Vector2) -> float:
-	var r := pos2.length()
-	if r <= 193.0:
-		return 0.0
-	if _is_cosmic_world():
-		if r <= 201.0:
-			return lerpf(0.0, -3.2, (r - 193.0) / 8.0)
-		return -3.2 - pow((r - 201.0) / 18.0, 1.3) * 20.0
-	# Grounded planetary canyon / caldera wall topology past r = 193m:
-	var ang := atan2(pos2.y, pos2.x)
-	var ridge := sin(ang * 8.0 + 0.35) * 0.35 + sin(ang * 13.0 - 1.1) * 0.25 + cos(ang * 5.0 + 0.8) * 0.40
-	var strata := sin(r * 0.06 + ang * 4.0) * 0.5 + 0.5
-	var t := clampf((r - 193.0) / 170.0, 0.0, 1.0)
-	var base_climb := pow(t, 1.55) * 38.0
-	var local_crag := clampf((r - 198.0) / 48.0, 0.0, 1.0) * (ridge * 6.5 + strata * 4.5)
-	var rim_lip := sin(clampf((r - 193.0) / 10.0, 0.0, 1.0) * PI) * 1.8
-	return maxf(0.0, base_climb + local_crag + rim_lip)
+	return ArenaMap.get_terrain_height(pos2, _map_id)
 
 func build_arena(sim: GolemSim) -> void:
 	for c in get_children():
@@ -73,6 +58,7 @@ func build_arena(sim: GolemSim) -> void:
 	_build_lanes_and_bases(sim)
 	_build_moat_bridges_and_landmarks(sim)
 	_build_obstacles(sim)
+	_build_biome_set_dressing(sim)
 	_build_reactive_critters(sim)
 	_build_floating_background_spires()
 	_build_biome_weather()
@@ -345,19 +331,29 @@ func _setup_lighting_and_sky() -> void:
 	var env := Environment.new()
 	env.background_mode = Environment.BG_SKY
 	env.sky = sky
-	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
+	env.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
 	env.ambient_light_color = pal["amb"]
-	env.ambient_light_energy = 0.72
+	env.ambient_light_sky_contribution = 0.72
+	env.ambient_light_energy = 0.65
+	env.reflected_light_source = Environment.REFLECTION_SOURCE_SKY
+	env.ssao_enabled = true
+	env.ssao_radius = 1.65
+	env.ssao_intensity = 1.85
+	env.ssao_power = 1.45
+	env.ssao_detail = 0.60
 	env.tonemap_mode = Environment.TONE_MAPPER_ACES
-	env.tonemap_exposure = 0.95
+	env.tonemap_exposure = 1.06
 	env.glow_enabled = true
-	env.glow_intensity = 0.36
+	env.glow_normalized = true
+	env.glow_hdr_threshold = 1.15
+	env.glow_intensity = 0.30
 	env.glow_bloom = 0.08
+	env.glow_blend_mode = Environment.GLOW_BLEND_MODE_SOFTLIGHT
 	env.fog_enabled = true
 	env.fog_light_color = (pal["sky_mid"] as Color).lerp(pal["rune1_em"] as Color, 0.18)
-	env.fog_light_energy = 0.85
-	env.fog_density = 0.0024
-	env.fog_aerial_perspective = 0.45
+	env.fog_light_energy = 0.78
+	env.fog_density = 0.0018
+	env.fog_aerial_perspective = 0.42
 
 	var world_env := WorldEnvironment.new()
 	world_env.environment = env
@@ -365,10 +361,13 @@ func _setup_lighting_and_sky() -> void:
 
 	var sun := DirectionalLight3D.new()
 	sun.light_color = pal["sun"]
-	sun.light_energy = 1.38 if _has_pbr_terrain else 1.50
+	sun.light_energy = 1.48 if _has_pbr_terrain else 1.56
 	sun.shadow_enabled = true
-	sun.shadow_bias = 0.04
-	sun.directional_shadow_max_distance = 480.0
+	sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_4_SPLITS
+	sun.shadow_bias = 0.03
+	sun.shadow_normal_bias = 1.5
+	sun.shadow_blur = 1.35
+	sun.directional_shadow_max_distance = 360.0
 	sun.rotation_degrees = Vector3(-42.0, 36.0, 0.0)
 	add_child(sun)
 
@@ -388,13 +387,20 @@ func _setup_lighting_and_sky() -> void:
 	add_child(_citadel_light)
 
 func _build_sculpted_terrain_mesh(outer_r: float) -> ArrayMesh:
-	var segs := 96
+	var segs := 192
 	var radii: Array[float] = [
-		0.0, 12.0, 26.0, 46.0, 70.0, 98.0, 128.0, 158.0, 180.0, 193.0,
-		197.0, 204.0, 216.0, 236.0, 265.0, 295.0, 328.0, outer_r,
+		0.0, 10.0, 20.0, 24.5, 27.5, 30.0, 32.5,
+		42.0, 45.8, 47.4, 49.0, 53.0, 58.0, 63.0, 67.0, 68.6, 70.2,
+		76.0, 90.0, 106.0, 124.0, 136.0, 144.0, 152.0, 162.0, 174.0, 181.5, 188.0, 193.0,
+		197.0, 204.0, 218.0, 240.0, 270.0, 300.0, 330.0, outer_r,
 	]
 	if _is_cosmic_world():
-		radii = [0.0, 14.0, 30.0, 50.0, 76.0, 108.0, 138.0, 166.0, 185.0, 193.0, 198.0, 205.0, outer_r]
+		radii = [
+			0.0, 10.0, 20.0, 24.5, 27.5, 30.0, 32.5,
+			42.0, 45.8, 47.4, 49.0, 53.0, 58.0, 63.0, 67.0, 68.6, 70.2,
+			76.0, 90.0, 106.0, 124.0, 136.0, 144.0, 152.0, 162.0, 174.0, 181.5, 188.0, 193.0,
+			198.0, 205.0, outer_r,
+		]
 
 	var st := SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
@@ -524,16 +530,17 @@ func _build_island_and_parapet(_sim: GolemSim) -> void:
 					add_child(cl)
 
 func _build_center_citadel() -> void:
-	# Multi-tiered monumental Citadel dais
+	var cy := 1.65
+	# Multi-tiered monumental Citadel dais sitting cleanly atop the +1.65m terrain terrace
 	var tier1 := CylinderMesh.new()
-	tier1.top_radius = ArenaMap.CENTER_RADIUS
-	tier1.bottom_radius = ArenaMap.CENTER_RADIUS + 2.0
-	tier1.height = 0.65
+	tier1.top_radius = ArenaMap.CENTER_RADIUS - 1.2
+	tier1.bottom_radius = ArenaMap.CENTER_RADIUS + 0.6
+	tier1.height = 0.50
 	tier1.radial_segments = 32
 	var d1 := MeshInstance3D.new()
 	d1.mesh = tier1
 	d1.material_override = _stone_floor_mat
-	d1.position = Vector3(0.0, 0.325, 0.0)
+	d1.position = Vector3(0.0, cy + 0.16, 0.0)
 	add_child(d1)
 
 	var tier2 := CylinderMesh.new()
@@ -544,7 +551,7 @@ func _build_center_citadel() -> void:
 	var d2 := MeshInstance3D.new()
 	d2.mesh = tier2
 	d2.material_override = _stone_dark_mat
-	d2.position = Vector3(0.0, 1.18, 0.0)
+	d2.position = Vector3(0.0, cy + 0.92, 0.0)
 	add_child(d2)
 
 	# Bronze trim crown around inner altar
@@ -557,7 +564,7 @@ func _build_center_citadel() -> void:
 	at.mesh = altar_trim
 	at.material_override = _bronze_mat
 	at.scale = Vector3(1.0, 0.35, 1.0)
-	at.position = Vector3(0.0, 1.72, 0.0)
+	at.position = Vector3(0.0, cy + 1.46, 0.0)
 	add_child(at)
 
 	var custom_cit_path := "res://assets/models/citadel_%s.glb" % _map_id
@@ -567,11 +574,11 @@ func _build_center_citadel() -> void:
 		if cscn is PackedScene:
 			var cinst := (cscn as PackedScene).instantiate() as Node3D
 			if cinst != null:
-				cinst.position = Vector3(0.0, 1.65, 0.0)
+				cinst.position = Vector3(0.0, cy + 1.40, 0.0)
 				cinst.scale = Vector3(1.65, 1.65, 1.65)
 				add_child(cinst)
-				_crystal_base_y = 18.8
-				_halo_base_y = 17.0
+				_crystal_base_y = cy + 18.8
+				_halo_base_y = cy + 17.0
 	if not has_custom_citadel:
 		var prong_mesh := BoxMesh.new()
 		prong_mesh.size = Vector3(1.4, 8.2, 1.6)
@@ -582,7 +589,7 @@ func _build_center_citadel() -> void:
 			var pnode := MeshInstance3D.new()
 			pnode.mesh = prong_mesh
 			pnode.material_override = _bronze_mat
-			pnode.position = Vector3(cos(a) * 7.2, 5.2, sin(a) * 7.2)
+			pnode.position = Vector3(cos(a) * 7.2, cy + 5.2, sin(a) * 7.2)
 			pnode.rotation.y = -a + PI * 0.5
 			pnode.rotation.x = 0.30
 			add_child(pnode)
@@ -590,11 +597,11 @@ func _build_center_citadel() -> void:
 				var rcap := MeshInstance3D.new()
 				rcap.mesh = rib_cap
 				rcap.material_override = _gold_rune_mat
-				rcap.position = Vector3(cos(a) * 5.8, 8.5, sin(a) * 5.8)
+				rcap.position = Vector3(cos(a) * 5.8, cy + 8.5, sin(a) * 5.8)
 				rcap.rotation.y = -a + PI * 0.5
 				add_child(rcap)
-		_crystal_base_y = 9.2
-		_halo_base_y = 8.0
+		_crystal_base_y = cy + 9.2
+		_halo_base_y = cy + 8.0
 
 	# Giant Levitating Golden Arcane Crystal at the heart of the arena!
 	var cm := PrismMesh.new()
@@ -625,39 +632,39 @@ func _build_center_citadel() -> void:
 	_center_outer_halo.position = Vector3(0.0, _halo_base_y, 0.0)
 	add_child(_center_outer_halo)
 
-	# Dynamic Center Citadel Capture Ring (outer border of dais)
+	# Dynamic Center Citadel Capture Ring (subtle inlaid border on +1.65m dais)
 	var cring_mesh := TorusMesh.new()
-	cring_mesh.inner_radius = ArenaMap.CENTER_RADIUS - 0.85
-	cring_mesh.outer_radius = ArenaMap.CENTER_RADIUS + 0.25
+	cring_mesh.inner_radius = ArenaMap.CENTER_RADIUS - 1.85
+	cring_mesh.outer_radius = ArenaMap.CENTER_RADIUS - 1.35
 	cring_mesh.rings = 48
 	cring_mesh.ring_segments = 10
 	_center_ring_mat = StandardMaterial3D.new()
 	_center_ring_mat.albedo_color = Color("#facc15")
 	_center_ring_mat.emission_enabled = true
 	_center_ring_mat.emission = Color("#facc15")
-	_center_ring_mat.emission_energy_multiplier = 1.8
+	_center_ring_mat.emission_energy_multiplier = 0.85
 	_center_ring = MeshInstance3D.new()
 	_center_ring.mesh = cring_mesh
 	_center_ring.material_override = _center_ring_mat
-	_center_ring.scale = Vector3(1.0, 0.3, 1.0)
-	_center_ring.position = Vector3(0.0, 0.68, 0.0)
+	_center_ring.scale = Vector3(1.0, 0.22, 1.0)
+	_center_ring.position = Vector3(0.0, cy + 0.43, 0.0)
 	add_child(_center_ring)
 
 	# Capture progress inner pulse ring
 	var pring_mesh := TorusMesh.new()
-	pring_mesh.inner_radius = ArenaMap.CENTER_RADIUS - 0.55
-	pring_mesh.outer_radius = ArenaMap.CENTER_RADIUS
+	pring_mesh.inner_radius = ArenaMap.CENTER_RADIUS - 2.0
+	pring_mesh.outer_radius = ArenaMap.CENTER_RADIUS - 1.4
 	pring_mesh.rings = 40
 	pring_mesh.ring_segments = 8
 	var pmat := StandardMaterial3D.new()
 	pmat.albedo_color = Color.WHITE
 	pmat.emission_enabled = true
 	pmat.emission = Color(0.55, 0.92, 1.0)
-	pmat.emission_energy_multiplier = 2.2
+	pmat.emission_energy_multiplier = 1.8
 	_center_prog_ring = MeshInstance3D.new()
 	_center_prog_ring.mesh = pring_mesh
 	_center_prog_ring.material_override = pmat
-	_center_prog_ring.position = Vector3(0.0, 0.72, 0.0)
+	_center_prog_ring.position = Vector3(0.0, cy + 0.48, 0.0)
 	_center_prog_ring.visible = false
 	add_child(_center_prog_ring)
 
@@ -717,18 +724,19 @@ func _build_lanes_and_bases(sim: GolemSim) -> void:
 			add_child(rune)
 
 		var cp: Vector2 = b["core_pos"]
+		var by := _terrain_height(cp)
 		if not _has_pbr_terrain:
 			var pad := MeshInstance3D.new()
 			pad.mesh = pad_mesh
 			pad.material_override = _stone_dark_mat
-			pad.position = Vector3(cp.x, 0.19, cp.y)
+			pad.position = Vector3(cp.x, by + 0.19, cp.y)
 			add_child(pad)
 
 		var pb := MeshInstance3D.new()
 		pb.mesh = pad_bronze
 		pb.material_override = _bronze_mat
 		pb.scale = Vector3(1.0, 0.24, 1.0)
-		pb.position = Vector3(cp.x, 0.12 if _has_pbr_terrain else 0.40, cp.y)
+		pb.position = Vector3(cp.x, by + (0.10 if _has_pbr_terrain else 0.40), cp.y)
 		add_child(pb)
 
 		var pcol: Color = FactionData.PLAYER_COLORS[int(b["player_id"])]["color"]
@@ -736,7 +744,7 @@ func _build_lanes_and_bases(sim: GolemSim) -> void:
 		rmat.albedo_color = pcol
 		rmat.emission_enabled = true
 		rmat.emission = pcol
-		rmat.emission_energy_multiplier = 1.5
+		rmat.emission_energy_multiplier = 1.35
 
 		var tring := TorusMesh.new()
 		tring.inner_radius = 15.2
@@ -747,22 +755,22 @@ func _build_lanes_and_bases(sim: GolemSim) -> void:
 		tmesh.mesh = tring
 		tmesh.material_override = rmat
 		tmesh.scale = Vector3(1.0, 0.22, 1.0)
-		tmesh.position = Vector3(cp.x, 0.10 if _has_pbr_terrain else 0.40, cp.y)
+		tmesh.position = Vector3(cp.x, by + (0.08 if _has_pbr_terrain else 0.40), cp.y)
 		add_child(tmesh)
 
-		# Sculpted Base Entrance Braziers + warm gate point light
+		# Sculpted Base Entrance Braziers + warm gate point light grounded on ramp
 		if brazier_scn != null:
-			var gate_center := dir * 144.0
+			var gate_center := dir * 139.0
 			for side: float in [-1.0, 1.0]:
-				var bp := gate_center + perp * (7.2 * side)
+				var bp := gate_center + perp * (8.0 * side)
 				var brz := brazier_scn.instantiate() as Node3D
 				if brz != null:
-					brz.position = Vector3(bp.x, 0.0, bp.y)
+					brz.position = Vector3(bp.x, _terrain_height(bp), bp.y)
 					brz.rotation.y = yaw
 					brz.scale = Vector3(1.25, 1.25, 1.25)
 					add_child(brz)
 			var gate_light := OmniLight3D.new()
-			gate_light.position = Vector3(gate_center.x, 5.2, gate_center.y)
+			gate_light.position = Vector3(gate_center.x, _terrain_height(gate_center) + 5.2, gate_center.y)
 			gate_light.light_color = pal["rune1_em"]
 			gate_light.light_energy = 1.25
 			gate_light.omni_range = 24.0
@@ -771,6 +779,7 @@ func _build_lanes_and_bases(sim: GolemSim) -> void:
 
 		# Forward Outpost Relay pad marker
 		var op: Vector2 = b["outpost_pos"]
+		var oy := _terrain_height(op)
 		var oring := TorusMesh.new()
 		oring.inner_radius = 3.4
 		oring.outer_radius = 3.9
@@ -780,10 +789,57 @@ func _build_lanes_and_bases(sim: GolemSim) -> void:
 		omesh.mesh = oring
 		omesh.material_override = rmat
 		omesh.scale = Vector3(1.0, 0.22, 1.0)
-		omesh.position = Vector3(op.x, 0.08 if _has_pbr_terrain else 0.18, op.y)
+		omesh.position = Vector3(op.x, oy + (0.08 if _has_pbr_terrain else 0.18), op.y)
 		add_child(omesh)
 
+func _build_moat_liquid_ring() -> void:
+	if not ResourceLoader.exists("res://scripts/visuals/moat_surface.gdshader"):
+		return
+	var pal := _get_planet_palette()
+	var biome_idx := 0
+	match _map_id:
+		"malakor": biome_idx = 1
+		"meridian": biome_idx = 2
+		"helios": biome_idx = 3
+		"glaciar": biome_idx = 4
+		"null_threshold": biome_idx = 5
+		"cindervault": biome_idx = 6
+		"verdantia": biome_idx = 7
+
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var segs := 144
+	var r_in := 46.8
+	var r_out := 69.2
+	for s in range(segs):
+		var a0 := float(s) / float(segs) * TAU
+		var a1 := float(s + 1) / float(segs) * TAU
+		var p00 := Vector3(cos(a0) * r_in, -2.25, sin(a0) * r_in)
+		var p01 := Vector3(cos(a1) * r_in, -2.25, sin(a1) * r_in)
+		var p10 := Vector3(cos(a0) * r_out, -2.25, sin(a0) * r_out)
+		var p11 := Vector3(cos(a1) * r_out, -2.25, sin(a1) * r_out)
+		st.set_normal(Vector3.UP); st.add_vertex(p00)
+		st.set_normal(Vector3.UP); st.add_vertex(p10)
+		st.set_normal(Vector3.UP); st.add_vertex(p11)
+		st.set_normal(Vector3.UP); st.add_vertex(p00)
+		st.set_normal(Vector3.UP); st.add_vertex(p11)
+		st.set_normal(Vector3.UP); st.add_vertex(p01)
+
+	var sm := ShaderMaterial.new()
+	sm.shader = load("res://scripts/visuals/moat_surface.gdshader") as Shader
+	sm.set_shader_parameter("biome_mode", biome_idx)
+	sm.set_shader_parameter("deep_color", (pal["sky_low"] as Color).darkened(0.25))
+	sm.set_shader_parameter("glow_color", pal["rune2_em"])
+	sm.set_shader_parameter("accent_color", pal["rune1_em"])
+
+	var mi := MeshInstance3D.new()
+	mi.mesh = st.commit()
+	mi.material_override = sm
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(mi)
+
 func _build_moat_bridges_and_landmarks(sim: GolemSim) -> void:
+	_build_moat_liquid_ring()
 	var arch_path := "res://assets/models/landmark_%s_arch.glb" % _map_id
 	var arch_scn: PackedScene = load(arch_path) as PackedScene if ResourceLoader.exists(arch_path) else null
 	var arch_scale := 1.0
@@ -807,14 +863,18 @@ func _build_moat_bridges_and_landmarks(sim: GolemSim) -> void:
 				arch_scale = clampf(17.2 / span_xz, 2.2, 20.0)
 			probe.free()
 
+	var bridge_deck_m := BoxMesh.new()
+	bridge_deck_m.size = Vector3(21.4, 0.72, 22.8)
+	var bridge_pier_m := BoxMesh.new()
+	bridge_pier_m.size = Vector3(2.4, 4.4, 3.2)
 	var rail_m := BoxMesh.new()
-	rail_m.size = Vector3(0.90, 1.0, 20.2)
+	rail_m.size = Vector3(0.95, 1.05, 21.0)
 	var deck_trim := BoxMesh.new()
-	deck_trim.size = Vector3(0.36, 1.12, 19.8)
+	deck_trim.size = Vector3(0.36, 1.16, 20.6)
 	var curb_cap := CylinderMesh.new()
 	curb_cap.top_radius = 0.95
 	curb_cap.bottom_radius = 1.15
-	curb_cap.height = 1.8
+	curb_cap.height = 1.85
 	curb_cap.radial_segments = 8
 
 	for b in sim.map.bases:
@@ -823,20 +883,38 @@ func _build_moat_bridges_and_landmarks(sim: GolemSim) -> void:
 		var yaw := atan2(dir.x, dir.y)
 		var b_center := dir * 58.0
 
+		# Solid 3D stone bridge under-apron & structural piers (terrain road mosaic stays cleanly visible on top!)
+		var deck := MeshInstance3D.new()
+		deck.mesh = bridge_deck_m
+		deck.material_override = _stone_dark_mat
+		deck.position = Vector3(b_center.x, -0.32, b_center.y)
+		deck.rotation.y = yaw
+		add_child(deck)
+
+		for p_off: float in [-7.5, 0.0, 7.5]:
+			for s_pier: float in [-1.0, 1.0]:
+				var pp2 := b_center + dir * p_off + perp * (8.6 * s_pier)
+				var pier := MeshInstance3D.new()
+				pier.mesh = bridge_pier_m
+				pier.material_override = _stone_dark_mat
+				pier.position = Vector3(pp2.x, -2.05, pp2.y)
+				pier.rotation.y = yaw
+				add_child(pier)
+
 		# Raised sculpted stone & rune bridge railings spanning the planet moat (r=48..68)
 		for side: float in [-1.0, 1.0]:
 			var rp := b_center + perp * (10.5 * side)
 			var rail := MeshInstance3D.new()
 			rail.mesh = rail_m
 			rail.material_override = _bronze_mat
-			rail.position = Vector3(rp.x, 0.50, rp.y)
+			rail.position = Vector3(rp.x, 0.78, rp.y)
 			rail.rotation.y = yaw
 			add_child(rail)
 
 			var gstrip := MeshInstance3D.new()
 			gstrip.mesh = deck_trim
 			gstrip.material_override = _gold_rune_mat
-			gstrip.position = Vector3(rp.x, 0.56, rp.y)
+			gstrip.position = Vector3(rp.x, 0.84, rp.y)
 			gstrip.rotation.y = yaw
 			add_child(gstrip)
 
@@ -844,16 +922,17 @@ func _build_moat_bridges_and_landmarks(sim: GolemSim) -> void:
 				var post := MeshInstance3D.new()
 				post.mesh = curb_cap
 				post.material_override = _bronze_mat
-				var ep := rp + dir * (10.0 * end_s)
-				post.position = Vector3(ep.x, 0.90, ep.y)
+				var ep := rp + dir * (10.3 * end_s)
+				post.position = Vector3(ep.x, 1.18, ep.y)
 				add_child(post)
 
 		# Monumental Tripo Biome Gateway Arch framing every outer bridge entrance!
 		var arch_p := dir * 71.2
+		var arch_y := _terrain_height(arch_p)
 		if arch_scn != null:
 			var ainst := arch_scn.instantiate() as Node3D
 			if ainst != null:
-				ainst.position = Vector3(arch_p.x, 0.0, arch_p.y)
+				ainst.position = Vector3(arch_p.x, arch_y, arch_p.y)
 				ainst.rotation.y = yaw + arch_yaw_off
 				ainst.scale = Vector3(arch_scale, arch_scale, arch_scale)
 				add_child(ainst)
@@ -865,7 +944,7 @@ func _build_moat_bridges_and_landmarks(sim: GolemSim) -> void:
 				var col := MeshInstance3D.new()
 				col.mesh = col_m
 				col.material_override = _bronze_mat
-				col.position = Vector3(cp2.x, 4.8, cp2.y)
+				col.position = Vector3(cp2.x, arch_y + 4.8, cp2.y)
 				col.rotation.y = yaw
 				add_child(col)
 			var lintel_m := BoxMesh.new()
@@ -873,7 +952,7 @@ func _build_moat_bridges_and_landmarks(sim: GolemSim) -> void:
 			var lin := MeshInstance3D.new()
 			lin.mesh = lintel_m
 			lin.material_override = _gold_rune_mat
-			lin.position = Vector3(arch_p.x, 9.8, arch_p.y)
+			lin.position = Vector3(arch_p.x, arch_y + 9.8, arch_p.y)
 			lin.rotation.y = yaw
 			add_child(lin)
 
@@ -905,13 +984,14 @@ func _build_moat_bridges_and_landmarks(sim: GolemSim) -> void:
 
 	for site in sim.map.creep_sites:
 		var sp: Vector2 = site["pos"]
+		var sy := _terrain_height(sp)
 		var is_el := str(site["tier"]) == "elite"
 		var gm := MeshInstance3D.new()
 		gm.mesh = glade_ring_m
 		gm.material_override = elite_glade_mat if is_el else wilds_glade_mat
 		gm.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		gm.scale = Vector3(1.0, 0.08, 1.0)
-		gm.position = Vector3(sp.x, 0.04, sp.y)
+		gm.position = Vector3(sp.x, sy + 0.04, sp.y)
 		add_child(gm)
 		if br_scn != null:
 			var ang: float = float(site["angle"])
@@ -920,7 +1000,7 @@ func _build_moat_bridges_and_landmarks(sim: GolemSim) -> void:
 				var bp := sp + perp * 11.4 * side
 				var bri := br_scn.instantiate() as Node3D
 				if bri != null:
-					bri.position = Vector3(bp.x, 0.0, bp.y)
+					bri.position = Vector3(bp.x, _terrain_height(bp), bp.y)
 					bri.scale = Vector3(1.15, 1.15, 1.15)
 					add_child(bri)
 
@@ -966,7 +1046,7 @@ func _build_reactive_critters(sim: GolemSim) -> void:
 		var root := Node3D.new()
 		var body := Node3D.new()
 		root.add_child(body)
-		root.position = Vector3(home.x, 0.12, home.y)
+		root.position = Vector3(home.x, _terrain_height(home) + 0.10, home.y)
 
 		if _critter_scn != null:
 			var inst := _critter_scn.instantiate() as Node3D
@@ -1052,26 +1132,49 @@ func _build_obstacles(sim: GolemSim) -> void:
 	var p_rng := RandomNumberGenerator.new()
 	p_rng.seed = int(pal["seed"]) + 111
 	var obs_cache: Dictionary = {}
+	var prop_scales: Dictionary = {}
 
 	for obs in sim.map.obstacles:
 		var p: Vector2 = obs["pos"]
+		var gy := _terrain_height(p)
 		var rad: float = float(obs.get("radius", ArenaMap.PILLAR_RADIUS))
 		var yaw: float = float(obs.get("yaw", p_rng.randf_range(0.0, TAU)))
 		var okind: String = str(obs.get("kind", "pillar"))
-		var def_key := "env_%s_choke" % _map_id if (okind == "choke_wall" or okind == "choke") else "pillar_%s" % _map_id
+		var def_key := "pillar_%s" % _map_id
+		if okind == "choke_wall" or okind == "choke":
+			def_key = "env_%s_choke" % _map_id
+		elif okind == "jungle_ridge":
+			def_key = "prop_%s_ruin_wall" % _map_id if ResourceLoader.exists("res://assets/models/prop_%s_ruin_wall.glb" % _map_id) else "env_%s_choke" % _map_id
+		elif okind == "lane_buttress":
+			def_key = "prop_%s_colonnade" % _map_id if ResourceLoader.exists("res://assets/models/prop_%s_colonnade.glb" % _map_id) else "env_%s_cliff" % _map_id
 		var mkey: String = str(obs.get("model_key", def_key))
 
 		if not obs_cache.has(mkey):
 			var mp := "res://assets/models/%s.glb" % mkey
-			obs_cache[mkey] = load(mp) as PackedScene if ResourceLoader.exists(mp) else null
-		var scn: PackedScene = obs_cache.get(mkey, null)
+			var loaded := load(mp) as PackedScene if ResourceLoader.exists(mp) else null
+			obs_cache[mkey] = loaded
+			if loaded != null:
+				prop_scales[mkey] = _probe_prop_span(loaded)
 
+		var scn: PackedScene = obs_cache.get(mkey, null)
 		if scn != null:
 			var oinst := scn.instantiate() as Node3D
 			if oinst != null:
-				oinst.position = Vector3(p.x, 0.0, p.y)
-				oinst.rotation.y = yaw
-				if okind == "choke_wall" or okind == "choke":
+				oinst.position = Vector3(p.x, gy, p.y)
+				var raw_span: Vector3 = prop_scales.get(mkey, Vector3(2.0, 2.0, 2.0))
+				var yaw_fix := 0.0
+				if okind == "jungle_ridge" or okind == "choke_wall" or okind == "choke":
+					if raw_span.z > raw_span.x * 1.08:
+						yaw_fix = PI * 0.5
+				oinst.rotation.y = yaw + yaw_fix
+				var xz_span := maxf(0.4, maxf(raw_span.x, raw_span.z))
+				if okind == "jungle_ridge":
+					var jsc := clampf((rad * 2.15) / xz_span, 1.2, 14.0)
+					oinst.scale = Vector3(jsc, jsc, jsc)
+				elif okind == "lane_buttress":
+					var lsc := clampf((rad * 1.95) / xz_span, 1.0, 12.0)
+					oinst.scale = Vector3(lsc, lsc, lsc)
+				elif okind == "choke_wall" or okind == "choke":
 					oinst.scale = Vector3(1.45, 1.35, 1.25)
 				else:
 					var s := rad / 3.4
@@ -1079,23 +1182,23 @@ func _build_obstacles(sim: GolemSim) -> void:
 				add_child(oinst)
 				continue
 
-		# Fallback procedural obstacle when custom .glb is not yet authored (9B maps)
-		if okind == "choke":
+		# Fallback procedural obstacle when custom .glb is not yet authored
+		if okind == "choke" or okind == "jungle_ridge":
 			var cw := BoxMesh.new()
-			cw.size = Vector3(rad * 1.75, 3.6, rad * 0.95)
+			cw.size = Vector3(rad * 1.85, 3.8, rad * 0.95)
 			var cm := MeshInstance3D.new()
 			cm.mesh = cw
 			cm.material_override = _stone_dark_mat
-			cm.position = Vector3(p.x, 1.8, p.y)
+			cm.position = Vector3(p.x, gy + 1.9, p.y)
 			cm.rotation.y = yaw
 			add_child(cm)
 
 			var ctrim := BoxMesh.new()
-			ctrim.size = Vector3(rad * 1.82, 0.35, rad * 1.0)
+			ctrim.size = Vector3(rad * 1.92, 0.35, rad * 1.02)
 			var ctm := MeshInstance3D.new()
 			ctm.mesh = ctrim
 			ctm.material_override = _bronze_mat
-			ctm.position = Vector3(p.x, 3.65, p.y)
+			ctm.position = Vector3(p.x, gy + 3.85, p.y)
 			ctm.rotation.y = yaw
 			add_child(ctm)
 			continue
@@ -1103,26 +1206,103 @@ func _build_obstacles(sim: GolemSim) -> void:
 		var bs := MeshInstance3D.new()
 		bs.mesh = base_m
 		bs.material_override = _bronze_mat
-		bs.position = Vector3(p.x, 0.55, p.y)
+		bs.position = Vector3(p.x, gy + 0.55, p.y)
 		add_child(bs)
 
 		var sh := MeshInstance3D.new()
 		sh.mesh = shaft_m
 		sh.material_override = _stone_dark_mat
-		sh.position = Vector3(p.x, 1.0 + shaft_m.height * 0.5, p.y)
+		sh.position = Vector3(p.x, gy + 1.0 + shaft_m.height * 0.5, p.y)
 		add_child(sh)
 
 		var gl := MeshInstance3D.new()
 		gl.mesh = glow_collar
 		gl.material_override = _cyan_rune_mat
-		gl.position = Vector3(p.x, 1.0 + shaft_m.height * 0.78, p.y)
+		gl.position = Vector3(p.x, gy + 1.0 + shaft_m.height * 0.78, p.y)
 		add_child(gl)
 
 		var cr := MeshInstance3D.new()
 		cr.mesh = crown_m
 		cr.material_override = _bronze_mat
-		cr.position = Vector3(p.x, 1.0 + shaft_m.height + crown_m.height * 0.4, p.y)
+		cr.position = Vector3(p.x, gy + 1.0 + shaft_m.height + crown_m.height * 0.4, p.y)
 		add_child(cr)
+
+func _probe_prop_span(scn: PackedScene) -> Vector3:
+	var probe := scn.instantiate() as Node3D
+	if probe == null:
+		return Vector3(2.0, 2.0, 2.0)
+	var min_v := Vector3(1e9, 1e9, 1e9)
+	var max_v := Vector3(-1e9, -1e9, -1e9)
+	var found := false
+	for ch in probe.find_children("*", "MeshInstance3D", true, false):
+		var mi := ch as MeshInstance3D
+		if mi != null and mi.mesh != null:
+			var ab := mi.mesh.get_aabb()
+			min_v = min_v.min(ab.position)
+			max_v = max_v.max(ab.position + ab.size)
+			found = true
+	probe.free()
+	return (max_v - min_v) if found else Vector3(2.0, 2.0, 2.0)
+
+func _spawn_prop_instance(scn: PackedScene, pos2: Vector2, yaw: float, sc: float, y_off: float = 0.0, cast_shadow: bool = true) -> void:
+	if scn == null:
+		return
+	var inst := scn.instantiate() as Node3D
+	if inst == null:
+		return
+	inst.position = Vector3(pos2.x, _terrain_height(pos2) + y_off, pos2.y)
+	inst.rotation.y = yaw
+	inst.scale = Vector3(sc, sc, sc)
+	if not cast_shadow:
+		for ch in inst.find_children("*", "MeshInstance3D", true, false):
+			(ch as MeshInstance3D).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(inst)
+
+func _build_biome_set_dressing(sim: GolemSim) -> void:
+	var pal := _get_planet_palette()
+	var rng := RandomNumberGenerator.new()
+	rng.seed = int(pal["seed"]) + 8181
+
+	var lan_p := "res://assets/models/prop_%s_lantern.glb" % _map_id
+	if not ResourceLoader.exists(lan_p):
+		lan_p = "res://assets/models/env_%s_brazier.glb" % _map_id
+	var lan_scn: PackedScene = load(lan_p) as PackedScene if ResourceLoader.exists(lan_p) else null
+	var lan_span := _probe_prop_span(lan_scn) if lan_scn != null else Vector3(1.5, 3.0, 1.5)
+	var lan_sc := clampf(4.6 / maxf(0.3, lan_span.y), 0.75, 10.0)
+
+	var cry_p := "res://assets/models/prop_%s_crystal.glb" % _map_id
+	if not ResourceLoader.exists(cry_p):
+		cry_p = "res://assets/models/env_%s_cliff.glb" % _map_id
+	var cry_scn: PackedScene = load(cry_p) as PackedScene if ResourceLoader.exists(cry_p) else null
+	var cry_span := _probe_prop_span(cry_scn) if cry_scn != null else Vector3(2.0, 2.0, 2.0)
+	var cry_base_sc := clampf(4.2 / maxf(0.3, maxf(cry_span.x, maxf(cry_span.y, cry_span.z))), 0.65, 10.0)
+
+	# 1. Avenue Lantern Pillars framing every radial lane shoulder (clear of units!)
+	if lan_scn != null:
+		for b in sim.map.bases:
+			var dir: Vector2 = b["dir"]
+			var perp := Vector2(-dir.y, dir.x)
+			var yaw := atan2(dir.x, dir.y)
+			for lr: float in [80.0, 118.0, 146.0]:
+				for side: float in [-1.0, 1.0]:
+					var lpos := dir * lr + perp * (11.2 * side)
+					_spawn_prop_instance(lan_scn, lpos, yaw, lan_sc, 0.0, true)
+
+	# 2. Biome Crystal / Cliff Outcrops bordering Moat Chasm banks & Jungle Pocket ridges
+	if cry_scn != null:
+		for i in range(8):
+			var base_a: float = float(sim.map.bases[i]["angle"])
+			var mid_a := base_a + PI * 0.125
+			for m_rad: float in [44.8, 70.6]:
+				for bank_off: float in [-0.14, 0.14]:
+					var mp := Vector2(cos(mid_a + bank_off), sin(mid_a + bank_off)) * m_rad
+					_spawn_prop_instance(cry_scn, mp, rng.randf_range(0.0, TAU), cry_base_sc * rng.randf_range(0.85, 1.25), -0.15, false)
+			# Cradle each Wilds Jungle Pocket entrance corners (clear of r=142 barricades)
+			for j_side: float in [-1.0, 1.0]:
+				var ja := mid_a + j_side * 0.165
+				for jr: float in [114.0, 129.0]:
+					var jp := Vector2(cos(ja), sin(ja)) * jr
+					_spawn_prop_instance(cry_scn, jp, rng.randf_range(0.0, TAU), cry_base_sc * rng.randf_range(0.75, 1.15), -0.12, false)
 
 func _build_floating_background_spires() -> void:
 	var rng := RandomNumberGenerator.new()
@@ -1399,7 +1579,7 @@ func update_visuals(sim: GolemSim, dt: float) -> void:
 		c["pos"] = cpos
 		var croot: Node3D = c["root"]
 		var cbody: Node3D = c["body"]
-		croot.position = Vector3(cpos.x, 0.10, cpos.y)
+		croot.position = Vector3(cpos.x, _terrain_height(cpos) + 0.08, cpos.y)
 		cbody.rotation.y = float(c["yaw"])
 		var hop_spd := 14.0 if flee_t > 0.0 else 6.0
 		cbody.position.y = absf(sin(_clock * hop_spd + float(c["phase"]))) * (0.35 if flee_t > 0.0 else 0.12)
@@ -1407,5 +1587,5 @@ func update_visuals(sim: GolemSim, dt: float) -> void:
 	# Human rally beacon
 	var human := sim.players[sim.human_slot]
 	_rally_beacon.visible = human.alive
-	_rally_beacon.position = Vector3(human.rally_pos.x, 0.0, human.rally_pos.y)
+	_rally_beacon.position = Vector3(human.rally_pos.x, _terrain_height(human.rally_pos), human.rally_pos.y)
 	_rally_beacon.rotation.y = _clock * 1.4

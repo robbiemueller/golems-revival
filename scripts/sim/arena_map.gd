@@ -82,6 +82,27 @@ func _build_symmetry() -> void:
 			"yaw": atan2(choke_pos.x, choke_pos.y) + PI * 0.5, "scale": 1.35,
 		})
 
+		# Carved Jungle Pocket framing ridges cradling each Wilds Glade clearing (sheltered WC3/LoL feel)
+		for side: float in [-1.0, 1.0]:
+			var j_ang := mid_angle + side * 0.135
+			var j_pos := Vector2(cos(j_ang), sin(j_ang)) * 124.0
+			obstacles.append({
+				"pos": j_pos, "radius": 4.6, "kind": "jungle_ridge",
+				"yaw": atan2(j_pos.x, j_pos.y) + side * 0.55, "scale": 1.35,
+			})
+
+		# Paired Lane Buttresses framing each radial highway without clogging unit flow
+		for l_spec in [[96.0, 0.115], [136.0, 0.088]]:
+			var lr: float = float(l_spec[0])
+			var la_off: float = float(l_spec[1])
+			for side: float in [-1.0, 1.0]:
+				var ba := angle + side * la_off
+				var bpos := Vector2(cos(ba), sin(ba)) * lr
+				obstacles.append({
+					"pos": bpos, "radius": 3.2, "kind": "lane_buttress",
+					"yaw": atan2(dir.x, dir.y), "scale": 1.15,
+				})
+
 		# 8 Destructible Flank Barricades blocking fast neighbor-to-neighbor backdoor shortcuts
 		var bar_r := 142.0
 		var bar_pos := Vector2(cos(mid_angle), sin(mid_angle)) * bar_r
@@ -131,6 +152,46 @@ static func PILLAR_RADIUS_FOR(mid: String) -> float:
 		"cindervault": return 82.0
 		"verdantia": return 79.0
 		_: return PILLAR_RING_RADIUS
+
+static func _smoothstep(e0: float, e1: float, x: float) -> float:
+	var t := clampf((x - e0) / maxf(0.0001, e1 - e0), 0.0, 1.0)
+	return t * t * (3.0 - 2.0 * t)
+
+static func get_terrain_height(pos: Vector2, p_map_id: String = "vaelora") -> float:
+	var r := pos.length()
+	var ang := atan2(pos.y, pos.x)
+	var sector := TAU / 8.0
+	var sector_ang := fposmod(ang + sector * 0.5, sector) - sector * 0.5
+
+	# 1. Playable 3D Terraced Relief (Citadel +1.65m, Base Terraces +1.25m, Bridge +0.28m, Recessed Moat -3.8m)
+	var center_y := (1.0 - _smoothstep(24.5, 31.5, r)) * 1.65
+	var radial_x := r * cos(sector_ang)
+	var radial_y := r * sin(sector_ang)
+	var d_base := Vector2(radial_x - BASE_RING_RADIUS, radial_y).length()
+	var base_y := (1.0 - _smoothstep(18.5, 25.5, d_base)) * 1.25
+
+	var moat_rad := _smoothstep(46.2, 49.0, r) * (1.0 - _smoothstep(67.0, 69.8, r))
+	var off_bridge := _smoothstep(BRIDGE_HALF_ANGLE - 0.012, BRIDGE_HALF_ANGLE + 0.032, absf(sector_ang))
+	var moat_y := -3.8 * moat_rad * off_bridge
+	var bridge_rad := _smoothstep(46.0, 48.5, r) * (1.0 - _smoothstep(67.5, 70.0, r))
+	var bridge_y := 0.28 * bridge_rad * (1.0 - off_bridge)
+
+	var h := center_y + base_y + moat_y + bridge_y
+	if r <= 193.0:
+		return h
+
+	if p_map_id == "vaelora" or p_map_id == "null_threshold":
+		if r <= 201.0:
+			return lerpf(h, -3.2, (r - 193.0) / 8.0)
+		return -3.2 - pow((r - 201.0) / 18.0, 1.3) * 20.0
+
+	var ridge := sin(ang * 8.0 + 0.35) * 0.35 + sin(ang * 13.0 - 1.1) * 0.25 + cos(ang * 5.0 + 0.8) * 0.40
+	var strata := sin(r * 0.06 + ang * 4.0) * 0.5 + 0.5
+	var t := clampf((r - 193.0) / 170.0, 0.0, 1.0)
+	var base_climb := pow(t, 1.55) * 38.0
+	var local_crag := clampf((r - 198.0) / 48.0, 0.0, 1.0) * (ridge * 6.5 + strata * 4.5)
+	var rim_lip := sin(clampf((r - 193.0) / 10.0, 0.0, 1.0) * PI) * 1.8
+	return maxf(h, base_climb + local_crag + rim_lip)
 
 func clamp_to_arena(pos: Vector2) -> Vector2:
 	var dist := pos.length()
