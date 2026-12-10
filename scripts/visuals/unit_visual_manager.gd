@@ -990,6 +990,18 @@ func _create_unit_node(u: GolemSim.UnitData, skin_id: String = "monolith", race_
 				var alist := anim_player.get_animation_list()
 				if alist.size() > 0:
 					anim_player.play(alist[0])
+		if has_skeletal:
+			var arm := inst.find_child("Armature", true, false) as Node3D
+			if arm != null and arm.position.y > 0.25:
+				inst.position.y = -arm.position.y
+			if u.is_hero:
+				var meshes := inst.find_children("*", "MeshInstance3D", true, false)
+				if not meshes.is_empty():
+					var mi0 := meshes[0] as MeshInstance3D
+					if mi0 != null and mi0.mesh != null:
+						var sz: Vector3 = mi0.mesh.get_aabb().size
+						if sz.z > sz.x * 1.25:
+							inst.rotation.y = -PI * 0.5
 		body.add_child(inst)
 	else:
 		if u.is_hero:

@@ -110,7 +110,8 @@ func _ready() -> void:
 		hud.set_mute_label(sound.muted)
 	)
 
-	# Initialize background preview arena behind Main Menu
+	# Initialize background preview arena behind Main Menu & prewarm UI theme textures
+	UiTheme.prewarm_starter_themes()
 	_init_sim({
 		"seed": 1337, "mode": "ffa", "difficulty": "standard",
 		"map_id": profile.selected_map, "human_race": profile.selected_race,
@@ -121,6 +122,10 @@ func _ready() -> void:
 	hud.show_launch_modal()
 
 func _preview_map(map_id: String, race_id: String) -> void:
+	if hud != null and hud.is_title_screen_visible():
+		return
+	if sim != null and sim.map_id == map_id and sim.players.size() > sim.human_slot and sim.players[sim.human_slot].race_id == race_id:
+		return
 	_init_sim({
 		"seed": 1337, "mode": "ffa", "difficulty": "standard",
 		"map_id": map_id, "human_race": race_id,

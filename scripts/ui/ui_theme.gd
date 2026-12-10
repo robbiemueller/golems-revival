@@ -74,6 +74,8 @@ static var _sheen_shader: Shader
 static var _foil_shader: Shader
 static var _portrait_mask_shader: Shader
 static var _grain_shader: Shader
+static var _gold_title_shader: Shader
+static var _gold_btn_tex_cache: Dictionary = {}
 
 # Active Race UI Skin state (switchable at runtime from Opening Menu bottom bar or Auto-Match!)
 static var active_theme_race: String = "aetherian"
@@ -128,20 +130,20 @@ static func _ensure_fonts() -> void:
 
 	var semi_var := FontVariation.new()
 	semi_var.base_font = inter_base
-	semi_var.variation_opentype = {"wght": 650}
+	semi_var.variation_embolden = 0.12
 	semi_var.opentype_features = {"tnum": 1}
 	font_semibold = semi_var
 
 	var disp_var := FontVariation.new()
 	disp_var.base_font = cinzel_base
-	disp_var.variation_opentype = {"wght": 700}
+	disp_var.variation_embolden = 0.24
 	disp_var.spacing_glyph = 2
 	font_display = disp_var
 
 	var hero_var := FontVariation.new()
 	hero_var.base_font = cinzel_base
-	hero_var.variation_opentype = {"wght": 800}
-	hero_var.spacing_glyph = 4
+	hero_var.variation_embolden = 0.42
+	hero_var.spacing_glyph = 5
 	font_hero = hero_var
 
 	var mono_var := FontVariation.new()
@@ -171,20 +173,45 @@ static func get_ui_tex(rel_name: String) -> Texture2D:
 	return null
 
 static func get_race_splash(race_id: String) -> Texture2D:
+	var ck := "splash:%s" % race_id
+	if _ui_tex_cache.has(ck):
+		return _ui_tex_cache[ck] as Texture2D
 	var sp := str(RaceRegistry.get_race_theme(race_id).get("splash_path", "res://assets/ui/title_hero_splash.png"))
 	if ResourceLoader.exists(sp):
 		var t := load(sp)
 		if t is Texture2D:
+			_ui_tex_cache[ck] = t
 			return t as Texture2D
-	return get_ui_tex("title_hero_splash.png")
+	var fb := get_ui_tex("title_hero_splash.png")
+	if fb != null:
+		_ui_tex_cache[ck] = fb
+	return fb
 
 static func get_race_crest(race_id: String) -> Texture2D:
+	var ck := "crest:%s" % race_id
+	if _ui_tex_cache.has(ck):
+		return _ui_tex_cache[ck] as Texture2D
 	var cp := str(RaceRegistry.get_race_theme(race_id).get("crest_path", "res://assets/ui/title_crest_emblem.png"))
 	if ResourceLoader.exists(cp):
 		var t := load(cp)
 		if t is Texture2D:
+			_ui_tex_cache[ck] = t
 			return t as Texture2D
-	return get_ui_tex("title_crest_emblem.png")
+	var fb := get_ui_tex("title_crest_emblem.png")
+	if fb != null:
+		_ui_tex_cache[ck] = fb
+	return fb
+
+static func prewarm_starter_themes() -> void:
+	for r_spec in RaceRegistry.RACES:
+		var rid := str(r_spec["id"])
+		get_race_crest(rid)
+		if bool(r_spec.get("starter", false)):
+			get_race_splash(rid)
+	get_ui_tex("title_winged_crest.png")
+	_get_gold_btn_tex("normal", GOLD_DYN)
+	_get_gold_btn_tex("hover", GOLD_DYN)
+	_get_gold_btn_tex("pressed", GOLD_DYN)
 
 static func get_avatar_texture(avatar_id: String) -> Texture2D:
 	var parts := avatar_id.split(":")
@@ -413,6 +440,63 @@ static func apply_panel(
 ) -> void:
 	panel.add_theme_stylebox_override("panel", make_panel_style(accent, radius, pad, top_accent, bg))
 
+static func _get_gold_btn_tex(state: String, base_gold: Color) -> ImageTexture:
+	var ck := "%s:%s" % [state, base_gold.to_html(false)]
+	if _gold_btn_tex_cache.has(ck):
+		return _gold_btn_tex_cache[ck] as ImageTexture
+	var w := 256
+	var h := 64
+	var img := Image.create(w, h, false, Image.FORMAT_RGBA8)
+	var mult := 1.18 if state == "hover" else (0.80 if state == "pressed" else 1.0)
+	var g_top := Color(clampf(base_gold.r * 0.86 * mult, 0.0, 1.0), clampf(base_gold.g * 0.72 * mult, 0.0, 1.0), clampf(base_gold.b * 0.44 * mult, 0.0, 1.0), 1.0)
+	var g_mid := Color(clampf(base_gold.r * 0.62 * mult, 0.0, 1.0), clampf(base_gold.g * 0.48 * mult, 0.0, 1.0), clampf(base_gold.b * 0.24 * mult, 0.0, 1.0), 1.0)
+	var g_bot := Color(clampf(base_gold.r * 0.36 * mult, 0.0, 1.0), clampf(base_gold.g * 0.27 * mult, 0.0, 1.0), clampf(base_gold.b * 0.14 * mult, 0.0, 1.0), 1.0)
+	var rim_top := Color(0.98, 0.86, 0.52, 1.0) if state != "pressed" else g_top
+	var rim_bot := Color(0.10, 0.06, 0.02, 1.0)
+	var inner_groove := Color(0.16, 0.10, 0.03, 0.90)
+
+	for y in range(h):
+		var ty := float(y) / float(h - 1)
+		var base_c := g_top.lerp(g_mid, ty * 1.45) if ty < 0.55 else g_mid.lerp(g_bot, (ty - 0.55) / 0.45)
+		var brush := sin(float(y) * 1.9) * 0.018 + sin(float(y) * 4.3) * 0.010
+		for x in range(w):
+			var tx := float(x) / float(w - 1)
+			var center_glow := (1.0 - absf(tx - 0.5) * 1.65)
+			var col := Color(
+				clampf(base_c.r + brush + maxf(0.0, center_glow) * 0.08, 0.0, 1.0),
+				clampf(base_c.g + brush + maxf(0.0, center_glow) * 0.06, 0.0, 1.0),
+				clampf(base_c.b + brush + maxf(0.0, center_glow) * 0.02, 0.0, 1.0),
+				0.98
+			)
+			# Crisp outer frame + inner brushed brass hairline groove
+			if y == 0 or y == h - 1 or x == 0 or x == w - 1:
+				col = rim_bot
+			elif y == 1 or x == 1 or x == w - 2:
+				col = rim_top if y <= 2 else g_top.darkened(0.18)
+			elif y == h - 2:
+				col = g_bot.darkened(0.32)
+			elif (y == 4 or y == h - 5 or x == 4 or x == w - 5) and x >= 4 and x <= w - 5 and y >= 4 and y <= h - 5:
+				col = inner_groove
+			elif y == 5 and x >= 5 and x <= w - 6:
+				col = rim_top.darkened(0.15)
+			img.set_pixel(x, y, col)
+	var itex := ImageTexture.create_from_image(img)
+	_gold_btn_tex_cache[ck] = itex
+	return itex
+
+static func _make_gold_btn_style(state: String, base_gold: Color) -> StyleBoxTexture:
+	var sbt := StyleBoxTexture.new()
+	sbt.texture = _get_gold_btn_tex(state, base_gold)
+	sbt.texture_margin_left = 12
+	sbt.texture_margin_right = 12
+	sbt.texture_margin_top = 10
+	sbt.texture_margin_bottom = 10
+	sbt.content_margin_left = 22
+	sbt.content_margin_right = 22
+	sbt.content_margin_top = 10
+	sbt.content_margin_bottom = 10
+	return sbt
+
 static func apply_button(btn: Button, variant: String = "default", accent: Color = CYAN) -> void:
 	_ensure_fonts()
 	var sb_n: StyleBox
@@ -423,16 +507,22 @@ static func apply_button(btn: Button, variant: String = "default", accent: Color
 
 	match variant:
 		"gold":
-			sb_n = _flat_btn(Color(0.24, 0.17, 0.055, 0.97), GOLD_DYN, 20, 9, 1, 5, 2, -1, Color(GOLD_DYN.r, GOLD_DYN.g, GOLD_DYN.b, 0.22))
-			sb_h = _flat_btn(Color(0.33, 0.23, 0.075, 0.99), GOLD_BRIGHT_DYN, 20, 9, 2, 5, 2, -1, Color(GOLD_BRIGHT_DYN.r, GOLD_BRIGHT_DYN.g, GOLD_BRIGHT_DYN.b, 0.34))
-			sb_p = _flat_btn(Color(0.18, 0.125, 0.04, 0.99), GOLD_BRIGHT_DYN, 20, 9, 1, 5)
+			sb_n = _make_gold_btn_style("normal", GOLD_DYN)
+			sb_h = _make_gold_btn_style("hover", GOLD_DYN)
+			sb_p = _make_gold_btn_style("pressed", GOLD_DYN)
 			sb_d = _flat_btn(Color(0.06, 0.065, 0.085, 0.82), Color(0.45, 0.38, 0.24, 0.50), 20, 9, 1, 5)
 			btn.add_theme_color_override("font_color", Color("#FFFBEB"))
 			btn.add_theme_color_override("font_hover_color", Color("#FFFFFF"))
 			btn.add_theme_color_override("font_pressed_color", GOLD_BRIGHT_DYN)
-			btn.add_theme_color_override("font_outline_color", Color(0.06, 0.04, 0.01, 0.92))
-			btn.add_theme_constant_override("outline_size", 2)
+			btn.add_theme_color_override("font_outline_color", Color(0.07, 0.045, 0.01, 0.96))
+			btn.add_theme_constant_override("outline_size", 3)
 			btn.add_theme_font_override("font", font_display)
+		"icon":
+			sb_n = _flat_btn(Color(0.028, 0.044, 0.082, 0.76), BORDER_SUBTLE, 5, 4, 1, 5)
+			sb_h = _flat_btn(Color(0.075, 0.120, 0.205, 0.94), accent, 5, 4, 1, 5)
+			sb_p = _flat_btn(Color(0.045, 0.075, 0.135, 0.98), accent, 5, 4, 1, 5)
+			btn.add_theme_color_override("font_color", TEXT_PRIMARY)
+			btn.add_theme_color_override("font_hover_color", GOLD_BRIGHT)
 		"cyan":
 			sb_n = _flat_btn(Color(0.055, 0.145, 0.240, 0.96), ACCENT_DYN, 16, 8, 1, 5, 2)
 			sb_h = _flat_btn(Color(0.085, 0.215, 0.345, 0.98), ACCENT_BRIGHT_DYN, 16, 8, 1, 5, 2, -1, Color(ACCENT_DYN.r, ACCENT_DYN.g, ACCENT_DYN.b, 0.24))
@@ -866,6 +956,30 @@ void fragment() {
 """
 	var mat := ShaderMaterial.new()
 	mat.shader = _grain_shader
+	return mat
+
+static func make_gold_title_material() -> ShaderMaterial:
+	if _gold_title_shader == null:
+		_gold_title_shader = Shader.new()
+		_gold_title_shader.code = """
+shader_type canvas_item;
+uniform vec4 top_col : source_color = vec4(0.99, 0.94, 0.74, 1.0);
+uniform vec4 mid_col : source_color = vec4(0.84, 0.68, 0.35, 1.0);
+uniform vec4 bot_col : source_color = vec4(0.55, 0.38, 0.14, 1.0);
+
+void fragment() {
+	vec4 px = texture(TEXTURE, UV) * COLOR;
+	float lum = dot(COLOR.rgb, vec3(0.3, 0.59, 0.11));
+	float g_mask = smoothstep(0.28, 0.65, lum);
+	float y_t = clamp(fract(SCREEN_UV.y * 5.2), 0.0, 1.0);
+	vec3 grad = mix(top_col.rgb, mid_col.rgb, smoothstep(0.0, 0.52, y_t));
+	grad = mix(grad, bot_col.rgb, smoothstep(0.48, 1.0, y_t));
+	vec3 final_rgb = mix(COLOR.rgb, grad, g_mask);
+	COLOR = vec4(final_rgb, px.a);
+}
+"""
+	var mat := ShaderMaterial.new()
+	mat.shader = _gold_title_shader
 	return mat
 
 class MonolithEmblem:

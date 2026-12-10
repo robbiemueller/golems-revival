@@ -374,6 +374,8 @@ func _init_players() -> void:
 
 			# Every player awakens their shared Blank-Slate Base Hero Golem beside their Core!
 			var hero := spawn_unit(i, "hero_golem", b["spawn_pos"])
+			var b_dir: Vector2 = b["dir"]
+			hero.facing = atan2(-b_dir.x, -b_dir.y)
 			p.hero_id = hero.id
 
 func enqueue_command(cmd: Dictionary) -> void:
@@ -596,6 +598,8 @@ func step() -> void:
 				if p.hero_respawn_timer <= 0.0:
 					var base := map.bases[p.id]
 					var hero := spawn_unit(p.id, "hero_golem", base["spawn_pos"])
+					var b_dir: Vector2 = base["dir"]
+					hero.facing = atan2(-b_dir.x, -b_dir.y)
 					p.hero_id = hero.id
 					_sync_hero_stats(p, false)
 					hero.hp = hero.max_hp

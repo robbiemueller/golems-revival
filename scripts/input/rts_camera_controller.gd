@@ -94,6 +94,7 @@ func set_menu_orbit(active: bool) -> void:
 	if not active:
 		zoom_height = 48.0
 		focus_own_base()
+		_apply_camera_transform()
 
 func set_mouse_confined(confined: bool) -> void:
 	mouse_confined = confined
@@ -215,10 +216,21 @@ func mass_attack(pos: Vector2) -> void:
 
 func _process(delta: float) -> void:
 	if _sim != null and menu_orbit_active and modal_open:
-		_orbit_angle += delta * 0.11
-		zoom_height = 42.0
-		focus_pos = Vector2(cos(_orbit_angle), sin(_orbit_angle)) * 34.0
-		_apply_camera_transform()
+		_orbit_angle += delta * 0.22
+		var hp := _sim.players[_sim.human_slot]
+		var hero := _sim.get_unit(hp.hero_id)
+		var base_core: Vector2 = _sim.map.bases[_sim.human_slot]["core_pos"]
+		var target_xz: Vector2 = hero.pos if (hero != null and hero.alive) else base_core
+		var inward := (-base_core).normalized()
+		if inward.length_squared() < 0.01:
+			inward = Vector2(0.0, -1.0)
+		var base_perp := Vector2(-inward.y, inward.x)
+		var sway := sin(_orbit_angle) * 0.16
+		var cam_dir := inward.rotated(0.22 + sway)
+		var cam_xz := target_xz + cam_dir * 8.4
+		camera.position = Vector3(cam_xz.x, 3.25 + cos(_orbit_angle * 0.7) * 0.16, cam_xz.y)
+		var look_xz := target_xz + base_perp * 1.45 - inward * 0.45
+		camera.look_at(Vector3(look_xz.x, 1.65, look_xz.y), Vector3.UP)
 		return
 	if _sim == null or modal_open or _sim.draft_active:
 		return

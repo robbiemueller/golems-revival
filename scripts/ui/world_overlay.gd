@@ -54,7 +54,7 @@ func _process(delta: float) -> void:
 	queue_redraw()
 
 func _draw() -> void:
-	if sim == null or cam_ctrl == null or cam_ctrl.camera == null:
+	if sim == null or cam_ctrl == null or cam_ctrl.camera == null or cam_ctrl.menu_orbit_active:
 		return
 
 	var cam := cam_ctrl.camera
