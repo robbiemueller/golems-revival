@@ -47,6 +47,12 @@ var _shadow_disc_mat: StandardMaterial3D
 var _gold_ring_mat: StandardMaterial3D
 var _target_ring_mat: StandardMaterial3D
 var _hover_ring_mat: StandardMaterial3D
+var _neutral_mat: StandardMaterial3D
+var _neutral_armor_mat: StandardMaterial3D
+var _neutral_ring_mat: StandardMaterial3D
+var _elite_mat: StandardMaterial3D
+var _elite_armor_mat: StandardMaterial3D
+var _elite_ring_mat: StandardMaterial3D
 var _debuff_mats: Dictionary = {}
 var _clock: float = 0.0
 
@@ -165,6 +171,52 @@ func _init_shared_resources() -> void:
 		ring_m.albedo_color.a = 0.28
 		_team_ring_mats.append(ring_m)
 
+	var neu_col := Color("#f59e0b")
+	_neutral_mat = StandardMaterial3D.new()
+	_neutral_mat.albedo_color = neu_col
+	_neutral_mat.emission_enabled = true
+	_neutral_mat.emission = neu_col
+	_neutral_mat.emission_energy_multiplier = 1.65
+	_neutral_mat.roughness = 0.28
+
+	_neutral_armor_mat = StandardMaterial3D.new()
+	_neutral_armor_mat.albedo_color = Color("#5c4428")
+	_neutral_armor_mat.metallic = 0.28
+	_neutral_armor_mat.roughness = 0.48
+	_neutral_armor_mat.emission_enabled = true
+	_neutral_armor_mat.emission = neu_col
+	_neutral_armor_mat.emission_energy_multiplier = 0.24
+
+	_neutral_ring_mat = StandardMaterial3D.new()
+	_neutral_ring_mat.albedo_color = Color(neu_col.r, neu_col.g, neu_col.b, 0.34)
+	_neutral_ring_mat.emission_enabled = true
+	_neutral_ring_mat.emission = neu_col
+	_neutral_ring_mat.emission_energy_multiplier = 0.48
+	_neutral_ring_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+
+	var eli_col := Color("#e879f9")
+	_elite_mat = StandardMaterial3D.new()
+	_elite_mat.albedo_color = Color("#facc15")
+	_elite_mat.emission_enabled = true
+	_elite_mat.emission = eli_col
+	_elite_mat.emission_energy_multiplier = 2.2
+	_elite_mat.roughness = 0.22
+
+	_elite_armor_mat = StandardMaterial3D.new()
+	_elite_armor_mat.albedo_color = Color("#4a2559")
+	_elite_armor_mat.metallic = 0.48
+	_elite_armor_mat.roughness = 0.32
+	_elite_armor_mat.emission_enabled = true
+	_elite_armor_mat.emission = Color("#facc15")
+	_elite_armor_mat.emission_energy_multiplier = 0.42
+
+	_elite_ring_mat = StandardMaterial3D.new()
+	_elite_ring_mat.albedo_color = Color(eli_col.r, eli_col.g, eli_col.b, 0.44)
+	_elite_ring_mat.emission_enabled = true
+	_elite_ring_mat.emission = eli_col
+	_elite_ring_mat.emission_energy_multiplier = 0.85
+	_elite_ring_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+
 	_proj_mesh = SphereMesh.new()
 	_proj_mesh.radius = 0.24
 	_proj_mesh.height = 0.48
@@ -252,7 +304,10 @@ func _init_shared_resources() -> void:
 			probe_keys[str(sspec["model"])] = true
 	for hm_raw in RaceRegistry.HOMEWORLD_MAPS:
 		var hm: Dictionary = hm_raw
-		probe_keys["barricade_%s" % str(hm.get("id", ""))] = true
+		var hmid := str(hm.get("id", ""))
+		probe_keys["barricade_%s" % hmid] = true
+		probe_keys["creep_%s_small" % hmid] = true
+		probe_keys["creep_%s_elite" % hmid] = true
 	for key_raw in probe_keys.keys():
 		var mkey: String = str(key_raw)
 		var path := "res://assets/models/%s.glb" % mkey
@@ -383,6 +438,20 @@ func ingest_events(events: Array[Dictionary]) -> void:
 				_spawn_ring(ev["pos"], ev.get("color", Color("#34d399")), 0.4, 4.6, 0.48)
 			"chain_arc":
 				_spawn_beam(ev["from"], ev["to"], ev.get("color", Color("#38bdf8")))
+			"camp_cleared":
+				var cc_pos: Vector2 = ev.get("pos", Vector2.ZERO)
+				_spawn_ring(cc_pos, Color("#fbbf24"), 0.5, 6.2, 0.58)
+				_spawn_shards(cc_pos, Color("#fbbf24"), 10, 1.35)
+			"elite_spawned":
+				var es_pos: Vector2 = ev.get("pos", Vector2.ZERO)
+				_spawn_ring(es_pos, Color("#e879f9"), 1.0, 9.5, 0.85)
+				_spawn_ring(es_pos, Color("#facc15"), 0.6, 6.4, 0.65)
+				_spawn_shards(es_pos, Color("#e879f9"), 14, 1.5)
+			"elite_slain":
+				var ek_pos: Vector2 = ev.get("pos", Vector2.ZERO)
+				_spawn_ring(ek_pos, Color("#facc15"), 0.8, 11.5, 0.90)
+				_spawn_ring(ek_pos, Color("#e879f9"), 0.5, 8.2, 0.72)
+				_spawn_shards(ek_pos, Color("#facc15"), 18, 1.85)
 
 func _race_fx_color(race_id: String, fallback: Color) -> Color:
 	match race_id:
@@ -594,8 +663,8 @@ func sync_visuals(sim: GolemSim, alpha: float, dt: float, selected_ids: Dictiona
 		if _unit_nodes.has(u.id):
 			rec = _unit_nodes[u.id]
 		else:
-			var pl := sim.players[u.owner]
-			rec = _create_unit_node(u, pl.hero_skin if u.is_hero else "monolith", pl.race_id)
+			var pl := sim.players[u.owner] if (u.owner >= 0 and u.owner < sim.players.size()) else null
+			rec = _create_unit_node(u, pl.hero_skin if (u.is_hero and pl != null) else "monolith", pl.race_id if pl != null else "neutral")
 			_unit_nodes[u.id] = rec
 
 		var root: Node3D = rec["root"]
@@ -875,7 +944,7 @@ func sync_visuals(sim: GolemSim, alpha: float, dt: float, selected_ids: Dictiona
 		else:
 			pnode = MeshInstance3D.new()
 			pnode.mesh = _proj_lance_mesh if pr.style == "bolt" else (_proj_orb_mesh if pr.style == "plasma" else _proj_mesh)
-			pnode.material_override = _team_mats[pr.owner]
+			pnode.material_override = _team_mats[pr.owner] if (pr.owner >= 0 and pr.owner < _team_mats.size()) else _elite_mat
 			pnode.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 			if pr.style == "ember":
 				pnode.scale = Vector3(2.0, 2.0, 2.0)
@@ -1051,8 +1120,12 @@ func _create_unit_node(u: GolemSim.UnitData, skin_id: String = "monolith", race_
 	var body := Node3D.new()
 	root.add_child(body)
 
-	var team_mat := _team_mats[u.owner]
-	var armor_mat := _team_armor_mats[u.owner]
+	var is_neutral := u.is_neutral or u.owner < 0 or u.owner >= _team_mats.size()
+	var team_mat := _elite_mat if u.is_elite else (_neutral_mat if is_neutral else _team_mats[u.owner])
+	var armor_mat := _elite_armor_mat if u.is_elite else (_neutral_armor_mat if is_neutral else _team_armor_mats[u.owner])
+	var ring_mat := _elite_ring_mat if u.is_elite else (_neutral_ring_mat if is_neutral else _team_ring_mats[u.owner])
+	var team_col: Color = Color("#e879f9") if u.is_elite else (Color("#f59e0b") if is_neutral else FactionData.PLAYER_COLORS[u.owner]["color"])
+	var recolor_owner := (-2 if u.is_elite else -1) if is_neutral else u.owner
 	var primary: MeshInstance3D = null
 	var base_mat: Material = armor_mat
 	var crystal: Node3D = null
@@ -1077,7 +1150,7 @@ func _create_unit_node(u: GolemSim.UnitData, skin_id: String = "monolith", race_
 
 		var team_ring := MeshInstance3D.new()
 		team_ring.mesh = _base_ring_mesh
-		team_ring.material_override = _team_ring_mats[u.owner]
+		team_ring.material_override = ring_mat
 		team_ring.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		var tr := maxf(0.82, u.radius * 1.02)
 		team_ring.scale = Vector3(tr, 0.20, tr)
@@ -1139,7 +1212,7 @@ func _create_unit_node(u: GolemSim.UnitData, skin_id: String = "monolith", race_
 			mkey = u.kind
 	if _custom_scenes.has(mkey):
 		var inst: Node3D = (_custom_scenes[mkey] as PackedScene).instantiate()
-		_apply_team_materials_recursive(inst, raw_key, u.owner, armor_mat, team_mat, FactionData.PLAYER_COLORS[u.owner]["color"], skin_id, u.is_hero or u.is_structure)
+		_apply_team_materials_recursive(inst, raw_key, recolor_owner, armor_mat, team_mat, team_col, skin_id, u.is_hero or u.is_structure or u.is_elite)
 		anim_player = _find_anim_player(inst)
 		if anim_player != null:
 			_strip_horizontal_root_motion(inst, anim_player, mkey)
@@ -1368,6 +1441,18 @@ func _create_unit_node(u: GolemSim.UnitData, skin_id: String = "monolith", race_
 				_add_box(body, Vector3(0.22, 1.28, 0.26), Vector3(0.42, 0.64, 0), _stone_dark_mat)
 				_add_box(body, Vector3(0.14, 0.16, 1.65), Vector3(-0.38, 1.56, 0.82), team_mat)
 				_add_box(body, Vector3(0.14, 0.16, 1.65), Vector3(0.38, 1.56, 0.82), team_mat)
+	if primary == null and body.get_child_count() == 0:
+		if u.kind == "creep_elite":
+			primary = _add_cyl(body, 0.95, 1.35, 3.2, 8, Vector3(0, 1.85, 0), armor_mat)
+			base_mat = armor_mat
+			_add_box(body, Vector3(2.8, 0.95, 1.35), Vector3(0, 3.1, 0), armor_mat)
+			_add_sphere(body, 0.72, Vector3(0, 4.15, 0.25), team_mat)
+			_add_torus(body, 1.15, 1.45, Vector3(0, 3.35, 0), _gold_mat)
+		else:
+			primary = _add_cyl(body, 0.55, 0.82, 1.75, 7, Vector3(0, 0.95, 0), armor_mat)
+			base_mat = armor_mat
+			_add_sphere(body, 0.48, Vector3(0, 2.05, 0.15), team_mat)
+			_add_box(body, Vector3(1.45, 0.42, 0.75), Vector3(0, 1.55, 0), _stone_dark_mat)
 
 	var evo_root: Node3D = null
 	var evo_auras: Node3D = null
@@ -1743,6 +1828,14 @@ func _compute_model_norm(inst: Node3D, mkey: String, u: GolemSim.UnitData, is_qu
 	var norm_sc := 1.0
 	if u.is_hero:
 		norm_sc = 5.4 / maxf(0.25, eff_sz.y)
+	elif u.kind == "creep_elite":
+		var e_span := maxf(eff_sz.y, maxf(eff_sz.x, eff_sz.z) * 0.78)
+		norm_sc = clampf(4.9 / maxf(0.3, e_span), 1.6, 5.2)
+	elif u.kind == "creep_small":
+		if maxf(eff_sz.x, eff_sz.z) > eff_sz.y * 1.35:
+			norm_sc = clampf(3.0 / maxf(0.2, maxf(eff_sz.x, eff_sz.z)), 1.0, 2.8)
+		else:
+			norm_sc = 2.45 / maxf(0.25, eff_sz.y)
 	elif u.kind == "core":
 		norm_sc = clampf(9.5 / maxf(0.5, eff_sz.y), 1.15, 1.65)
 	elif u.is_structure:
@@ -1856,8 +1949,8 @@ func _apply_team_materials_recursive(node: Node, kind: String, owner_id: int, ar
 						sm.set_shader_parameter("stone_tint", Vector3(stone_tint.r, stone_tint.g, stone_tint.b))
 						sm.set_shader_parameter("team_armor_color", armor_col)
 						sm.set_shader_parameter("team_glow_color", glow_col)
-						sm.set_shader_parameter("rim_strength", 0.62 if is_hero_mdl else 0.56)
-						sm.set_shader_parameter("is_hero_rim", 1.0 if is_hero_mdl else 0.0)
+						sm.set_shader_parameter("rim_strength", 0.62 if is_hero_mdl else (0.54 if owner_id == -2 else (0.35 if owner_id == -1 else 0.56)))
+						sm.set_shader_parameter("is_hero_rim", 1.0 if (is_hero_mdl or owner_id == -2) else 0.0)
 						_recolor_mat_cache[cache_key] = sm
 					mi.set_surface_override_material(s, sm)
 	for child in node.get_children():

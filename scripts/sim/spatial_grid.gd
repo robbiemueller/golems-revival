@@ -1,9 +1,9 @@
 class_name SpatialGrid
 extends RefCounted
 
-const CELL_SIZE := 4.0
-const HALF_WORLD := 108.0
-const GRID_DIM := 54 # covers [-108, +108] cleanly
+const CELL_SIZE := 6.0
+const HALF_WORLD := 216.0
+const GRID_DIM := 72 # covers [-216, +216] cleanly for 2.0x grand arenas
 
 var _buckets: Array = []
 
@@ -57,6 +57,8 @@ func find_nearest_enemy(center: Vector2, team: int, max_radius: float):
 			var bucket: Array = _buckets[row_off + cx]
 			for u in bucket:
 				if not u.alive or u.team == team:
+					continue
+				if u.is_neutral and not u.neutral_aggroed:
 					continue
 				var dist := maxf(0.0, u.pos.distance_to(center) - u.radius)
 				var sc := dist * dist

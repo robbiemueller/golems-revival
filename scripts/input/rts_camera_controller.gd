@@ -9,12 +9,13 @@ signal ground_ping(world_pos: Vector2, color: Color)
 signal ui_click
 signal command_click(is_attack: bool)
 signal escape_menu_requested
+signal critter_clicked(world_pos: Vector2)
 
 var camera: Camera3D
 var focus_pos: Vector2 = Vector2(0.0, 78.0)
 var zoom_height: float = 38.0
 const MIN_ZOOM := 18.0
-const MAX_ZOOM := 112.0
+const MAX_ZOOM := 165.0
 const PITCH_DEG := -54.0
 
 var selected_ids: Dictionary = {} # uid -> true
@@ -68,7 +69,7 @@ func _ready() -> void:
 	camera = Camera3D.new()
 	camera.fov = 34.0
 	camera.near = 0.5
-	camera.far = 520.0
+	camera.far = 780.0
 	add_child(camera)
 	_apply_camera_transform()
 
@@ -118,7 +119,7 @@ func set_mouse_confined(confined: bool) -> void:
 		Input.set_mouse_mode(Input.MOUSE_MODE_VISIBLE)
 
 func focus_world(pos: Vector2) -> void:
-	focus_pos = pos.clamp(Vector2(-94.0, -94.0), Vector2(94.0, 94.0))
+	focus_pos = pos.clamp(Vector2(-186.0, -186.0), Vector2(186.0, 186.0))
 	_apply_camera_transform()
 
 func focus_own_base() -> void:
@@ -306,7 +307,7 @@ func _process(delta: float) -> void:
 		var spd_mult := profile.edge_scroll_speed if profile != null else 1.0
 		var spd := zoom_height * 1.18 * spd_mult * delta
 		focus_pos += pan.normalized() * spd
-		focus_pos = focus_pos.clamp(Vector2(-94.0, -94.0), Vector2(94.0, 94.0))
+		focus_pos = focus_pos.clamp(Vector2(-186.0, -186.0), Vector2(186.0, 186.0))
 		_apply_camera_transform()
 	elif _shake_time > 0.0:
 		_apply_camera_transform()
@@ -406,7 +407,7 @@ func _unhandled_input(event: InputEvent) -> void:
 		if is_middle_panning:
 			var scale := zoom_height * 0.0018
 			focus_pos -= Vector2(mm.relative.x, mm.relative.y) * scale
-			focus_pos = focus_pos.clamp(Vector2(-94.0, -94.0), Vector2(94.0, 94.0))
+			focus_pos = focus_pos.clamp(Vector2(-186.0, -186.0), Vector2(186.0, 186.0))
 			_apply_camera_transform()
 		if is_dragging_box:
 			drag_end = mm.position
@@ -563,6 +564,8 @@ func _finish_box_select(shift: bool, ctrl: bool = false) -> void:
 			_last_click_time = now
 		active_subgroup_kind = ""
 		selection_changed.emit()
+		if picked == null and not shift and not ctrl:
+			critter_clicked.emit(screen_to_ground(drag_end))
 		return
 
 	var found_units: Array[int] = []

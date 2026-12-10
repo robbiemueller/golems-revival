@@ -85,6 +85,20 @@ const UNIT_ARCHETYPES := {
 		"splash": 0.0, "batch": 2, "interval": 5.3,
 		"proj_style": "bolt", "proj_speed": 36.0, "structure": false, "is_hero": false, "kill_val": 1,
 	},
+	"creep_small": {
+		"name": "Wilds Guardian", "short": "Guardian", "rps_role": "vanguard",
+		"hp": 210.0, "shield": 40.0, "dmg": 19.0, "armor": 2.0,
+		"range": 1.8, "cd": 1.05, "speed": 6.4, "radius": 0.95,
+		"splash": 0.0, "batch": 0, "interval": 0.0,
+		"proj_style": "", "proj_speed": 0.0, "structure": false, "is_hero": false, "kill_val": 1,
+	},
+	"creep_elite": {
+		"name": "Elite Relic Guardian", "short": "Elite", "rps_role": "hero",
+		"hp": 1650.0, "shield": 450.0, "dmg": 58.0, "armor": 6.0,
+		"range": 2.6, "cd": 1.12, "speed": 6.0, "radius": 1.75,
+		"splash": 2.4, "batch": 0, "interval": 0.0,
+		"proj_style": "", "proj_speed": 0.0, "structure": false, "is_hero": false, "kill_val": 8,
+	},
 }
 
 static func get_rps_multiplier(attacker_role: String, target_role: String) -> float:

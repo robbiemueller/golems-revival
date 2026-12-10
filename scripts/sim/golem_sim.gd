@@ -4,6 +4,7 @@ extends RefCounted
 const SIM_HZ := 20.0
 const SIM_DT := 1.0 / SIM_HZ
 const MAX_UNITS_PER_PLAYER := 110
+const NEUTRAL_TEAM := 99
 
 const PERSONALITIES := [
 	"tactician", "center_lord", "rusher", "tactician",
@@ -115,7 +116,25 @@ class UnitData:
 	var sear_timer: float = 0.0
 	var shred_timer: float = 0.0
 	var deity_pulse_timer: float = 4.5
+	var is_neutral: bool = false
+	var is_elite: bool = false
+	var neutral_camp_id: int = -1
+	var neutral_aggroed: bool = false
+	var home_pos: Vector2 = Vector2.ZERO
 	var alive: bool = true
+
+class CreepCampData:
+	var id: int
+	var site_id: int
+	var pos: Vector2
+	var tier: String = "small" # small, medium, elite
+	var site_type: String = "wilds" # wilds, elite
+	var active: bool = false
+	var aggroed: bool = false
+	var leash_radius: float = 22.0
+	var idle_timer: float = 0.0
+	var respawn_timer: float = 0.0
+	var creep_ids: Array[int] = []
 
 class ProjectileData:
 	var id: int
@@ -243,10 +262,15 @@ var center_bonus_timer: float = 14.0
 var players: Array[PlayerData] = []
 var units: Array[UnitData] = []
 var barricades: Array[BarricadeData] = []
+var creep_camps: Array[CreepCampData] = []
 var projectiles: Array[ProjectileData] = []
 
 var _unit_by_id: Dictionary = {}
 var _barricade_by_id: Dictionary = {}
+var _camp_by_id: Dictionary = {}
+var _wilds_spawn_timer: float = 28.0
+var _elite_spawn_timer: float = 55.0
+var _initial_camps_spawned: bool = false
 var _next_id: int = 1
 var _cmd_queue: Array[Dictionary] = []
 var _events: Array[Dictionary] = []
@@ -301,6 +325,7 @@ func _init(config: Dictionary = {}) -> void:
 	grid = SpatialGrid.new()
 	_init_players()
 	_init_barricades()
+	_init_creep_camps()
 
 func _team_for_slot(slot: int) -> int:
 	if mode == "4v4":
@@ -633,25 +658,27 @@ func step() -> void:
 			u.sear_timer = maxf(0.0, u.sear_timer - SIM_DT)
 		if u.shred_timer > 0.0:
 			u.shred_timer = maxf(0.0, u.shred_timer - SIM_DT)
+		var has_owner := (u.owner >= 0 and u.owner < players.size())
 		if u.max_shield > 0.0 and u.shield < u.max_shield:
 			if sudden_death_active and u.kind == "core":
 				u.shield = maxf(0.0, u.shield - 25.0 * SIM_DT)
 			elif u.shield_regen_delay > 0.0:
 				u.shield_regen_delay -= SIM_DT
 			else:
-				var regen_rate := 0.075 if players[u.owner].trait_id == "arcane_aegis" else 0.05
+				var regen_rate := 0.075 if (has_owner and players[u.owner].trait_id == "arcane_aegis") else 0.05
 				u.shield = minf(u.max_shield, u.shield + u.max_shield * regen_rate * SIM_DT)
 		elif u.shield_regen_delay > 0.0:
 			u.shield_regen_delay -= SIM_DT
-		if not u.is_structure and players[u.owner].trait_id == "verdant_overgrowth" and u.shield_regen_delay <= 0.0 and u.hp < u.max_hp:
+		if not u.is_structure and has_owner and players[u.owner].trait_id == "verdant_overgrowth" and u.shield_regen_delay <= 0.0 and u.hp < u.max_hp:
 			var regen_mult := 0.55 if u.sear_timer > 0.0 else 1.0
 			u.hp = minf(u.max_hp, u.hp + u.max_hp * 0.025 * regen_mult * SIM_DT)
 		grid.insert(u)
-		if not u.is_structure and not u.is_hero:
+		if not u.is_structure and not u.is_hero and has_owner:
 			players[u.owner].unit_count += 1
 
 	_apply_hero_auras_and_pulses()
 	_update_spawners()
+	_update_creep_camps()
 	_update_center()
 	_update_units()
 	_update_projectiles()
@@ -989,7 +1016,7 @@ func _update_center() -> void:
 	var teams := {}
 	for u_raw in _scratch_neighbors:
 		var u: UnitData = u_raw
-		if u.is_structure:
+		if u.is_structure or u.is_neutral:
 			continue
 		if not teams.has(u.team):
 			teams[u.team] = u.owner
@@ -1036,7 +1063,7 @@ func _update_center() -> void:
 				u.target_pos = owner_p.rally_pos
 
 func _update_units() -> void:
-	const AGGRO_RANGE := 15.0
+	const AGGRO_RANGE := 18.0
 	for u in units:
 		if not u.alive:
 			continue
@@ -1079,10 +1106,11 @@ func _update_units() -> void:
 				if u.order == "attack_unit":
 					if not _pop_next_order(u):
 						u.order = "idle"
-				var search_r := u.attack_range + 1.0 if (u.is_structure or u.order == "hold") else maxf(AGGRO_RANGE, u.attack_range + 2.5)
-				target = grid.find_nearest_enemy(u.pos, u.team, search_r)
-				if target:
-					u.target_id = target.id
+				if not u.is_neutral or u.neutral_aggroed:
+					var search_r := u.attack_range + 1.0 if (u.is_structure or u.order == "hold") else (16.0 if u.is_neutral else maxf(AGGRO_RANGE, u.attack_range + 2.5))
+					target = grid.find_nearest_enemy(u.pos, u.team, search_r)
+					if target:
+						u.target_id = target.id
 
 			if target != null:
 				var delta := target.pos - u.pos
@@ -1229,7 +1257,10 @@ func _update_units() -> void:
 			u.vel = Vector2.ZERO
 
 func _perform_attack(attacker: UnitData, target: UnitData) -> void:
-	var owner_p := players[attacker.owner]
+	var has_owner := (attacker.owner >= 0 and attacker.owner < players.size())
+	var owner_p: PlayerData = players[attacker.owner] if has_owner else null
+	var atk_col: Color = owner_p.color if owner_p != null else (Color("#e879f9") if attacker.is_elite else Color("#f59e0b"))
+	var atk_race: String = owner_p.race_id if owner_p != null else map_id
 	var arch: Dictionary = FactionData.UNIT_ARCHETYPES[attacker.kind]
 	var proj_style: String = arch["proj_style"]
 	var dmg := attacker.damage
@@ -1238,7 +1269,7 @@ func _perform_attack(attacker: UnitData, target: UnitData) -> void:
 	var eff_splash := attacker.splash
 	var passive_triggered := ""
 	var is_hero_slam := false
-	if attacker.is_hero:
+	if attacker.is_hero and owner_p != null:
 		attacker.hit_counter += 1
 		var hb := owner_p.hero_build
 		var d_passive := str(RaceRegistry.get_race(owner_p.race_id).get("deity_passive_id", ""))
@@ -1283,13 +1314,13 @@ func _perform_attack(attacker: UnitData, target: UnitData) -> void:
 
 	_events.append({
 		"type": "attack_fx", "pos": attacker.pos, "target_pos": target.pos,
-		"facing": attacker.facing, "color": owner_p.color,
-		"race_id": owner_p.race_id, "slot": attacker.kind,
+		"facing": attacker.facing, "color": atk_col,
+		"race_id": atk_race, "slot": attacker.kind,
 		"is_hero": attacker.is_hero, "is_ranged": proj_style != "",
 		"style": proj_style, "splash": eff_splash, "passive_id": passive_triggered,
 		"hero_slam": is_hero_slam,
 	})
-	if is_hero_slam:
+	if is_hero_slam and owner_p != null:
 		_events.append({
 			"type": "hero_slam", "pos": target.pos, "player_id": owner_p.id,
 			"color": owner_p.color, "radius": eff_splash,
@@ -1310,9 +1341,9 @@ func _perform_attack(attacker: UnitData, target: UnitData) -> void:
 		proj.speed = float(arch["proj_speed"]) if float(arch["proj_speed"]) > 0.0 else 26.0
 		proj.damage = dmg
 		proj.splash = eff_splash
-		proj.color = owner_p.color
+		proj.color = atk_col
 		proj.style = proj_style
-		proj.race_id = owner_p.race_id
+		proj.race_id = atk_race
 		projectiles.append(proj)
 	else:
 		var rps_mult := FactionData.get_rps_multiplier(attacker.rps_role, target.rps_role)
@@ -1327,13 +1358,13 @@ func _perform_attack(attacker: UnitData, target: UnitData) -> void:
 				_apply_damage(v, dmg * mult * rm, owner_p, attacker)
 		else:
 			_apply_damage(target, dmg * rps_mult, owner_p, attacker)
-			if rps_mult > 1.05 and (owner_p.id == human_slot or target.is_hero):
+			if rps_mult > 1.05 and owner_p != null and (owner_p.id == human_slot or target.is_hero):
 				_events.append({
 					"type": "counter_hit", "pos": target.pos,
 					"owner": owner_p.id, "color": owner_p.color,
 				})
 		_events.append({
-			"type": "hit", "pos": target.pos, "color": owner_p.color,
+			"type": "hit", "pos": target.pos, "color": atk_col,
 			"radius": maxf(0.6, eff_splash),
 			"style": "blast" if eff_splash >= 1.8 else "spark",
 		})
@@ -1380,8 +1411,8 @@ func _update_projectiles() -> void:
 		if dist <= step_d + 0.35:
 			p.pos = p.target_pos
 			p.alive = false
-			var owner_p := players[p.owner]
-			var hero_src := get_unit(owner_p.hero_id) if p.from_hero else null
+			var owner_p: PlayerData = players[p.owner] if (p.owner >= 0 and p.owner < players.size()) else null
+			var hero_src := get_unit(owner_p.hero_id) if (p.from_hero and owner_p != null) else null
 			if p.splash > 0.0:
 				grid.query_radius(p.pos, p.splash, _scratch_neighbors)
 				for v_raw in _scratch_neighbors:
@@ -1399,7 +1430,7 @@ func _update_projectiles() -> void:
 			elif t_unit and t_unit.alive:
 				var rm := FactionData.get_rps_multiplier(p.attacker_role, t_unit.rps_role)
 				_apply_damage(t_unit, p.damage * rm, owner_p, hero_src)
-				if rm > 1.05 and (owner_p.id == human_slot or t_unit.is_hero):
+				if rm > 1.05 and owner_p != null and (owner_p.id == human_slot or t_unit.is_hero):
 					_events.append({
 						"type": "counter_hit", "pos": t_unit.pos,
 						"owner": owner_p.id, "color": owner_p.color,
@@ -1415,25 +1446,29 @@ func _apply_damage(victim: UnitData, raw_dmg: float, attacker: PlayerData, attac
 	if not victim.alive:
 		return
 	var eff_raw := raw_dmg
-	# Racial Trait Soft Counters
-	if attacker.trait_id == "fortified_ordnance" and (victim.is_structure or victim.rps_role == "vanguard"):
-		eff_raw *= 1.18
-	elif attacker.trait_id == "magma_sunder":
-		if victim.shield > 0.0:
-			eff_raw *= 1.35
-		victim.shred_timer = 3.0
-	elif attacker.trait_id == "solar_radiance":
-		victim.sear_timer = 3.0
-	elif attacker.trait_id == "permafrost_hull" or attacker.trait_id == "tidal_undertow":
-		victim.slow_timer = 2.2
+	if attacker != null:
+		# Racial Trait Soft Counters
+		if attacker.trait_id == "fortified_ordnance" and (victim.is_structure or victim.rps_role == "vanguard"):
+			eff_raw *= 1.18
+		elif attacker.trait_id == "magma_sunder":
+			if victim.shield > 0.0:
+				eff_raw *= 1.35
+			victim.shred_timer = 3.0
+		elif attacker.trait_id == "solar_radiance":
+			victim.sear_timer = 3.0
+		elif attacker.trait_id == "permafrost_hull" or attacker.trait_id == "tidal_undertow":
+			victim.slow_timer = 2.2
 
 	var armor_pen := 2.0 if victim.shred_timer > 0.0 else 0.0
 	var eff_armor := maxf(0.0, victim.armor + victim.aura_armor_buff - armor_pen)
 	var dmg := maxf(2.0, eff_raw - eff_armor)
-	attacker.damage_dealt += dmg
+	if attacker != null:
+		attacker.damage_dealt += dmg
 	victim.flash_timer = 0.14
 	victim.shield_regen_delay = 4.5
-	if (victim.is_structure or victim.is_hero) and tick - int(_last_alert_tick.get(victim.owner, -999)) >= 60:
+	if victim.is_neutral and victim.neutral_camp_id >= 0 and attacker_unit != null:
+		_aggro_camp(victim.neutral_camp_id, attacker_unit)
+	if (victim.is_structure or victim.is_hero) and victim.owner >= 0 and tick - int(_last_alert_tick.get(victim.owner, -999)) >= 60:
 		_last_alert_tick[victim.owner] = tick
 		_events.append({
 			"type": "under_attack", "player_id": victim.owner,
@@ -1442,7 +1477,7 @@ func _apply_damage(victim: UnitData, raw_dmg: float, attacker: PlayerData, attac
 
 	# Hero Lifesteal + Nocthral Brood Predatory Frenzy / Blood-Hunt Lifesteal
 	var heal_cut := 0.55 if (attacker_unit != null and attacker_unit.sear_timer > 0.0) else 1.0
-	if attacker_unit != null and attacker_unit.alive:
+	if attacker_unit != null and attacker_unit.alive and attacker != null:
 		if attacker_unit.is_hero:
 			var ls := attacker.hero_build.lifesteal
 			if str(RaceRegistry.get_race(attacker.race_id).get("deity_passive_id", "")) == "blood_hunt":
@@ -1453,7 +1488,7 @@ func _apply_damage(victim: UnitData, raw_dmg: float, attacker: PlayerData, attac
 			attacker_unit.hp = minf(attacker_unit.max_hp, attacker_unit.hp + dmg * 0.16 * heal_cut)
 
 	# Hero Thorns Reflect proc
-	if victim.is_hero and attacker_unit != null and attacker_unit.alive and not attacker_unit.is_structure:
+	if victim.is_hero and victim.owner >= 0 and attacker_unit != null and attacker_unit.alive and not attacker_unit.is_structure:
 		var vp := players[victim.owner]
 		if vp.hero_build.thorns > 0.0:
 			var ref_dmg := dmg * vp.hero_build.thorns
@@ -1475,6 +1510,39 @@ func _apply_damage(victim: UnitData, raw_dmg: float, attacker: PlayerData, attac
 		_on_unit_killed(victim, attacker)
 
 func _on_unit_killed(victim: UnitData, killer: PlayerData) -> void:
+	if victim.is_neutral:
+		var ncol := Color("#e879f9") if victim.is_elite else Color("#f59e0b")
+		_events.append({
+			"type": "unit_died", "unit_id": victim.id, "pos": victim.pos, "color": ncol,
+			"radius": victim.radius, "is_structure": false, "is_hero": victim.is_elite,
+			"race_id": map_id, "kind": victim.kind, "model_key": victim.model_key, "facing": victim.facing,
+		})
+		if killer != null:
+			killer.kills += victim.kill_val
+			var ness := float(victim.kill_val * 12)
+			killer.essence += ness
+			killer.essence_earned += ness
+			for i in range(FactionData.TIER_LADDER.size() - 1, -1, -1):
+				var ts: Dictionary = FactionData.TIER_LADDER[i]
+				if killer.kills >= int(ts["kills"]):
+					var new_t: int = ts["tier"]
+					if new_t > killer.tier:
+						killer.tier = new_t
+						_reapply_upgrades(killer)
+					break
+		var camp: CreepCampData = _camp_by_id.get(victim.neutral_camp_id, null)
+		if camp != null and camp.active:
+			camp.creep_ids.erase(victim.id)
+			var any_alive := false
+			for cid in camp.creep_ids:
+				var cu := get_unit(cid)
+				if cu != null and cu.alive:
+					any_alive = true
+					break
+			if not any_alive:
+				_on_camp_cleared(camp, killer)
+		return
+
 	var vp := players[victim.owner]
 	vp.deaths += 1
 	_events.append({
@@ -1493,6 +1561,13 @@ func _on_unit_killed(victim: UnitData, killer: PlayerData) -> void:
 				if e.team != vp.team:
 					_apply_damage(e, vp.hero_build.martyr_dmg, vp)
 			_events.append({"type": "hit", "pos": victim.pos, "color": Color("#fb923c"), "radius": 3.2, "style": "blast"})
+
+	if killer == null:
+		if victim.is_hero:
+			vp.hero_id = -1
+			vp.hero_respawn_timer = minf(45.0, 15.0 + floorf(elapsed_seconds / 90.0) * 5.0)
+			_events.append({"type": "hero_slain", "victim_id": vp.id, "killer_id": -1, "respawn": vp.hero_respawn_timer, "pos": victim.pos})
+		return
 
 	killer.kills += victim.kill_val
 	var ess_gain := float(victim.kill_val * 10)
@@ -1792,7 +1867,230 @@ func compute_state_hash() -> int:
 	for b in barricades:
 		h = (h * 1664525 + b.id * 17 + (1 if b.alive else 0)) & 0x7FFFFFFF
 		h = (h * 1664525 + int(roundf(b.hp))) & 0x7FFFFFFF
+	for c in creep_camps:
+		h = (h * 1664525 + c.id * 23 + (1 if c.active else 0)) & 0x7FFFFFFF
 	return h
+
+func _init_creep_camps() -> void:
+	creep_camps.clear()
+	_camp_by_id.clear()
+	for site in map.creep_sites:
+		var c := CreepCampData.new()
+		c.id = creep_camps.size() + 1
+		c.site_id = int(site["id"])
+		c.pos = site["pos"]
+		c.site_type = str(site["tier"])
+		c.tier = "elite" if c.site_type == "elite" else "small"
+		c.leash_radius = 26.0 if c.site_type == "elite" else 22.0
+		c.active = false
+		c.aggroed = false
+		creep_camps.append(c)
+		_camp_by_id[c.id] = c
+
+func _spawn_neutral_creep(camp: CreepCampData, kind: String, pos: Vector2, stat_scale: float = 1.0) -> UnitData:
+	var arch: Dictionary = FactionData.UNIT_ARCHETYPES[kind]
+	var u := UnitData.new()
+	u.id = _next_id
+	_next_id += 1
+	u.owner = -1
+	u.team = NEUTRAL_TEAM
+	u.kind = kind
+	u.race_id = map_id
+	var is_el := (kind == "creep_elite")
+	u.model_key = "creep_%s_%s" % [map_id, "elite" if is_el else "small"]
+	u.rps_role = str(arch.get("rps_role", ""))
+	u.tier = 3 if is_el else (2 if stat_scale > 1.1 else 1)
+	u.pos = map.push_out_of_obstacles(pos, float(arch["radius"]), barricades)
+	u.prev_pos = u.pos
+	u.home_pos = u.pos
+	u.facing = atan2(-camp.pos.x, -camp.pos.y)
+	u.radius = float(arch["radius"])
+	u.max_hp = roundf(float(arch["hp"]) * stat_scale)
+	u.hp = u.max_hp
+	u.max_shield = roundf(float(arch["shield"]) * stat_scale)
+	u.shield = u.max_shield
+	u.damage = roundf(float(arch["dmg"]) * stat_scale)
+	u.armor = float(arch["armor"])
+	u.attack_range = float(arch["range"])
+	u.attack_cd = float(arch["cd"])
+	u.move_speed = float(arch["speed"])
+	u.splash = float(arch["splash"])
+	u.is_structure = false
+	u.is_hero = false
+	u.is_neutral = true
+	u.is_elite = is_el
+	u.neutral_camp_id = camp.id
+	u.neutral_aggroed = false
+	u.kill_val = int(arch["kill_val"])
+	units.append(u)
+	_unit_by_id[u.id] = u
+	return u
+
+func _spawn_camp_units(camp: CreepCampData, camp_tier: String) -> void:
+	camp.creep_ids.clear()
+	camp.tier = camp_tier
+	camp.active = true
+	camp.aggroed = false
+	camp.idle_timer = 0.0
+	if camp_tier == "elite":
+		var boss := _spawn_neutral_creep(camp, "creep_elite", camp.pos, 1.0 + floorf(elapsed_seconds / 180.0) * 0.25)
+		camp.creep_ids.append(boss.id)
+		for side: float in [-1.0, 1.0]:
+			var esc := _spawn_neutral_creep(camp, "creep_small", camp.pos + Vector2(3.4 * side, 2.2), 1.25)
+			camp.creep_ids.append(esc.id)
+		_events.append({
+			"type": "elite_spawned", "pos": camp.pos, "camp_id": camp.id,
+		})
+		_events.append({
+			"type": "announcer", "clip": "center_captured", "player_id": -1,
+			"headline": "ELITE RELIC GUARDIAN!",
+			"subtext": "Mid-Ring Guardian awakened • Slay it for an instant Hero Relic!",
+			"priority": 68,
+		})
+	else:
+		var cnt := 4 if camp_tier == "medium" else 3
+		var sc := (1.30 if camp_tier == "medium" else 1.0) + floorf(elapsed_seconds / 240.0) * 0.18
+		for k in range(cnt):
+			var ang := float(k) * (TAU / float(cnt))
+			var off := Vector2(cos(ang), sin(ang)) * 2.8
+			var cr := _spawn_neutral_creep(camp, "creep_small", camp.pos + off, sc)
+			camp.creep_ids.append(cr.id)
+
+func _aggro_camp(camp_id: int, attacker_unit: UnitData) -> void:
+	var camp: CreepCampData = _camp_by_id.get(camp_id, null)
+	if camp == null or not camp.active:
+		return
+	camp.aggroed = true
+	camp.idle_timer = 0.0
+	for cid in camp.creep_ids:
+		var cu := get_unit(cid)
+		if cu != null and cu.alive:
+			cu.neutral_aggroed = true
+			if cu.target_id < 0 and attacker_unit != null and attacker_unit.alive and attacker_unit.team != NEUTRAL_TEAM:
+				cu.target_id = attacker_unit.id
+
+func _on_camp_cleared(camp: CreepCampData, killer: PlayerData) -> void:
+	camp.active = false
+	camp.aggroed = false
+	camp.idle_timer = 0.0
+	camp.creep_ids.clear()
+	if killer == null or not killer.alive:
+		return
+	var is_el := (camp.tier == "elite")
+	var ess_bounty := 260.0 if is_el else (155.0 if camp.tier == "medium" else 95.0)
+	killer.essence += ess_bounty
+	killer.essence_earned += ess_bounty
+	killer.kills += (10 if is_el else (5 if camp.tier == "medium" else 3))
+
+	if is_el:
+		var cards := AscensionCards.roll_four_cards(rng, maxi(1, draft_round + 1), _get_player_luck(killer))
+		if not cards.is_empty():
+			var bonus_card: Dictionary = cards[0]
+			killer.hero_build.apply_card(bonus_card)
+			_sync_hero_stats(killer, true)
+			_events.append({
+				"type": "elite_slain", "pos": camp.pos, "player_id": killer.id,
+				"color": killer.color, "card_name": str(bonus_card["name"]),
+			})
+			_events.append({
+				"type": "announcer", "clip": "deity_ascension", "player_id": killer.id,
+				"headline": "ELITE RELIC CLAIMED!",
+				"subtext": "%s claimed +%d Essence & %s" % [killer.name, int(ess_bounty), str(bonus_card["name"])],
+				"priority": 72,
+			})
+	else:
+		var hp_g := 60.0 if camp.tier == "medium" else 35.0
+		var dmg_g := 7.0 if camp.tier == "medium" else 4.0
+		killer.hero_build.max_hp_bonus += hp_g
+		killer.hero_build.damage_bonus += dmg_g
+		_sync_hero_stats(killer, true)
+		_events.append({
+			"type": "camp_cleared", "pos": camp.pos, "player_id": killer.id,
+			"color": killer.color, "essence": int(ess_bounty), "tier": camp.tier,
+		})
+
+func _update_creep_camps() -> void:
+	if not battle_started:
+		return
+	if not _initial_camps_spawned:
+		_initial_camps_spawned = true
+		var wilds_list: Array[CreepCampData] = []
+		for c in creep_camps:
+			if c.site_type == "wilds":
+				wilds_list.append(c)
+		# Shuffle deterministically and populate 4 random starting Wilds camps
+		for idx in range(wilds_list.size() - 1, 0, -1):
+			var sw := rng.randi_range(0, idx)
+			var tmp := wilds_list[idx]
+			wilds_list[idx] = wilds_list[sw]
+			wilds_list[sw] = tmp
+		for k in range(mini(4, wilds_list.size())):
+			_spawn_camp_units(wilds_list[k], "medium" if k == 0 else "small")
+
+	var active_wilds := 0
+	var active_elite := 0
+	var free_wilds: Array[CreepCampData] = []
+	var free_elite: Array[CreepCampData] = []
+	for c in creep_camps:
+		if c.site_type == "elite":
+			if c.active:
+				active_elite += 1
+			else:
+				free_elite.append(c)
+		else:
+			if c.active:
+				active_wilds += 1
+			else:
+				free_wilds.append(c)
+
+		if c.active and c.aggroed:
+			var max_dist := 0.0
+			for cid in c.creep_ids:
+				var cu := get_unit(cid)
+				if cu != null and cu.alive:
+					max_dist = maxf(max_dist, cu.pos.distance_to(c.pos))
+			grid.query_radius(c.pos, c.leash_radius, _scratch_neighbors)
+			var hostiles_near := false
+			for nu_raw in _scratch_neighbors:
+				var nu: UnitData = nu_raw
+				if nu.alive and not nu.is_neutral and not nu.is_structure:
+					hostiles_near = true
+					break
+			if not hostiles_near:
+				c.idle_timer += SIM_DT
+			else:
+				c.idle_timer = 0.0
+			if max_dist > c.leash_radius or c.idle_timer >= 3.2:
+				c.aggroed = false
+				c.idle_timer = 0.0
+				for cid in c.creep_ids:
+					var cu := get_unit(cid)
+					if cu != null and cu.alive:
+						cu.neutral_aggroed = false
+						cu.target_id = -1
+						cu.order = "move"
+						cu.target_pos = cu.home_pos
+		elif c.active and not c.aggroed:
+			for cid in c.creep_ids:
+				var cu := get_unit(cid)
+				if cu != null and cu.alive and cu.hp < cu.max_hp:
+					cu.hp = minf(cu.max_hp, cu.hp + cu.max_hp * 0.16 * SIM_DT)
+					cu.shield = minf(cu.max_shield, cu.shield + cu.max_shield * 0.16 * SIM_DT)
+
+	_wilds_spawn_timer -= SIM_DT
+	if _wilds_spawn_timer <= 0.0:
+		_wilds_spawn_timer = rng.randf_range(28.0, 38.0)
+		if active_wilds < 6 and not free_wilds.is_empty():
+			var pick := free_wilds[rng.randi_range(0, free_wilds.size() - 1)]
+			var tier_roll := "medium" if (elapsed_seconds >= 90.0 and rng.randf() < 0.45) else "small"
+			_spawn_camp_units(pick, tier_roll)
+
+	_elite_spawn_timer -= SIM_DT
+	if _elite_spawn_timer <= 0.0:
+		_elite_spawn_timer = 75.0
+		if active_elite == 0 and not free_elite.is_empty():
+			var epick := free_elite[rng.randi_range(0, free_elite.size() - 1)]
+			_spawn_camp_units(epick, "elite")
 
 func _init_barricades() -> void:
 	barricades.clear()

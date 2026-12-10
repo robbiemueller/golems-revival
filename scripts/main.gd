@@ -68,6 +68,16 @@ func _ready() -> void:
 	cam_ctrl.ui_click.connect(func(): sound.play_ui_click())
 	cam_ctrl.command_click.connect(func(is_atk: bool): sound.play_command_click(is_atk))
 	cam_ctrl.escape_menu_requested.connect(func(): hud.toggle_pause_menu())
+	cam_ctrl.critter_clicked.connect(func(wpos: Vector2):
+		if _paused or sim == null:
+			return
+		var res: Dictionary = arena_world.try_click_critter(wpos)
+		if bool(res.get("popped", false)):
+			var cpos: Vector2 = res.get("pos", wpos)
+			unit_visuals.add_ground_ping(cpos, Color("#fde047"))
+			world_overlay.ingest_events([{"type": "camp_cleared", "pos": cpos, "text": "CRITTER POP!"}])
+			sound.play_ui_click()
+	)
 	sound.banner_requested.connect(func(h: String, s: String): hud.show_banner(h, s))
 
 	hud.start_match_requested.connect(_start_match)

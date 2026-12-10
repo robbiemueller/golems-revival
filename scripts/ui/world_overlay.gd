@@ -38,6 +38,14 @@ func ingest_events(events: Array[Dictionary]) -> void:
 				_add_callout(ev.get("pos", Vector2.ZERO), "DEITY REVIVED!", Color("#facc15"), 1.2, 13)
 			"center_captured":
 				_add_callout(Vector2.ZERO, "CITADEL CAPTURED!", Color("#facc15"), 1.35, 14)
+			"camp_cleared":
+				var c_ess := int(ev.get("essence", 0))
+				_add_callout(ev.get("pos", Vector2.ZERO), str(ev.get("text", "+%d ESSENCE • CAMP" % c_ess)), Color("#fbbf24"), 1.25, 12)
+			"elite_spawned":
+				_add_callout(ev.get("pos", Vector2.ZERO), "ELITE GUARDIAN AWAKENED!", Color("#e879f9"), 1.65, 14)
+			"elite_slain":
+				var e_ess := int(ev.get("essence", 260))
+				_add_callout(ev.get("pos", Vector2.ZERO), "RELIC GUARDIAN SLAIN! +%d" % e_ess, Color("#facc15"), 1.65, 14)
 
 func _add_callout(wpos: Vector2, txt: String, col: Color, dur: float, fsz: int) -> void:
 	if _callouts.size() >= 18:
@@ -78,9 +86,10 @@ func _draw() -> void:
 		if not show_all_bars and not u.is_structure and not u.is_hero and not damaged and not sel and not is_targeted and not is_hovered:
 			continue
 
+		var is_neu := u.is_neutral or u.owner < 0 or u.owner >= sim.players.size()
 		var p2 := u.prev_pos.lerp(u.pos, render_alpha)
-		var hero_scale := (1.0 + sim.players[u.owner].hero_build.scale_bonus * 0.42) if u.is_hero else 1.0
-		var height := 10.4 if u.kind == "core" else (6.2 if u.is_structure else (5.9 * hero_scale if u.is_hero else 3.35))
+		var hero_scale := (1.0 + sim.players[u.owner].hero_build.scale_bonus * 0.42) if (u.is_hero and not is_neu) else 1.0
+		var height := 10.4 if u.kind == "core" else (6.2 if u.is_structure else (5.9 * hero_scale if u.is_hero else (6.2 if u.is_elite else 3.35)))
 		var wpos := Vector3(p2.x, height, p2.y)
 		if cam.is_position_behind(wpos):
 			continue
@@ -89,34 +98,38 @@ func _draw() -> void:
 			continue
 
 		var bar_sc := clampf(44.0 / maxf(20.0, cam_ctrl.zoom_height), 0.72, 1.15)
-		var bw := 72.0 if u.kind == "core" else (56.0 if u.is_hero else (42.0 if u.is_structure else (26.0 * bar_sc)))
-		var bh := 6.0 if u.is_hero else (4.8 if u.is_structure else 3.4)
+		var bw := 72.0 if u.kind == "core" else (58.0 if (u.is_hero or u.is_elite) else (42.0 if u.is_structure else (26.0 * bar_sc)))
+		var bh := 6.0 if (u.is_hero or u.is_elite) else (4.8 if u.is_structure else 3.4)
 		var bx := sp.x - bw * 0.5
 		var by := sp.y - 7.0
 		var has_sh := u.max_shield > 0.0
 
 		var total_h := bh + (5.0 if has_sh else 2.0)
-		var owner_col: Color = sim.players[u.owner].color
+		var owner_col: Color = Color("#e879f9") if u.is_elite else (Color("#f59e0b") if is_neu else sim.players[u.owner].color)
 		draw_rect(Rect2(bx - 6.0, by - 2.0, bw + 8.0, total_h + 2.0), Color(0.015, 0.025, 0.055, 0.92))
 		if is_targeted or is_hovered:
 			draw_rect(Rect2(bx - 7.0, by - 3.0, bw + 10.0, total_h + 4.0), Color("#ff2d46"), false, 1.6)
 		elif u.is_hero:
 			draw_rect(Rect2(bx - 7.0, by - 3.0, bw + 10.0, total_h + 4.0), Color("#f5c451"), false, 1.6)
+		elif u.is_elite:
+			draw_rect(Rect2(bx - 7.0, by - 3.0, bw + 10.0, total_h + 4.0), Color("#e879f9"), false, 1.6)
 		else:
 			draw_rect(Rect2(bx - 6.0, by - 2.0, bw + 8.0, total_h + 2.0), Color(0.28, 0.40, 0.58, 0.45), false, 1.0)
 		# Crisp player-color team pip on the left edge of every health bar
 		draw_rect(Rect2(bx - 4.5, by, 3.8, total_h - 1.5), owner_col)
 		var hp_ratio := clampf(u.hp / maxf(1.0, u.max_hp), 0.0, 1.0)
 		var hp_col: Color
-		if u.owner == sim.human_slot:
+		if is_neu:
+			hp_col = Color("#e879f9") if u.is_elite else Color("#f59e0b")
+		elif u.owner == sim.human_slot:
 			hp_col = Color("#fbbf24") if hp_ratio <= 0.35 else Color("#22c55e")
 		elif u.team == human_team:
 			hp_col = Color("#38bdf8")
 		else:
 			hp_col = Color("#fb7185") if hp_ratio <= 0.35 else Color("#ef4444")
 		draw_rect(Rect2(bx, by, bw * hp_ratio, bh), hp_col)
-		# Subtle health segment dividers on Cores and Hero Golems
-		if u.kind == "core" or u.is_hero:
+		# Subtle health segment dividers on Cores, Hero Golems, and Elite Guardians
+		if u.kind == "core" or u.is_hero or u.is_elite:
 			var step_val := 2000.0 if u.kind == "core" else 400.0
 			var segs := int(floor(u.max_hp / step_val))
 			for si in range(1, mini(segs, 10)):
@@ -137,6 +150,15 @@ func _draw() -> void:
 			draw_rect(Rect2(tx_b, ty_b, tw_b, 12.0), Color(0.55, 0.04, 0.10, 0.94))
 			draw_rect(Rect2(tx_b, ty_b, tw_b, 12.0), Color("#ff4d5e"), false, 1.1)
 			draw_string(tfont, Vector2(tx_b + 4.0, ty_b + 9.5), "TARGET", HORIZONTAL_ALIGNMENT_LEFT, -1, 8, Color("#fff1f2"))
+			debuff_top_y = by - 28.0
+		elif u.is_elite:
+			var efont := ThemeDB.fallback_font
+			var ew_b := 80.0
+			var ex_b := sp.x - ew_b * 0.5
+			var ey_b := by - 16.0
+			draw_rect(Rect2(ex_b, ey_b, ew_b, 12.0), Color(0.18, 0.04, 0.28, 0.92))
+			draw_rect(Rect2(ex_b, ey_b, ew_b, 12.0), Color("#e879f9"), false, 1.1)
+			draw_string(efont, Vector2(ex_b + 5.0, ey_b + 9.5), "ELITE GUARDIAN", HORIZONTAL_ALIGNMENT_LEFT, -1, 8, Color("#fae8ff"))
 			debuff_top_y = by - 28.0
 
 		# Status debuff pips above health bar (SHRED / SEAR / CHILL)

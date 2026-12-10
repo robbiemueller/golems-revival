@@ -71,8 +71,9 @@ func _draw() -> void:
 		return
 
 	draw_circle(center, r_arena, Color(0.058, 0.088, 0.155))
-	draw_arc(center, r_arena * 0.66, 0.0, TAU, 32, Color(0.22, 0.34, 0.50, 0.42), 1.0)
-	draw_arc(center, r_arena * 0.35, 0.0, TAU, 28, Color(0.22, 0.34, 0.50, 0.42), 1.0)
+	draw_arc(center, r_arena * (162.0 / 200.0), 0.0, TAU, 32, Color(0.22, 0.34, 0.50, 0.32), 1.0)
+	draw_arc(center, r_arena * (124.0 / 200.0), 0.0, TAU, 32, Color(0.28, 0.42, 0.56, 0.42), 1.0)
+	draw_arc(center, r_arena * (58.0 / 200.0), 0.0, TAU, 28, Color(0.18, 0.62, 0.85, 0.48), 2.4)
 	draw_arc(center, r_arena, 0.0, TAU, 40, Color(0.78, 0.63, 0.36, 0.65), 1.4)
 
 	# Radial lanes
@@ -132,10 +133,44 @@ func _draw() -> void:
 			bpt + Vector2(0, dr), bpt + Vector2(-dr, 0),
 		]), Color("#fb923c"))
 
+	# Neutral Wilds Creep Camps & Mid-Ring Elite Relic Alcoves
+	var pulse_t := 0.5 + 0.5 * sin(float(Time.get_ticks_msec()) * 0.006)
+	for camp in sim.creep_camps:
+		var cpt := _world_to_mini(camp.pos)
+		if cpt.distance_to(center) > r_arena + 2.0:
+			continue
+		if not camp.active:
+			draw_arc(cpt, 2.3, 0.0, TAU, 10, Color(0.32, 0.42, 0.58, 0.36), 1.0)
+			continue
+		if camp.tier == "elite":
+			var er := 4.4 + pulse_t * 1.1
+			draw_arc(cpt, er + 2.2, 0.0, TAU, 16, Color(0.98, 0.80, 0.08, 0.55 + pulse_t * 0.35), 1.4)
+			draw_colored_polygon(PackedVector2Array([
+				cpt + Vector2(0, -er - 1.0), cpt + Vector2(er + 1.0, 0),
+				cpt + Vector2(0, er + 1.0), cpt + Vector2(-er - 1.0, 0),
+			]), Color("#facc15"))
+			draw_colored_polygon(PackedVector2Array([
+				cpt + Vector2(0, -er * 0.72), cpt + Vector2(er * 0.72, 0),
+				cpt + Vector2(0, er * 0.72), cpt + Vector2(-er * 0.72, 0),
+			]), Color("#e879f9"))
+		else:
+			var cr := 3.4 if camp.tier == "medium" else 2.7
+			draw_circle(cpt, cr + 1.0, Color(0.02, 0.03, 0.06, 0.88))
+			draw_circle(cpt, cr, Color("#f59e0b"))
+			if camp.tier == "medium":
+				draw_circle(cpt, 1.3, Color("#fde68a"))
+
 	# Units & Structures (clamp inside circular radar)
 	var heroes: Array[GolemSim.UnitData] = []
 	for u in sim.units:
 		if not u.alive:
+			continue
+		if u.is_neutral or u.owner < 0 or u.owner >= sim.players.size():
+			if u.is_elite:
+				var ept := _world_to_mini(u.pos)
+				if ept.distance_to(center) <= r_arena + 2.0:
+					draw_circle(ept, 2.8, Color("#facc15"))
+					draw_circle(ept, 1.7, Color("#e879f9"))
 			continue
 		if u.is_hero:
 			heroes.append(u)

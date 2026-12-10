@@ -418,6 +418,21 @@ func ingest_events(events: Array[Dictionary]) -> void:
 			"center_captured":
 				var p := sim.players[int(ev["player_id"])]
 				_push_feed("%s captured the Center Citadel!" % p.name, now + 6500)
+			"camp_cleared":
+				var cpid := int(ev.get("player_id", -1))
+				if cpid == sim.human_slot:
+					_push_feed("Wilds Camp cleared! +%d Essence" % int(ev.get("essence", 95)), now + 5000)
+			"elite_spawned":
+				show_banner("ELITE RELIC GUARDIAN!", "Defeat the Mid-Ring Boss for +260 Essence & a Bonus Relic Card")
+				_push_feed("Elite Relic Guardian awakened in the Mid-Ring!", now + 8000)
+				if _minimap != null and ev.has("pos"):
+					_minimap.add_ping(ev["pos"] as Vector2, Color("#facc15"), "alert")
+			"elite_slain":
+				var epid := int(ev.get("player_id", -1))
+				var ename := sim.players[epid].name if (epid >= 0 and epid < sim.players.size()) else "A faction"
+				_push_feed("%s slew the Elite Relic Guardian! (+Relic)" % ename, now + 7500)
+				if epid == sim.human_slot:
+					show_banner("RELIC GUARDIAN SLAIN!", "+260 Essence & Instant Bonus Relic Applied")
 			"sudden_death":
 				_push_feed("SUDDEN DEATH ACTIVE — Core shields failing!", now + 10000)
 
@@ -2422,6 +2437,21 @@ func _refresh_enemy_inspect() -> void:
 	var u := sim.get_unit(eid)
 	if u == null or not u.alive:
 		_enemy_panel.visible = false
+		return
+	if u.is_neutral or u.owner < 0 or u.owner >= sim.players.size():
+		if _enemy_portrait_tex != null:
+			_enemy_portrait_tex.texture = null
+		_enemy_title_lbl.text = "ELITE RELIC GUARDIAN" if u.is_elite else "WILDS GUARDIAN"
+		_enemy_title_lbl.add_theme_color_override("font_color", Color("#e879f9") if u.is_elite else Color("#fbbf24"))
+		_enemy_sub_lbl.text = "Neutral Boss • Drops Relic +260 Ess" if u.is_elite else "Neutral Creep • Leashes to Glade"
+		_enemy_sub_lbl.add_theme_color_override("font_color", Color("#facc15") if u.is_elite else Color("#fcd34d"))
+		_enemy_hp_bar.value = clampf((u.hp / maxf(1.0, u.max_hp)) * 100.0, 0.0, 100.0)
+		_enemy_sh_bar.visible = u.max_shield > 0.0
+		if _enemy_sh_bar.visible:
+			_enemy_sh_bar.value = clampf((u.shield / maxf(1.0, u.max_shield)) * 100.0, 0.0, 100.0)
+		_enemy_stats_lbl.text = "HP %d/%d  DMG %d  ARM %d" % [int(u.hp), int(u.max_hp), int(u.damage), int(u.armor)]
+		_enemy_cards_lbl.visible = false
+		_enemy_panel.visible = true
 		return
 	var op := sim.players[u.owner]
 	var rspec := RaceRegistry.get_race(op.race_id)
