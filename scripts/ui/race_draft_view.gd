@@ -53,7 +53,8 @@ func _build_shell() -> void:
 	add_child(margin)
 
 	var frame := PanelContainer.new()
-	UiTheme.apply_panel(frame, UiTheme.GOLD, 14, 18, 3, UiTheme.BG_PANEL)
+	frame.clip_contents = true
+	UiTheme.apply_panel(frame, UiTheme.GOLD, 12, 18, 2, UiTheme.BG_PANEL)
 	margin.add_child(frame)
 
 	_root_v = VBoxContainer.new()
@@ -126,7 +127,8 @@ func _build_shell() -> void:
 	left_scroll.add_child(_race_grid)
 
 	_detail_panel = PanelContainer.new()
-	_detail_panel.custom_minimum_size = Vector2(400, 0)
+	_detail_panel.custom_minimum_size = Vector2(432, 0)
+	_detail_panel.clip_contents = true
 	UiTheme.apply_panel(_detail_panel, UiTheme.CYAN_DIM, 10, 14, 2, UiTheme.BG_RECESSED)
 	body.add_child(_detail_panel)
 
@@ -482,9 +484,9 @@ func _rebuild_race_grid() -> void:
 				if w_arr.has(tk):
 					weak_hits += 1
 			if strong_hits > 0:
-				badge_row.add_child(UiTheme.make_tag("COUNTERS %d PICKED" % strong_hits, UiTheme.EMERALD, Color(0.02, 0.08, 0.05, 0.9)))
+				badge_row.add_child(UiTheme.make_tag("▲ COUNTERS %d" % strong_hits, UiTheme.EMERALD, Color(0.02, 0.08, 0.05, 0.92)))
 			if weak_hits > 0:
-				badge_row.add_child(UiTheme.make_tag("RISK VS %d" % weak_hits, UiTheme.CRIMSON, Color(0.09, 0.02, 0.04, 0.9)))
+				badge_row.add_child(UiTheme.make_tag("▼ RISK VS %d" % weak_hits, UiTheme.CRIMSON, Color(0.10, 0.02, 0.04, 0.92)))
 			if strong_hits == 0 and weak_hits == 0:
 				badge_row.add_child(UiTheme.make_tag("READY TO LOCK" if my_turn else "AVAILABLE", rac, Color(0.03, 0.05, 0.09, 0.9)))
 		info.add_child(badge_row)
@@ -562,10 +564,10 @@ func _rebuild_detail_inspector() -> void:
 	v.add_child(c_lbl)
 
 	var u_hdr := Label.new()
-	u_hdr.text = "RACIAL UNIT LINEUP ([Z]/[X]/[C]/[V])"
-	u_hdr.add_theme_font_override("font", UiTheme.font_display)
-	u_hdr.add_theme_font_size_override("font_size", 10)
-	u_hdr.add_theme_color_override("font_color", UiTheme.TEXT_MUTED)
+	u_hdr.text = "RACIAL UNIT LINEUP  •  HOTKEYS [Z] [X] [C] [V]"
+	u_hdr.add_theme_font_override("font", UiTheme.font_semibold)
+	u_hdr.add_theme_font_size_override("font_size", 11)
+	u_hdr.add_theme_color_override("font_color", UiTheme.TEXT_SECONDARY)
 	v.add_child(u_hdr)
 
 	var ugrid := GridContainer.new()
@@ -575,16 +577,25 @@ func _rebuild_detail_inspector() -> void:
 	for us in r["units"]:
 		var ucard := PanelContainer.new()
 		ucard.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		UiTheme.apply_panel(ucard, UiTheme.BORDER_SUBTLE, 6, 5, 0, UiTheme.BG_PANEL)
+		UiTheme.apply_panel(ucard, UiTheme.BORDER_SUBTLE, 6, 6, 0, UiTheme.BG_PANEL)
 		var uh := HBoxContainer.new()
-		uh.add_theme_constant_override("separation", 6)
-		uh.add_child(UiTheme.make_portrait_frame(UiTheme.get_unit_portrait(_hover_race, str(us["slot"])), Vector2(30, 30), rac, 5))
+		uh.add_theme_constant_override("separation", 7)
+		uh.add_child(UiTheme.make_portrait_frame(UiTheme.get_unit_portrait(_hover_race, str(us["slot"])), Vector2(36, 36), rac, 5))
+		var uv := VBoxContainer.new()
+		uv.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		uv.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 		var ul := Label.new()
 		ul.text = "[%s] %s" % [str(us["hotkey"]), str(us["short"])]
 		ul.clip_text = true
-		ul.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		ul.add_theme_font_size_override("font_size", 10)
-		uh.add_child(ul)
+		ul.add_theme_font_override("font", UiTheme.font_semibold)
+		ul.add_theme_font_size_override("font_size", 11)
+		var ur := Label.new()
+		ur.text = str(us["role"]).capitalize()
+		ur.add_theme_font_size_override("font_size", 9)
+		ur.add_theme_color_override("font_color", UiTheme.TEXT_SECONDARY)
+		uv.add_child(ul)
+		uv.add_child(ur)
+		uh.add_child(uv)
 		ucard.add_child(uh)
 		ugrid.add_child(ucard)
 	v.add_child(ugrid)
@@ -604,6 +615,6 @@ func _rebuild_detail_inspector() -> void:
 		_lock_btn.text = "LOCK IN %s" % str(r["short"]).to_upper()
 	else:
 		_lock_btn.text = "WAIT FOR YOUR TURN..."
-	UiTheme.apply_button(_lock_btn, "gold" if can_lock else "default", UiTheme.GOLD)
+	UiTheme.apply_button(_lock_btn, "gold" if can_lock else "pill", UiTheme.GOLD if can_lock else UiTheme.CYAN_DIM)
 	_lock_btn.pressed.connect(func(): lock_in_race(_hover_race))
 	v.add_child(_lock_btn)
