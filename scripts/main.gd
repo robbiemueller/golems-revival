@@ -122,7 +122,7 @@ func _ready() -> void:
 	hud.show_launch_modal()
 
 func _preview_map(map_id: String, race_id: String) -> void:
-	if hud != null and hud.is_title_screen_visible():
+	if hud != null and hud.is_main_menu_visible():
 		return
 	if sim != null and sim.map_id == map_id and sim.players.size() > sim.human_slot and sim.players[sim.human_slot].race_id == race_id:
 		return

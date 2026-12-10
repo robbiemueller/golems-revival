@@ -130,25 +130,25 @@ static func _ensure_fonts() -> void:
 
 	var semi_var := FontVariation.new()
 	semi_var.base_font = inter_base
-	semi_var.variation_embolden = 0.12
+	semi_var.variation_opentype = {"wght": 620}
 	semi_var.opentype_features = {"tnum": 1}
 	font_semibold = semi_var
 
 	var disp_var := FontVariation.new()
 	disp_var.base_font = cinzel_base
-	disp_var.variation_embolden = 0.24
+	disp_var.variation_opentype = {"wght": 700}
 	disp_var.spacing_glyph = 2
 	font_display = disp_var
 
 	var hero_var := FontVariation.new()
 	hero_var.base_font = cinzel_base
-	hero_var.variation_embolden = 0.42
-	hero_var.spacing_glyph = 5
+	hero_var.variation_opentype = {"wght": 800}
+	hero_var.spacing_glyph = 4
 	font_hero = hero_var
 
 	var mono_var := FontVariation.new()
 	mono_var.base_font = mono_base
-	mono_var.variation_opentype = {"wght": 650}
+	mono_var.variation_opentype = {"wght": 600}
 	mono_var.opentype_features = {"tnum": 1}
 	font_mono = mono_var
 
@@ -417,16 +417,32 @@ static func make_panel_style(
 		eff_bg = BG_PANEL_DYN
 	elif bg == BG_RECESSED:
 		eff_bg = BG_RECESSED_DYN
+	if top_accent >= 2 and pad >= 12:
+		var tex9 := get_ui_tex("panel_primary_9s.png")
+		if tex9 != null:
+			var eff_pad := maxi(pad, 20)
+			var sbt := StyleBoxTexture.new()
+			sbt.texture = tex9
+			sbt.texture_margin_left = 24
+			sbt.texture_margin_right = 24
+			sbt.texture_margin_top = 24
+			sbt.texture_margin_bottom = 24
+			sbt.content_margin_left = eff_pad
+			sbt.content_margin_right = eff_pad
+			sbt.content_margin_top = eff_pad
+			sbt.content_margin_bottom = eff_pad
+			sbt.modulate_color = Color(0.95, 0.96, 1.0, clampf(eff_bg.a + 0.04, 0.88, 0.98))
+			return sbt
 	var sb := StyleBoxFlat.new()
 	sb.bg_color = eff_bg
 	sb.border_color = accent
 	sb.set_border_width_all(1)
 	if top_accent > 0:
 		sb.border_width_top = top_accent
-	sb.set_corner_radius_all(clampi(radius, 3, 8))
+	sb.set_corner_radius_all(clampi(radius, 3, 5))
 	sb.set_content_margin_all(pad)
-	sb.shadow_size = 8
-	sb.shadow_color = Color(0.0, 0.0, 0.0, 0.52)
+	sb.shadow_size = 10
+	sb.shadow_color = Color(0.0, 0.0, 0.0, 0.56)
 	sb.shadow_offset = Vector2(0, 3)
 	return sb
 
@@ -507,15 +523,47 @@ static func apply_button(btn: Button, variant: String = "default", accent: Color
 
 	match variant:
 		"gold":
-			sb_n = _make_gold_btn_style("normal", GOLD_DYN)
-			sb_h = _make_gold_btn_style("hover", GOLD_DYN)
-			sb_p = _make_gold_btn_style("pressed", GOLD_DYN)
-			sb_d = _flat_btn(Color(0.06, 0.065, 0.085, 0.82), Color(0.45, 0.38, 0.24, 0.50), 20, 9, 1, 5)
-			btn.add_theme_color_override("font_color", Color("#FFFBEB"))
+			var plaque_tex := get_ui_tex("btn_gold_plaque_9s.png")
+			if plaque_tex != null:
+				var make_plaque := func(mod_col: Color) -> StyleBoxTexture:
+					var st := StyleBoxTexture.new()
+					st.texture = plaque_tex
+					st.texture_margin_left = 24
+					st.texture_margin_right = 24
+					st.texture_margin_top = 16
+					st.texture_margin_bottom = 16
+					st.content_margin_left = 22
+					st.content_margin_right = 22
+					st.content_margin_top = 10
+					st.content_margin_bottom = 10
+					st.modulate_color = mod_col
+					return st
+				sb_n = make_plaque.call(Color(1.0, 0.98, 0.94, 1.0))
+				sb_h = make_plaque.call(Color(1.12, 1.08, 1.00, 1.0))
+				sb_p = make_plaque.call(Color(0.84, 0.78, 0.70, 1.0))
+			else:
+				sb_n = _make_gold_btn_style("normal", GOLD_DYN)
+				sb_h = _make_gold_btn_style("hover", GOLD_DYN)
+				sb_p = _make_gold_btn_style("pressed", GOLD_DYN)
+			sb_d = _flat_btn(Color(0.06, 0.065, 0.085, 0.82), Color(0.45, 0.38, 0.24, 0.50), 20, 9, 1, 4)
+			btn.add_theme_color_override("font_color", Color("#140B02"))
+			btn.add_theme_color_override("font_hover_color", Color("#080400"))
+			btn.add_theme_color_override("font_pressed_color", Color("#2C1A05"))
+			btn.add_theme_constant_override("outline_size", 0)
+			btn.add_theme_font_override("font", font_display)
+		"nav_frameless":
+			sb_n = _flat_btn(Color(0, 0, 0, 0), Color(0, 0, 0, 0), 14, 7, 0, 3)
+			sb_h = _flat_btn(Color(0.82, 0.65, 0.24, 0.14), Color(GOLD_DYN.r, GOLD_DYN.g, GOLD_DYN.b, 0.35), 14, 7, 1, 3)
+			sb_p = _flat_btn(Color(0.85, 0.68, 0.28, 0.22), GOLD_BRIGHT_DYN, 14, 7, 1, 3)
+			btn.add_theme_color_override("font_color", Color("#D8CCB2"))
+			btn.add_theme_color_override("font_hover_color", Color("#FFF3C8"))
+			btn.add_theme_font_override("font", font_display)
+		"nav_frameless_active":
+			sb_n = _flat_btn(Color(0.75, 0.56, 0.20, 0.18), Color(0, 0, 0, 0), 14, 7, 0, 3, 0, -1, Color(GOLD_DYN.r, GOLD_DYN.g, GOLD_DYN.b, 0.20))
+			sb_h = _flat_btn(Color(0.86, 0.66, 0.25, 0.24), Color(GOLD_DYN.r, GOLD_DYN.g, GOLD_DYN.b, 0.45), 14, 7, 1, 3)
+			sb_p = sb_n.duplicate()
+			btn.add_theme_color_override("font_color", Color("#FFEFA8"))
 			btn.add_theme_color_override("font_hover_color", Color("#FFFFFF"))
-			btn.add_theme_color_override("font_pressed_color", GOLD_BRIGHT_DYN)
-			btn.add_theme_color_override("font_outline_color", Color(0.07, 0.045, 0.01, 0.96))
-			btn.add_theme_constant_override("outline_size", 3)
 			btn.add_theme_font_override("font", font_display)
 		"icon":
 			sb_n = _flat_btn(Color(0.028, 0.044, 0.082, 0.76), BORDER_SUBTLE, 5, 4, 1, 5)
@@ -551,13 +599,13 @@ static func apply_button(btn: Button, variant: String = "default", accent: Color
 			btn.add_theme_color_override("font_color", Color("#FFE4E6"))
 			btn.add_theme_color_override("font_hover_color", Color("#FFFFFF"))
 		"card":
-			sb_n = _flat_btn(BG_CARD, BORDER_SUBTLE, 12, 8, 1, 6)
-			sb_h = _flat_btn(BG_CARD_HOVER, accent, 12, 8, 1, 6, 2)
-			sb_p = _flat_btn(BG_ELEVATED, accent.lightened(0.2), 12, 8, 1, 6)
+			sb_n = _flat_btn(Color(0.028, 0.045, 0.086, 0.86), BORDER_SUBTLE, 12, 8, 1, 4)
+			sb_h = _flat_btn(Color(0.048, 0.078, 0.145, 0.94), accent, 12, 8, 1, 4, 2)
+			sb_p = _flat_btn(BG_ELEVATED, accent.lightened(0.2), 12, 8, 1, 4)
 		"card_active":
-			sb_n = _flat_btn(BG_CARD_ACTIVE, accent, 12, 8, 2, 6, 2, -1, Color(accent.r, accent.g, accent.b, 0.22))
-			sb_h = _flat_btn(BG_CARD_ACTIVE.lightened(0.06), accent.lightened(0.2), 12, 8, 2, 6, 2)
-			sb_p = _flat_btn(BG_ELEVATED, accent.lightened(0.28), 12, 8, 2, 6)
+			sb_n = _flat_btn(Color(0.050, 0.098, 0.172, 0.94), accent, 12, 8, 2, 4, 2, -1, Color(accent.r, accent.g, accent.b, 0.34))
+			sb_h = _flat_btn(Color(0.065, 0.120, 0.205, 0.98), accent.lightened(0.22), 12, 8, 2, 4, 2, -1, Color(accent.r, accent.g, accent.b, 0.42))
+			sb_p = _flat_btn(BG_ELEVATED, accent.lightened(0.28), 12, 8, 2, 4)
 		"tab":
 			sb_n = _flat_btn(Color(0.03, 0.045, 0.085, 0.55), Color(0, 0, 0, 0), 14, 7, 0, 4)
 			sb_h = _flat_btn(Color(0.07, 0.11, 0.19, 0.85), BORDER_SUBTLE, 14, 7, 1, 4)
@@ -980,6 +1028,46 @@ void fragment() {
 """
 	var mat := ShaderMaterial.new()
 	mat.shader = _gold_title_shader
+	return mat
+
+static func make_living_sanctuary_fx_material(accent_col: Color = CYAN_BRIGHT) -> ShaderMaterial:
+	var sh := Shader.new()
+	sh.code = """shader_type canvas_item;
+uniform vec4 tint_col : source_color = vec4(0.32, 0.84, 1.0, 1.0);
+uniform vec4 gold_col : source_color = vec4(0.95, 0.78, 0.36, 1.0);
+float hash21(vec2 p) {
+	p = fract(p * vec2(123.34, 456.21));
+	p += dot(p, p + 45.32);
+	return fract(p.x * p.y);
+}
+void fragment() {
+	vec2 uv = UV;
+	// Subtle diagonal sanctuary sunbeams shimmering across upper-right character zone
+	float beam1 = sin((uv.x * 3.8 + uv.y * 2.1) + TIME * 0.22) * 0.5 + 0.5;
+	float beam2 = sin((uv.x * 6.5 + uv.y * 3.2) - TIME * 0.16) * 0.5 + 0.5;
+	float beam_mask = smoothstep(0.32, 0.88, uv.x) * (1.0 - smoothstep(0.45, 0.98, uv.y));
+	float ray = pow(beam1 * 0.6 + beam2 * 0.4, 2.2) * beam_mask * 0.085;
+	// Gently drifting runic embers & astral motes
+	float mote = 0.0;
+	for (int i = 0; i < 3; i++) {
+		float fi = float(i + 1);
+		vec2 grid_uv = uv * (6.0 + fi * 4.5) + vec2(TIME * (0.04 * fi), -TIME * (0.07 * fi));
+		vec2 gid = floor(grid_uv);
+		vec2 guv = fract(grid_uv) - 0.5;
+		float rnd = hash21(gid + fi * 17.3);
+		vec2 off = vec2(sin(TIME * 0.8 + rnd * 6.28), cos(TIME * 0.6 + rnd * 6.28)) * 0.24;
+		float d = length(guv - off);
+		float glow = smoothstep(0.16, 0.01, d) * step(0.68, rnd);
+		mote += glow * (0.28 + 0.20 * sin(TIME * 2.2 + rnd * 12.0));
+	}
+	vec3 col = mix(gold_col.rgb, tint_col.rgb, 0.45) * (ray + mote * 0.55);
+	float alpha = clamp(ray + mote * 0.42, 0.0, 0.45);
+	COLOR = vec4(col, alpha);
+}"""
+	var mat := ShaderMaterial.new()
+	mat.shader = sh
+	mat.set_shader_parameter("tint_col", accent_col)
+	mat.set_shader_parameter("gold_col", GOLD_BRIGHT_DYN)
 	return mat
 
 class MonolithEmblem:

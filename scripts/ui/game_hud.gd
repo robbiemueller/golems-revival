@@ -212,6 +212,9 @@ func bind(
 func is_title_screen_visible() -> bool:
 	return _main_menu != null and _main_menu.is_splash_visible()
 
+func is_main_menu_visible() -> bool:
+	return _main_menu != null and _main_menu.visible
+
 func dismiss_title_screen() -> void:
 	if _main_menu != null:
 		_main_menu.dismiss_splash()
@@ -1034,25 +1037,25 @@ func _build_hud_top_bars() -> void:
 	# 1. Top-Left Minimal System & Telemetry Pill
 	var tl := PanelContainer.new()
 	tl.position = Vector2(12, 12)
-	UiTheme.apply_panel(tl, UiTheme.GOLD_DIM, 8, 6, 0, Color(0.018, 0.026, 0.052, 0.90))
+	UiTheme.apply_panel(tl, UiTheme.GOLD_DIM, 4, 6, 1, Color(0.014, 0.020, 0.042, 0.90))
 	var tl_h := HBoxContainer.new()
-	tl_h.add_theme_constant_override("separation", 6)
+	tl_h.add_theme_constant_override("separation", 4)
 	tl.add_child(tl_h)
 
 	var menu_btn := Button.new()
 	menu_btn.text = "MENU"
 	menu_btn.custom_minimum_size = Vector2(68, 28)
 	menu_btn.add_theme_font_size_override("font_size", 11)
-	UiTheme.apply_button(menu_btn, "pill", UiTheme.GOLD_DYN)
+	UiTheme.apply_button(menu_btn, "nav_frameless", UiTheme.GOLD_DYN)
 	menu_btn.pressed.connect(func(): toggle_pause_menu())
 	tl_h.add_child(menu_btn)
 
 	_lock_btn = Button.new()
 	_lock_btn.text = "[L] LOCK"
 	_lock_btn.tooltip_text = "Toggle Mouse Edge-Confinement [L]"
-	_lock_btn.custom_minimum_size = Vector2(64, 28)
+	_lock_btn.custom_minimum_size = Vector2(72, 28)
 	_lock_btn.add_theme_font_size_override("font_size", 11)
-	UiTheme.apply_button(_lock_btn, "ghost", UiTheme.CYAN)
+	UiTheme.apply_button(_lock_btn, "nav_frameless", UiTheme.CYAN)
 	_lock_btn.pressed.connect(func():
 		if cam_ctrl != null:
 			cam_ctrl.set_mouse_confined(not cam_ctrl.mouse_confined)
@@ -1060,10 +1063,10 @@ func _build_hud_top_bars() -> void:
 	tl_h.add_child(_lock_btn)
 
 	_pause_btn = Button.new()
-	_pause_btn.text = "Pause"
-	_pause_btn.custom_minimum_size = Vector2(62, 28)
+	_pause_btn.text = "PAUSE"
+	_pause_btn.custom_minimum_size = Vector2(64, 28)
 	_pause_btn.add_theme_font_size_override("font_size", 11)
-	UiTheme.apply_button(_pause_btn, "ghost", UiTheme.CYAN)
+	UiTheme.apply_button(_pause_btn, "nav_frameless", UiTheme.CYAN)
 	_pause_btn.pressed.connect(func(): pause_toggled.emit())
 	tl_h.add_child(_pause_btn)
 
@@ -1653,7 +1656,8 @@ func _build_hud_command_console() -> void:
 		nm_l.text = sl["label"]
 		nm_l.clip_text = true
 		nm_l.add_theme_font_override("font", UiTheme.font_display)
-		nm_l.add_theme_font_size_override("font_size", 10)
+		nm_l.add_theme_font_size_override("font_size", 13)
+		nm_l.add_theme_color_override("font_color", Color("#F5EFE0"))
 		var h_l := Label.new()
 		h_l.text = str(sl["hint"]).split("•")[-1].strip_edges()
 		h_l.clip_text = true
@@ -1726,8 +1730,8 @@ func _build_hud_forge_dock() -> void:
 	utitle.text = "MONOLITH FORGE"
 	utitle.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	utitle.add_theme_font_override("font", UiTheme.font_display)
-	utitle.add_theme_font_size_override("font_size", 11)
-	utitle.add_theme_color_override("font_color", UiTheme.GOLD_BRIGHT)
+	utitle.add_theme_font_size_override("font_size", 12)
+	utitle.add_theme_color_override("font_color", Color("#FFE89A"))
 	uv.add_child(utitle)
 
 	var ico_map := {"weapons": "ico_weapon", "plating": "ico_shield", "cadence": "ico_cadence", "outpost": "ico_outpost"}

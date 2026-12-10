@@ -35,6 +35,7 @@ var _rules_drawer_open: bool = false
 var _splash_root: Control
 var _splash_prompt: Button
 var _shell_root: Control
+var _hub_backdrop_art: TextureRect
 var _splash_pulse_t: float = 0.0
 var _last_splash_tex: Texture2D
 var _splash_slide_dir: int = 0
@@ -77,19 +78,28 @@ func dismiss_splash() -> void:
 		return
 	show_splash = false
 	_animate_next_tab = false
+	_last_splash_tex = null
 	if sound != null:
 		sound.play_title_enter()
-	if _pending_preview_sync and profile != null:
-		_pending_preview_sync = false
-		preview_map_requested.emit(profile.selected_map, profile.selected_race)
+	_pending_preview_sync = false
 	refresh()
 	if _shell_root != null:
 		UiTheme.animate_fade_scale_in(_shell_root, 0.24)
 
+func return_to_splash() -> void:
+	if show_splash:
+		return
+	_last_splash_tex = null
+	show_splash = true
+	_play_click()
+	refresh()
+	if _splash_root != null:
+		UiTheme.animate_fade_scale_in(_splash_root, 0.24)
+
 func _switch_theme_race(rid: String, dir: int = 1) -> void:
 	if profile == null or rid == "":
 		return
-	_last_splash_tex = UiTheme.get_race_splash(profile.selected_ui_theme) if show_splash else null
+	_last_splash_tex = UiTheme.get_race_splash(profile.selected_ui_theme)
 	_splash_slide_dir = dir
 	profile.selected_ui_theme = rid
 	if profile.is_race_unlocked(rid):
@@ -98,15 +108,19 @@ func _switch_theme_race(rid: String, dir: int = 1) -> void:
 	var rmap := str(r_spec.get("map_id", profile.selected_map))
 	profile.selected_map = rmap
 	profile.save_profile(steam_platform)
-	_pending_preview_sync = show_splash
+	_pending_preview_sync = false
 	preview_map_requested.emit(rmap, rid)
 	refresh()
 
 func _process(delta: float) -> void:
+	_splash_pulse_t += delta
 	if visible and show_splash and _splash_prompt != null and is_instance_valid(_splash_prompt):
-		_splash_pulse_t += delta
-		var p := 0.88 + 0.12 * sin(_splash_pulse_t * 2.8)
+		var p := 0.92 + 0.08 * sin(_splash_pulse_t * 2.8)
 		_splash_prompt.modulate = Color(1.0, 1.0, 1.0, p)
+	elif visible and not show_splash and _hub_backdrop_art != null and is_instance_valid(_hub_backdrop_art):
+		var breath := 1.028 + 0.012 * sin(_splash_pulse_t * 0.45)
+		_hub_backdrop_art.pivot_offset = _hub_backdrop_art.size * 0.5
+		_hub_backdrop_art.scale = Vector2(breath, breath)
 
 func _input(event: InputEvent) -> void:
 	if not visible or not show_splash:
@@ -121,6 +135,7 @@ func refresh() -> void:
 	_splash_root = null
 	_splash_prompt = null
 	_shell_root = null
+	_hub_backdrop_art = null
 	if profile == null:
 		profile = PlayerProfile.new()
 	if not profile.is_race_unlocked(profile.selected_ui_theme):
@@ -492,12 +507,80 @@ func _build_client_shell() -> void:
 	_shell_root.mouse_filter = Control.MOUSE_FILTER_STOP
 	add_child(_shell_root)
 
-	# Atmospheric Directional Vignette keeping Center-Right wide open for live 3D Hero Golem Dais
-	var bg := ColorRect.new()
-	bg.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	bg.material = UiTheme.make_menu_vignette_material(false)
-	bg.mouse_filter = Control.MOUSE_FILTER_STOP
-	_shell_root.add_child(bg)
+	# 1. Zero-Lag Living Sanctuary Backdrop with 280ms Slide + Crossfade on Race Skin Switch
+	var splash_tex := UiTheme.get_race_splash(UiTheme.active_theme_race)
+	var outgoing_tex := _last_splash_tex
+	var slide_dir := _splash_slide_dir if _splash_slide_dir != 0 else 1
+	_last_splash_tex = null
+	_splash_slide_dir = 0
+
+	var bg_stage := Control.new()
+	bg_stage.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	bg_stage.clip_contents = true
+	bg_stage.mouse_filter = Control.MOUSE_FILTER_STOP
+	_shell_root.add_child(bg_stage)
+
+	if outgoing_tex != null and outgoing_tex != splash_tex:
+		var prev_art := TextureRect.new()
+		prev_art.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		prev_art.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
+		prev_art.texture = outgoing_tex
+		prev_art.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+		prev_art.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		prev_art.scale = Vector2(1.028, 1.028)
+		bg_stage.add_child(prev_art)
+
+		if splash_tex != null:
+			var key_art := TextureRect.new()
+			key_art.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+			key_art.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
+			key_art.texture = splash_tex
+			key_art.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+			key_art.mouse_filter = Control.MOUSE_FILTER_IGNORE
+			key_art.modulate.a = 0.0
+			key_art.position.x = 46.0 * float(slide_dir)
+			bg_stage.add_child(key_art)
+			_hub_backdrop_art = key_art
+
+			var tw := _shell_root.create_tween().set_parallel(true)
+			tw.tween_property(prev_art, "position:x", -46.0 * float(slide_dir), 0.28).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+			tw.tween_property(prev_art, "modulate:a", 0.0, 0.26).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+			tw.tween_property(key_art, "position:x", 0.0, 0.28).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+			tw.tween_property(key_art, "modulate:a", 1.0, 0.28).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+			tw.chain().tween_callback(func():
+				if is_instance_valid(prev_art):
+					prev_art.queue_free()
+			)
+	elif splash_tex != null:
+		var key_art := TextureRect.new()
+		key_art.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		key_art.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
+		key_art.texture = splash_tex
+		key_art.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+		key_art.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		bg_stage.add_child(key_art)
+		_hub_backdrop_art = key_art
+
+	# Soft atmospheric left scrim keeping Right/Center-Right Race Deity radiant & sharp
+	var vig := ColorRect.new()
+	vig.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	vig.material = UiTheme.make_menu_vignette_material(true)
+	vig.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	bg_stage.add_child(vig)
+
+	if active_tab != "play":
+		var sub_scrim := ColorRect.new()
+		sub_scrim.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+		sub_scrim.color = Color(0.012, 0.018, 0.036, 0.56)
+		sub_scrim.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		bg_stage.add_child(sub_scrim)
+
+	# Living Sanctuary GPU Dust Motes & Volumetric God-Ray Shimmer
+	var fx_rect := ColorRect.new()
+	fx_rect.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	fx_rect.material = UiTheme.make_living_sanctuary_fx_material(UiTheme.ACCENT_BRIGHT_DYN)
+	fx_rect.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	bg_stage.add_child(fx_rect)
 
 	var root_v := VBoxContainer.new()
 	root_v.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
@@ -505,7 +588,7 @@ func _build_client_shell() -> void:
 	root_v.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_shell_root.add_child(root_v)
 
-	# Concept 2 Razor-Clean Top Navigation Bar
+	# Concept 2 De-Boxed AAA Top Navigation Bar
 	root_v.add_child(_build_top_nav_bar())
 
 	# Main Content Stage
@@ -552,49 +635,53 @@ func _build_client_shell() -> void:
 
 func _build_top_nav_bar() -> PanelContainer:
 	var bar := PanelContainer.new()
-	bar.custom_minimum_size = Vector2(0, 62)
+	bar.custom_minimum_size = Vector2(0, 66)
 	var sb := StyleBoxFlat.new()
-	sb.bg_color = Color(0.014, 0.020, 0.042, 0.94)
-	sb.border_color = UiTheme.GOLD_DIM
+	sb.bg_color = Color(0.012, 0.018, 0.038, 0.90)
+	sb.border_color = Color(UiTheme.GOLD_DIM.r, UiTheme.GOLD_DIM.g, UiTheme.GOLD_DIM.b, 0.72)
 	sb.border_width_bottom = 1
-	sb.content_margin_left = 20
-	sb.content_margin_right = 20
+	sb.content_margin_left = 18
+	sb.content_margin_right = 18
 	sb.content_margin_top = 8
 	sb.content_margin_bottom = 6
+	sb.shadow_size = 8
+	sb.shadow_color = Color(0.0, 0.0, 0.0, 0.48)
+	sb.shadow_offset = Vector2(0, 2)
 	bar.add_theme_stylebox_override("panel", sb)
 
 	var h := HBoxContainer.new()
 	h.add_theme_constant_override("separation", 10)
 	bar.add_child(h)
 
-	# Brand Emblem Lockup
-	var brand_h := HBoxContainer.new()
-	brand_h.add_theme_constant_override("separation", 8)
-	brand_h.add_child(_build_crest_node(Vector2(38, 38)))
-	var bt_v := VBoxContainer.new()
-	bt_v.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	bt_v.add_theme_constant_override("separation", -1)
-	var t1 := Label.new()
-	t1.text = "GOLEMS REVIVAL"
-	t1.add_theme_font_override("font", UiTheme.font_display)
-	t1.add_theme_font_size_override("font_size", 13)
-	t1.add_theme_color_override("font_color", UiTheme.GOLD_BRIGHT)
-	var t2 := Label.new()
-	t2.text = "S%d • %s" % [profile.season_id, "STEAM" if (steam_platform != null and steam_platform.is_available()) else "ENET LAN"]
-	t2.add_theme_font_size_override("font_size", 9)
-	t2.add_theme_color_override("font_color", UiTheme.TEXT_SECONDARY)
-	bt_v.add_child(t1)
-	bt_v.add_child(t2)
-	brand_h.add_child(bt_v)
-	h.add_child(brand_h)
+	# Back to Start Screen + Interactive Brand Crest Lockup
+	var back_title_b := Button.new()
+	back_title_b.text = "‹ TITLE"
+	back_title_b.tooltip_text = "Return to Start Screen"
+	back_title_b.custom_minimum_size = Vector2(82, 38)
+	back_title_b.add_theme_font_size_override("font_size", 12)
+	back_title_b.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	UiTheme.apply_button(back_title_b, "nav_frameless", UiTheme.GOLD_DYN)
+	UiTheme.bind_hover_juice(back_title_b, sound, 1.03)
+	back_title_b.pressed.connect(return_to_splash)
+	h.add_child(back_title_b)
+
+	var crest_btn := TextureButton.new()
+	crest_btn.custom_minimum_size = Vector2(36, 36)
+	crest_btn.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	crest_btn.ignore_texture_size = true
+	crest_btn.stretch_mode = TextureButton.STRETCH_KEEP_ASPECT_CENTERED
+	crest_btn.texture_normal = UiTheme.get_race_crest(UiTheme.active_theme_race)
+	crest_btn.tooltip_text = "Return to Start Screen"
+	crest_btn.pressed.connect(return_to_splash)
+	h.add_child(crest_btn)
 
 	var vsep := ColorRect.new()
 	vsep.color = Color(UiTheme.GOLD_DIM.r, UiTheme.GOLD_DIM.g, UiTheme.GOLD_DIM.b, 0.45)
-	vsep.custom_minimum_size = Vector2(1, 30)
+	vsep.custom_minimum_size = Vector2(1, 28)
 	vsep.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	h.add_child(vsep)
 
-	# 4 Razor-Clean Top Navigation Tabs with Glowing Gold Active Underline
+	# 4 De-Boxed AAA Frameless Cinzel Tabs with Glowing Gold Active Underline
 	var lobby_active_dot := " ●" if (net_session != null and net_session.in_lobby) else ""
 	for tab_spec in [
 		{"id": "play", "label": "PLAY" + lobby_active_dot},
@@ -609,9 +696,9 @@ func _build_top_nav_bar() -> PanelContainer:
 		tab_col.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 		var tb := Button.new()
 		tb.text = tab_spec["label"]
-		tb.custom_minimum_size = Vector2(88, 38)
-		tb.add_theme_font_size_override("font_size", 12)
-		UiTheme.apply_button(tb, "nav_active" if is_cur else "ghost", UiTheme.GOLD_DYN)
+		tb.custom_minimum_size = Vector2(90, 38)
+		tb.add_theme_font_size_override("font_size", 14)
+		UiTheme.apply_button(tb, "nav_frameless_active" if is_cur else "nav_frameless", UiTheme.GOLD_DYN)
 		UiTheme.bind_hover_juice(tb, sound, 1.03)
 		tb.pressed.connect(func():
 			if active_tab != tid:
@@ -632,47 +719,65 @@ func _build_top_nav_bar() -> PanelContainer:
 	sp.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	h.add_child(sp)
 
-	# Compact Race UI Skin Switcher
+	# Compact Zero-Lag Race UI Skin Switcher
 	h.add_child(_build_theme_switcher_bar(true))
 
-	# Valor Points Pill
-	var vp_pill := PanelContainer.new()
-	UiTheme.apply_panel(vp_pill, UiTheme.GOLD_DIM, 8, 6, 0, UiTheme.BG_PANEL)
+	# Unboxed Valor Points Readout
 	var vph := HBoxContainer.new()
+	vph.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	vph.add_theme_constant_override("separation", 5)
-	vph.add_child(UiTheme.make_icon_rect("ico_vp", Vector2(16, 16)))
+	vph.add_child(UiTheme.make_icon_rect("ico_vp", Vector2(18, 18)))
 	var vp_lbl := Label.new()
 	vp_lbl.text = "%d VP" % profile.valor_points
 	vp_lbl.add_theme_font_override("font", UiTheme.font_mono)
-	vp_lbl.add_theme_font_size_override("font_size", 12)
+	vp_lbl.add_theme_font_size_override("font_size", 13)
 	vp_lbl.add_theme_color_override("font_color", UiTheme.GOLD_BRIGHT)
 	vph.add_child(vp_lbl)
-	vp_pill.add_child(vph)
-	h.add_child(vp_pill)
+	h.add_child(vph)
 
-	# Commander Rank Badge
+	var vsep2 := ColorRect.new()
+	vsep2.color = Color(UiTheme.GOLD_DIM.r, UiTheme.GOLD_DIM.g, UiTheme.GOLD_DIM.b, 0.35)
+	vsep2.custom_minimum_size = Vector2(1, 26)
+	vsep2.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	h.add_child(vsep2)
+
+	# Unboxed Commander Rank Lockup
 	var rank_col := profile.get_rank_color()
-	var rank_pill := PanelContainer.new()
-	UiTheme.apply_panel(rank_pill, rank_col, 8, 5, 0, UiTheme.BG_PANEL)
 	var rh := HBoxContainer.new()
-	rh.add_theme_constant_override("separation", 6)
-	rh.add_child(UiTheme.make_avatar_badge(profile.equipped_avatar, profile.equipped_border, Vector2(26, 26), rank_col))
+	rh.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	rh.add_theme_constant_override("separation", 7)
+	rh.add_child(UiTheme.make_avatar_badge(profile.equipped_avatar, profile.equipped_border, Vector2(30, 30), rank_col))
+	var rv_txt := VBoxContainer.new()
+	rv_txt.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	rv_txt.add_theme_constant_override("separation", -1)
 	var rlbl := Label.new()
-	rlbl.text = "%s • %d MMR" % [profile.commander_name, profile.mmr]
+	rlbl.text = profile.commander_name
 	rlbl.add_theme_font_override("font", UiTheme.font_semibold)
-	rlbl.add_theme_font_size_override("font_size", 11)
+	rlbl.add_theme_font_size_override("font_size", 12)
 	rlbl.add_theme_color_override("font_color", UiTheme.TEXT_PRIMARY)
-	rh.add_child(rlbl)
-	rank_pill.add_child(rh)
-	h.add_child(rank_pill)
+	var rsub := Label.new()
+	rsub.text = "%s • %d MMR" % [profile.get_rank_title(), profile.mmr]
+	rsub.add_theme_font_size_override("font_size", 10)
+	rsub.add_theme_color_override("font_color", rank_col.lightened(0.2))
+	rv_txt.add_child(rlbl)
+	rv_txt.add_child(rsub)
+	rh.add_child(rv_txt)
+	h.add_child(rh)
 
-	# Utility Cluster: Settings + Mute + Fullscreen + Quit
+	var vsep3 := ColorRect.new()
+	vsep3.color = Color(UiTheme.GOLD_DIM.r, UiTheme.GOLD_DIM.g, UiTheme.GOLD_DIM.b, 0.35)
+	vsep3.custom_minimum_size = Vector2(1, 26)
+	vsep3.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	h.add_child(vsep3)
+
+	# Compact Utility Cluster
 	var cfg_b := Button.new()
 	cfg_b.text = "SETTINGS"
 	cfg_b.tooltip_text = "Controls & Display Settings"
-	cfg_b.custom_minimum_size = Vector2(88, 34)
+	cfg_b.custom_minimum_size = Vector2(82, 34)
 	cfg_b.add_theme_font_size_override("font_size", 11)
-	UiTheme.apply_button(cfg_b, "default", UiTheme.GOLD_DYN)
+	cfg_b.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	UiTheme.apply_button(cfg_b, "nav_frameless", UiTheme.GOLD_DYN)
 	cfg_b.pressed.connect(func():
 		_play_click()
 		settings_requested.emit()
@@ -683,7 +788,8 @@ func _build_top_nav_bar() -> PanelContainer:
 	mute_b.tooltip_text = "Toggle Sound"
 	mute_b.icon = UiTheme.get_icon("ico_sound_off" if _is_muted else "ico_sound_on")
 	mute_b.expand_icon = true
-	mute_b.custom_minimum_size = Vector2(34, 34)
+	mute_b.custom_minimum_size = Vector2(32, 32)
+	mute_b.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	UiTheme.apply_button(mute_b, "icon", UiTheme.CYAN)
 	mute_b.pressed.connect(func(): mute_toggled.emit())
 	h.add_child(mute_b)
@@ -692,7 +798,8 @@ func _build_top_nav_bar() -> PanelContainer:
 	fs_b.tooltip_text = "Toggle Fullscreen"
 	fs_b.icon = UiTheme.get_icon("ico_fullscreen")
 	fs_b.expand_icon = true
-	fs_b.custom_minimum_size = Vector2(34, 34)
+	fs_b.custom_minimum_size = Vector2(32, 32)
+	fs_b.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	UiTheme.apply_button(fs_b, "icon", UiTheme.CYAN)
 	fs_b.pressed.connect(func():
 		var is_fs := DisplayServer.window_get_mode() == DisplayServer.WINDOW_MODE_FULLSCREEN
@@ -702,8 +809,9 @@ func _build_top_nav_bar() -> PanelContainer:
 
 	var quit_b := Button.new()
 	quit_b.text = "QUIT"
-	quit_b.custom_minimum_size = Vector2(58, 34)
+	quit_b.custom_minimum_size = Vector2(54, 32)
 	quit_b.add_theme_font_size_override("font_size", 11)
+	quit_b.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	UiTheme.apply_button(quit_b, "danger", UiTheme.CRIMSON)
 	quit_b.pressed.connect(func(): get_tree().quit())
 	h.add_child(quit_b)
@@ -740,40 +848,50 @@ func _build_play_tab(parent: Container) -> void:
 	stage_h.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	parent.add_child(stage_h)
 
-	# 1. CONCEPT 2 LEFT FLOATING OBSIDIAN & BRASS PLAY COLUMN
+	# 1. ORNATE CONCEPT 2 LEFT FLOATING OBSIDIAN & BRASS PLAY COLUMN
 	var col_wrap := VBoxContainer.new()
 	col_wrap.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	col_wrap.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	stage_h.add_child(col_wrap)
 
 	var play_col := PanelContainer.new()
-	play_col.custom_minimum_size = Vector2(368, 0)
-	UiTheme.apply_panel(play_col, UiTheme.GOLD_DIM, 12, 16, 2, Color(0.014, 0.020, 0.042, 0.91))
+	play_col.custom_minimum_size = Vector2(396, 566)
+	var col_tex := UiTheme.get_ui_tex("hub_column_frame_9s.png")
+	if col_tex != null:
+		var col_sb := StyleBoxTexture.new()
+		col_sb.texture = col_tex
+		col_sb.content_margin_left = 26
+		col_sb.content_margin_right = 26
+		col_sb.content_margin_top = 52
+		col_sb.content_margin_bottom = 44
+		play_col.add_theme_stylebox_override("panel", col_sb)
+	else:
+		UiTheme.apply_panel(play_col, UiTheme.GOLD_DIM, 12, 18, 2, Color(0.014, 0.020, 0.042, 0.91))
 	col_wrap.add_child(play_col)
 
 	var pc_v := VBoxContainer.new()
-	pc_v.add_theme_constant_override("separation", 10)
+	pc_v.add_theme_constant_override("separation", 9)
 	play_col.add_child(pc_v)
 
-	# Sanctuary Deity Nameplate Header
+	# Sanctuary Deity Medallion Header
 	var hdr_h := HBoxContainer.new()
-	hdr_h.add_theme_constant_override("separation", 10)
-	hdr_h.add_child(UiTheme.make_portrait_frame(UiTheme.get_unit_portrait(profile.selected_race, "deity"), Vector2(46, 46), r_acc, 7, true))
+	hdr_h.add_theme_constant_override("separation", 12)
+	hdr_h.add_child(UiTheme.make_portrait_frame(UiTheme.get_unit_portrait(profile.selected_race, "deity"), Vector2(52, 52), r_acc, 8, true))
 	var hdr_tv := VBoxContainer.new()
 	hdr_tv.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	hdr_tv.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	hdr_tv.add_theme_constant_override("separation", 2)
+	hdr_tv.add_theme_constant_override("separation", 1)
 	var hdr_sub := Label.new()
-	hdr_sub.text = "%s SANCTUARY • LV %d" % [str(map_spec["planet"]).to_upper(), profile.get_race_level(profile.selected_race)]
+	hdr_sub.text = "%s  •  SANCTUARY LV %d" % [str(cur_r["deity_name"]).split(",")[0].to_upper(), profile.get_race_level(profile.selected_race)]
 	hdr_sub.add_theme_font_override("font", UiTheme.font_display)
 	hdr_sub.add_theme_font_size_override("font_size", 10)
-	hdr_sub.add_theme_color_override("font_color", UiTheme.GOLD_BRIGHT_DYN)
+	hdr_sub.add_theme_color_override("font_color", Color("#C9B27C"))
 	var hdr_name := Label.new()
-	hdr_name.text = str(cur_r["deity_name"]).to_upper()
+	hdr_name.text = str(map_spec["planet"]).to_upper()
 	hdr_name.clip_text = true
 	hdr_name.add_theme_font_override("font", UiTheme.font_display)
-	hdr_name.add_theme_font_size_override("font_size", 13)
-	hdr_name.add_theme_color_override("font_color", r_acc.lightened(0.28))
+	hdr_name.add_theme_font_size_override("font_size", 19)
+	hdr_name.add_theme_color_override("font_color", Color("#FFF3D0"))
 	hdr_tv.add_child(hdr_sub)
 	hdr_tv.add_child(hdr_name)
 	hdr_h.add_child(hdr_tv)
@@ -781,26 +899,29 @@ func _build_play_tab(parent: Container) -> void:
 
 	pc_v.add_child(UiTheme.make_divider())
 
-	# 3 Focused Vertical Mode Cards (QUICK PLAY / RANKED LADDER / MULTIPLAYER LOBBY)
+	# 3 Sculpted Vertical Mode Cards with Painted Medallion Icons
 	for q_spec in [
-		{"id": "casual", "name": "QUICK PLAY", "sub": "8P Solo / Auto-Fill • Sequential Draft", "col": UiTheme.CYAN},
-		{"id": "ranked", "name": "RANKED LADDER", "sub": "%d MMR • %s • Season %d" % [profile.mmr, profile.get_rank_title(), profile.season_id], "col": UiTheme.GOLD},
-		{"id": "custom", "name": "MULTIPLAYER LOBBY", "sub": "Host or Join Friends • ENet / Steam", "col": UiTheme.VIOLET},
+		{"id": "casual", "name": "QUICK PLAY", "sub": "8P Solo / Auto-Fill • Sequential Draft", "col": UiTheme.CYAN, "ico": "icons/ico_mode_quickplay.png"},
+		{"id": "ranked", "name": "RANKED LADDER", "sub": "%d MMR • %s • Season %d" % [profile.mmr, profile.get_rank_title(), profile.season_id], "col": UiTheme.GOLD, "ico": "icons/ico_mode_ranked.png"},
+		{"id": "custom", "name": "MULTIPLAYER LOBBY", "sub": "Host or Join Friends • ENet / Steam", "col": UiTheme.VIOLET, "ico": "icons/ico_mode_lobby.png"},
 	]:
 		var qid: String = q_spec["id"]
 		var qcol: Color = q_spec["col"]
 		var active := _lobby_queue == qid
 		var qb := Button.new()
 		qb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		qb.custom_minimum_size = Vector2(0, 62)
+		qb.custom_minimum_size = Vector2(0, 72)
 		UiTheme.apply_button(qb, "card_active" if active else "card", qcol)
 		var qrow := HBoxContainer.new()
-		qrow.add_theme_constant_override("separation", 10)
-		var qbar := ColorRect.new()
-		qbar.custom_minimum_size = Vector2(4, 36)
-		qbar.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-		qbar.color = qcol.lightened(0.2) if active else Color(qcol.r, qcol.g, qcol.b, 0.25)
-		qrow.add_child(qbar)
+		qrow.add_theme_constant_override("separation", 12)
+		var qico := TextureRect.new()
+		qico.texture = UiTheme.get_ui_tex(str(q_spec["ico"]))
+		qico.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		qico.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+		qico.custom_minimum_size = Vector2(40, 40)
+		qico.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		qico.modulate = Color.WHITE if active else Color(0.82, 0.85, 0.92, 0.85)
+		qrow.add_child(qico)
 		var qv := VBoxContainer.new()
 		qv.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		qv.alignment = BoxContainer.ALIGNMENT_CENTER
@@ -808,16 +929,24 @@ func _build_play_tab(parent: Container) -> void:
 		var qt := Label.new()
 		qt.text = q_spec["name"]
 		qt.add_theme_font_override("font", UiTheme.font_display)
-		qt.add_theme_font_size_override("font_size", 14)
-		qt.add_theme_color_override("font_color", qcol.lightened(0.28) if active else UiTheme.TEXT_PRIMARY)
+		qt.add_theme_font_size_override("font_size", 15)
+		qt.add_theme_color_override("font_color", Color("#FFF6D8") if active else Color("#E4DCC6"))
 		var qs := Label.new()
 		qs.text = q_spec["sub"]
 		qs.add_theme_font_size_override("font_size", 11)
-		qs.add_theme_color_override("font_color", UiTheme.TEXT_SECONDARY)
+		qs.add_theme_color_override("font_color", Color("#B6C4D8") if active else UiTheme.TEXT_SECONDARY)
 		qv.add_child(qt)
 		qv.add_child(qs)
 		qrow.add_child(qv)
-		UiTheme.attach_card_content(qb, qrow, 10, 8)
+		var wm := TextureRect.new()
+		wm.texture = UiTheme.get_race_crest(profile.selected_race)
+		wm.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		wm.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+		wm.custom_minimum_size = Vector2(26, 26)
+		wm.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		wm.modulate = Color(qcol.r, qcol.g, qcol.b, 0.42 if active else 0.14)
+		qrow.add_child(wm)
+		UiTheme.attach_card_content(qb, qrow, 12, 8)
 		UiTheme.bind_hover_juice(qb, sound, 1.02)
 		qb.pressed.connect(func():
 			_lobby_queue = qid
@@ -830,7 +959,7 @@ func _build_play_tab(parent: Container) -> void:
 	var modes_short := ["8P FFA", "2v2v2v2", "4v4 War"]
 	var diffs_short := ["Relaxed", "Standard", "Brutal"]
 	var rules_b := Button.new()
-	rules_b.text = "MATCH RULES & MAP  %s" % ("‹" if _rules_drawer_open else "›")
+	rules_b.text = "MATCH RULES & MAP   %s" % ("‹" if _rules_drawer_open else "›")
 	rules_b.tooltip_text = "%s • %s • %s AI" % [str(map_spec["planet"]), modes_short[_sel_mode_idx], diffs_short[_sel_diff_idx]]
 	rules_b.custom_minimum_size = Vector2(0, 36)
 	rules_b.add_theme_font_size_override("font_size", 12)
@@ -842,11 +971,11 @@ func _build_play_tab(parent: Container) -> void:
 	)
 	pc_v.add_child(rules_b)
 
-	# Heroic Brushed-Gold Primary Action CTA
+	# Heroic Engraved Satin-Gold Primary Action Plaque
 	var launch_b := Button.new()
 	launch_b.text = "OPEN 8P LOBBY" if _lobby_queue == "custom" else "PLAY NOW"
-	launch_b.custom_minimum_size = Vector2(0, 52)
-	launch_b.add_theme_font_size_override("font_size", 17)
+	launch_b.custom_minimum_size = Vector2(0, 56)
+	launch_b.add_theme_font_size_override("font_size", 18)
 	UiTheme.apply_button(launch_b, "gold", UiTheme.GOLD_DYN)
 	UiTheme.bind_hover_juice(launch_b, sound, 1.03)
 	launch_b.pressed.connect(func():
