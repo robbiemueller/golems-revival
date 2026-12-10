@@ -303,10 +303,22 @@ func open_settings_modal() -> void:
 	if _settings_layer == null:
 		return
 	_sync_settings_labels()
+	_settings_layer.move_to_front()
+	if _crosshair_overlay != null:
+		_crosshair_overlay.move_to_front()
 	_settings_layer.visible = true
 	UiTheme.animate_fade_scale_in(_settings_layer.get_child(0).get_child(0) as Control, 0.14)
 	if cam_ctrl != null:
 		cam_ctrl.set_modal_open(true)
+	if sound != null:
+		sound.play_ui_click()
+
+func _close_settings_modal() -> void:
+	if _settings_layer == null or not _settings_layer.visible:
+		return
+	_settings_layer.visible = false
+	if cam_ctrl != null and _main_menu != null and not _main_menu.visible:
+		cam_ctrl.set_modal_open(false)
 	if sound != null:
 		sound.play_ui_click()
 
@@ -972,7 +984,6 @@ func _build_ui() -> void:
 	_build_replay_bar()
 	_build_draft_showcase()
 	_build_pause_menu()
-	_build_settings_modal()
 
 	_victory_layer = ColorRect.new()
 	_victory_layer.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
@@ -1013,6 +1024,8 @@ func _build_ui() -> void:
 		_main_menu.refresh()
 	)
 	_root.add_child(_race_draft)
+
+	_build_settings_modal()
 
 	_crosshair_overlay = _CrosshairOverlay.new()
 	_root.add_child(_crosshair_overlay)
@@ -2019,6 +2032,10 @@ func _build_pause_menu() -> void:
 func _unhandled_input(event: InputEvent) -> void:
 	if event is InputEventKey and event.pressed and not event.echo:
 		var kev := event as InputEventKey
+		if kev.keycode == KEY_ESCAPE and _settings_layer != null and _settings_layer.visible:
+			_close_settings_modal()
+			get_viewport().set_input_as_handled()
+			return
 		if kev.keycode == KEY_ESCAPE and _pause_layer != null and _pause_layer.visible:
 			toggle_pause_menu()
 			get_viewport().set_input_as_handled()
@@ -2431,7 +2448,14 @@ func _build_settings_modal() -> void:
 	_settings_layer = ColorRect.new()
 	_settings_layer.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	_settings_layer.color = Color(0.012, 0.020, 0.048, 0.82)
+	_settings_layer.mouse_filter = Control.MOUSE_FILTER_STOP
 	_settings_layer.visible = false
+	_settings_layer.gui_input.connect(func(ev: InputEvent):
+		if ev is InputEventMouseButton and ev.pressed and (ev as InputEventMouseButton).button_index == MOUSE_BUTTON_LEFT:
+			_close_settings_modal()
+		elif ev is InputEventKey and ev.pressed and (ev as InputEventKey).keycode == KEY_ESCAPE:
+			_close_settings_modal()
+	)
 
 	var center := CenterContainer.new()
 	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
@@ -2470,13 +2494,7 @@ func _build_settings_modal() -> void:
 	close_b.text = "SAVE & CLOSE"
 	close_b.custom_minimum_size = Vector2(0, 44)
 	UiTheme.apply_button(close_b, "gold", UiTheme.GOLD)
-	close_b.pressed.connect(func():
-		_settings_layer.visible = false
-		if cam_ctrl != null and _main_menu != null and not _main_menu.visible:
-			cam_ctrl.set_modal_open(false)
-		if sound != null:
-			sound.play_ui_click()
-	)
+	close_b.pressed.connect(_close_settings_modal)
 	v.add_child(close_b)
 	_root.add_child(_settings_layer)
 
