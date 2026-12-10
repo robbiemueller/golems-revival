@@ -381,8 +381,8 @@ func _rebuild_order_timeline() -> void:
 
 		var card := PanelContainer.new()
 		card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		var rim_col := UiTheme.GOLD if is_cur else (UiTheme.CYAN if is_me else (pcol if picked_r != "" else UiTheme.BORDER_SUBTLE))
-		UiTheme.apply_panel(card, rim_col, 8, 6, 2 if is_cur else 0, UiTheme.BG_ELEVATED if is_cur else UiTheme.BG_RECESSED)
+		var rim_col := UiTheme.GOLD_BRIGHT if is_cur else (UiTheme.CYAN if is_me else (pcol if picked_r != "" else UiTheme.BORDER_SUBTLE))
+		UiTheme.apply_panel(card, rim_col, 8, 7, 2 if is_cur else 1, UiTheme.BG_ELEVATED if is_cur else UiTheme.BG_RECESSED)
 
 		var cv := VBoxContainer.new()
 		cv.add_theme_constant_override("separation", 2)
@@ -470,7 +470,7 @@ func _rebuild_race_grid() -> void:
 		var badge_row := HBoxContainer.new()
 		badge_row.add_theme_constant_override("separation", 4)
 		if is_taken:
-			badge_row.add_child(UiTheme.make_tag("LOCKED: %s" % taken_by.left(14), UiTheme.TEXT_MUTED, Color(0.03, 0.04, 0.07, 0.9)))
+			badge_row.add_child(UiTheme.make_tag("PICKED • %s" % taken_by.left(12).to_upper(), UiTheme.CRIMSON, Color(0.10, 0.02, 0.04, 0.94)))
 		elif not unlocked:
 			badge_row.add_child(UiTheme.make_tag("LOCKED IN CODEX • %d VP" % int(r_spec["cost_vp"]), UiTheme.AMBER, Color(0.05, 0.04, 0.02, 0.9)))
 		else:

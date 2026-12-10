@@ -1820,7 +1820,7 @@ func _build_codex_tab(parent: Container) -> void:
 	var sel_col: Color = sel_r["accent_color"]
 	var is_un := profile.is_race_unlocked(_codex_selected_race)
 	var det := PanelContainer.new()
-	det.custom_minimum_size = Vector2(540, 0)
+	det.custom_minimum_size = Vector2(588, 0)
 	UiTheme.apply_panel(det, UiTheme.GOLD_DIM, 12, 16, 2, UiTheme.BG_PANEL)
 	body.add_child(det)
 
@@ -1866,47 +1866,78 @@ func _build_codex_tab(parent: Container) -> void:
 	UiTheme.set_progress_fill(m_bar, sel_col)
 	dv.add_child(m_bar)
 
-	var tr_p := PanelContainer.new()
-	UiTheme.apply_panel(tr_p, UiTheme.GOLD_DIM, 8, 8, 0, UiTheme.BG_RECESSED)
-	var tr := Label.new()
-	tr.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	tr.text = "ARMY TRAIT — %s: %s\nDEITY PASSIVE — %s: %s\nCOUNTERS: %s" % [
-		str(sel_r["trait_name"]).to_upper(), str(sel_r["trait_desc"]),
-		str(sel_r["deity_passive_name"]).to_upper(), str(sel_r["deity_passive_desc"]),
-		str(sel_r["counter_summary"]),
-	]
-	tr.add_theme_font_size_override("font_size", 11)
-	tr.add_theme_color_override("font_color", UiTheme.GOLD_BRIGHT)
-	tr_p.add_child(tr)
-	dv.add_child(tr_p)
+	var tp_row := HBoxContainer.new()
+	tp_row.add_theme_constant_override("separation", 8)
+	for tp_spec in [
+		{"hdr": "DEITY PASSIVE", "name": str(sel_r["deity_passive_name"]), "desc": str(sel_r["deity_passive_desc"]), "col": UiTheme.GOLD_BRIGHT},
+		{"hdr": "ARMY TRAIT", "name": str(sel_r["trait_name"]), "desc": str(sel_r["trait_desc"]), "col": sel_col.lightened(0.25)},
+	]:
+		var tr_p := PanelContainer.new()
+		tr_p.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		UiTheme.apply_panel(tr_p, UiTheme.GOLD_DIM, 8, 9, 1, UiTheme.BG_RECESSED)
+		var tp_v := VBoxContainer.new()
+		tp_v.add_theme_constant_override("separation", 2)
+		var tp_h := Label.new()
+		tp_h.text = str(tp_spec["hdr"])
+		tp_h.add_theme_font_override("font", UiTheme.font_display)
+		tp_h.add_theme_font_size_override("font_size", 9)
+		tp_h.add_theme_color_override("font_color", UiTheme.TEXT_SECONDARY)
+		var tp_nm := Label.new()
+		tp_nm.text = str(tp_spec["name"]).to_upper()
+		tp_nm.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		tp_nm.add_theme_font_override("font", UiTheme.font_display)
+		tp_nm.add_theme_font_size_override("font_size", 11)
+		tp_nm.add_theme_color_override("font_color", tp_spec["col"] as Color)
+		var tp_d := Label.new()
+		tp_d.text = str(tp_spec["desc"])
+		tp_d.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		tp_d.add_theme_font_size_override("font_size", 10)
+		tp_d.add_theme_color_override("font_color", UiTheme.TEXT_SECONDARY)
+		tp_v.add_child(tp_h)
+		tp_v.add_child(tp_nm)
+		tp_v.add_child(tp_d)
+		tr_p.add_child(tp_v)
+		tp_row.add_child(tr_p)
+	dv.add_child(tp_row)
+
+	var c_lbl := Label.new()
+	c_lbl.text = "COUNTERS: %s" % str(sel_r["counter_summary"])
+	c_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	c_lbl.add_theme_font_size_override("font_size", 10)
+	c_lbl.add_theme_color_override("font_color", UiTheme.EMERALD)
+	dv.add_child(c_lbl)
 
 	dv.add_child(_section_label("4-UNIT ROCK-PAPER-SCISSORS ROSTER"))
 	var ugrid := GridContainer.new()
-	ugrid.columns = 2
+	ugrid.columns = 4
 	ugrid.add_theme_constant_override("h_separation", 8)
 	ugrid.add_theme_constant_override("v_separation", 6)
 	for us in sel_r["units"]:
 		var up := PanelContainer.new()
 		up.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		UiTheme.apply_panel(up, UiTheme.BORDER_SUBTLE, 7, 6, 0, UiTheme.BG_RECESSED)
-		var uh := HBoxContainer.new()
-		uh.add_theme_constant_override("separation", 8)
-		uh.add_child(UiTheme.make_portrait_frame(UiTheme.get_unit_portrait(_codex_selected_race, str(us["slot"])), Vector2(40, 40), sel_col, 6))
+		UiTheme.apply_panel(up, sel_col.darkened(0.15), 7, 7, 1, UiTheme.BG_RECESSED)
 		var uv := VBoxContainer.new()
-		uv.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		uv.add_theme_constant_override("separation", 1)
+		uv.add_theme_constant_override("separation", 4)
+		var pt_c := CenterContainer.new()
+		pt_c.add_child(UiTheme.make_portrait_frame(UiTheme.get_unit_portrait(_codex_selected_race, str(us["slot"])), Vector2(68, 68), sel_col, 6))
+		uv.add_child(pt_c)
 		var ul1 := Label.new()
-		ul1.text = "[%s] %s" % [str(us["hotkey"]), str(us["name"])]
-		ul1.add_theme_font_override("font", UiTheme.font_semibold)
+		ul1.text = "[%s] %s" % [str(us["hotkey"]), str(us["short"])]
+		ul1.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		ul1.clip_text = true
+		ul1.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+		ul1.add_theme_font_override("font", UiTheme.font_display)
 		ul1.add_theme_font_size_override("font_size", 11)
+		ul1.add_theme_color_override("font_color", UiTheme.TEXT_PRIMARY)
 		var ul2 := Label.new()
-		ul2.text = "%s • %s" % [str(us["role"]).capitalize(), str(us["hint"])]
-		ul2.add_theme_font_size_override("font_size", 10)
-		ul2.add_theme_color_override("font_color", UiTheme.TEXT_SECONDARY)
+		ul2.text = str(us["role"]).capitalize()
+		ul2.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		ul2.clip_text = true
+		ul2.add_theme_font_size_override("font_size", 9)
+		ul2.add_theme_color_override("font_color", sel_col.lightened(0.25))
 		uv.add_child(ul1)
 		uv.add_child(ul2)
-		uh.add_child(uv)
-		up.add_child(uh)
+		up.add_child(uv)
 		ugrid.add_child(up)
 	dv.add_child(ugrid)
 

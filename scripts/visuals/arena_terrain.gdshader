@@ -19,7 +19,7 @@ uniform float roughness_base : hint_range(0.05, 1.0) = 0.65;
 uniform float metallic_base : hint_range(0.0, 1.0) = 0.18;
 uniform float vein_intensity : hint_range(0.0, 5.0) = 2.0;
 uniform float pulse_speed : hint_range(0.0, 5.0) = 1.4;
-uniform float arena_radius = 200.0;
+uniform float arena_radius = 152.0;
 
 varying vec3 v_world_pos;
 varying vec3 v_world_normal;
@@ -114,27 +114,28 @@ void fragment() {
 		float macro_var = fbm(wp * 0.022);
 		float micro_var = fbm(wp * 0.14);
 
-		float road_edge_noise = (micro_var - 0.5) * 2.2;
-		float road_band = (1.0 - smoothstep(4.2, 7.2, lane_perp + road_edge_noise))
-			* smoothstep(18.0, 23.0, r) * (1.0 - smoothstep(166.0, 178.0, r));
-		float center_plaza = 1.0 - smoothstep(24.5, 29.0, r);
-		float d_base = length(vec2(radial_x - 162.0, r * sin(mod_ang)));
-		float base_plaza = 1.0 - smoothstep(18.0, 23.5, d_base);
+		float road_edge_noise = (micro_var - 0.5) * 2.0;
+		float road_band = (1.0 - smoothstep(4.0, 6.8, lane_perp + road_edge_noise))
+			* smoothstep(16.0, 21.0, r) * (1.0 - smoothstep(126.0, 138.0, r));
+		float center_plaza = 1.0 - smoothstep(21.5, 25.5, r);
+		float d_base = length(vec2(radial_x - 124.0, r * sin(mod_ang)));
+		float base_plaza = 1.0 - smoothstep(15.5, 20.5, d_base);
 		float road_mask = clamp(max(road_band, max(center_plaza, base_plaza)), 0.0, 1.0);
-		road_mask *= (1.0 - smoothstep(arena_radius - 10.0, arena_radius - 2.0, r));
+		road_mask *= (1.0 - smoothstep(arena_radius - 9.0, arena_radius - 2.0, r));
+		float road_curb_ao = smoothstep(0.06, 0.42, road_mask) * (1.0 - smoothstep(0.42, 0.86, road_mask));
 
-		// Animated biome zones (moat abyss floor now lives below y=-2.25m dedicated liquid surface mesh!)
-		float bridge_w = r * 0.18325957;
-		float moat_band = smoothstep(46.2, 49.0, r) * (1.0 - smoothstep(67.0, 69.8, r));
+		// Animated biome zones (moat abyss floor lives below y=-2.85m dedicated liquid surface mesh)
+		float bridge_w = r * 0.20;
+		float moat_band = smoothstep(34.5, 37.2, r) * (1.0 - smoothstep(52.8, 55.5, r));
 		float off_bridge = smoothstep(bridge_w - 0.6, bridge_w + 1.8, lane_perp);
 		float moat_mask = clamp(moat_band * off_bridge, 0.0, 1.0);
-		float moat_edge = (1.0 - smoothstep(0.0, 2.2, abs(r - 48.0))) + (1.0 - smoothstep(0.0, 2.2, abs(r - 68.0)));
+		float moat_edge = (1.0 - smoothstep(0.0, 2.0, abs(r - 36.0))) + (1.0 - smoothstep(0.0, 2.0, abs(r - 54.0)));
 		moat_edge *= off_bridge;
 
 		float mid_perp = abs(abs(mod_ang) - 0.39269908);
-		float glade_d = length(vec2(r - 124.0, r * mid_perp));
-		float wilds_glade = (1.0 - smoothstep(9.5, 16.5, glade_d)) * (1.0 - road_mask);
-		float wilds_ring = smoothstep(106.0, 114.0, r) * (1.0 - smoothstep(134.0, 144.0, r)) * (1.0 - road_mask);
+		float glade_d = length(vec2(r - 96.0, r * mid_perp));
+		float wilds_glade = (1.0 - smoothstep(7.5, 13.5, glade_d)) * (1.0 - road_mask);
+		float wilds_ring = smoothstep(82.0, 90.0, r) * (1.0 - smoothstep(106.0, 114.0, r)) * (1.0 - road_mask);
 
 		// 2-Scale rotated anti-tiling macro ground sampling
 		vec2 rot_wp = vec2(wp.x * 0.78 - wp.y * 0.62, wp.x * 0.62 + wp.y * 0.78);
@@ -178,17 +179,11 @@ void fragment() {
 			// Verdantia: rich mossy forest slate ground against bioluminescent emerald temple roads
 			alb = mix(alb, g_alb * vec3(0.56, 0.68, 0.56), (1.0 - road_mask) * 0.36);
 		} else {
-			// Vaelora: deepen twilight slate combat ground slightly against brighter sanctuary roads
-			alb = mix(alb, g_alb * vec3(0.68, 0.74, 0.84), (1.0 - road_mask) * 0.28);
+			// Vaelora: rich twilight moss-teal grove beds contrasting crisply with obsidian-gold stone avenues
+			alb = mix(alb, g_alb * vec3(0.46, 0.62, 0.72), (1.0 - road_mask) * 0.42);
 		}
 		vec3 cliff_tint = mix(dark_color.rgb * 0.48, g_alb * 0.56, strata);
 		alb = mix(alb, cliff_tint, cliff_mask * 0.82);
-
-		float conduit = (1.0 - smoothstep(0.18, 0.56, lane_perp)) * smoothstep(26.5, 30.0, r) * (1.0 - smoothstep(145.0, 152.0, r));
-		float pulse = 0.65 + 0.35 * sin(r * 0.28 - t * 2.1);
-		float zone_rim = (1.0 - smoothstep(0.22, 0.72, abs(r - 26.0))) * 0.58
-			+ (1.0 - smoothstep(0.20, 0.64, abs(r - 112.0))) * 0.25
-			+ (1.0 - smoothstep(0.24, 0.75, abs(r - 162.0))) * 0.38;
 
 		float outer_lava = 0.0;
 		if ((biome_mode == 6 || biome_mode == 1 || biome_mode == 4 || biome_mode == 7) && r > arena_radius + 4.0) {
@@ -197,32 +192,10 @@ void fragment() {
 			outer_lava = crev * g_scale * (0.65 + 0.35 * sin(t * 1.4 + macro_var * 8.0));
 		}
 
-		float flow_m = fbm(wp * 0.24 + vec2(cos(ang) * t * 0.22, sin(ang) * t * 0.22) + t * 0.14);
-		float flow_s = fbm(wp * 0.52 - vec2(sin(ang), cos(ang)) * t * 0.18);
-		float glow_streak = smoothstep(0.42, 0.78, flow_m * 0.65 + flow_s * 0.35);
-		vec3 moat_alb = dark_color.rgb * 0.28;
-		vec3 moat_em = mix(vein_color.rgb * 0.75, accent_color.rgb * 0.92, glow_streak * 0.55) * (0.48 + glow_streak * 0.75) * vein_intensity;
-		if (biome_mode == 0) {
-			float neb = smoothstep(0.38, 0.76, flow_m * 0.65 + flow_s * 0.35);
-			float stars = pow(clamp(value_noise(wp * 2.4 + t * 0.06), 0.0, 1.0), 10.0) * 1.45;
-			moat_alb = vec3(0.018, 0.025, 0.075);
-			moat_em = mix(vec3(0.08, 0.28, 0.64), vec3(0.24, 0.64, 0.94), neb) * (0.55 + neb * 0.62) + vec3(0.95, 0.80, 0.35) * stars;
-		} else if (biome_mode == 6 || biome_mode == 3) {
-			moat_alb = vec3(0.16, 0.04, 0.015);
-			moat_em = mix(vein_color.rgb * 0.82, vec3(0.98, 0.64, 0.22), glow_streak) * (0.68 + glow_streak * 0.78);
-		} else if (biome_mode == 7) {
-			moat_alb = vec3(0.02, 0.10, 0.08);
-			moat_em = mix(vec3(0.05, 0.58, 0.44), accent_color.rgb * 0.85, glow_streak) * (0.62 + glow_streak * 0.72);
-		} else if (biome_mode == 4) {
-			moat_alb = vec3(0.03, 0.11, 0.20);
-			moat_em = mix(vec3(0.10, 0.55, 0.82), accent_color.rgb * 0.88, glow_streak) * (0.62 + glow_streak * 0.75);
-		}
-
-		float rim_ao = 1.0 - 0.24 * smoothstep(188.0, 196.0, r) * (1.0 - smoothstep(196.0, 204.0, r));
+		float rim_ao = 1.0 - 0.28 * smoothstep(arena_radius - 10.0, arena_radius - 2.0, r) * (1.0 - smoothstep(arena_radius - 2.0, arena_radius + 4.0, r));
 		alb = mix(alb, alb * 0.90 + dark_color.rgb * 0.08, wilds_ring * 0.35);
 		alb = mix(alb, dark_color.rgb * 0.72 + g_alb * 0.36, wilds_glade * 0.55);
-		alb = mix(alb, vein_color.rgb * 0.55, clamp(conduit * 0.55 * pulse, 0.0, 0.65));
-		alb = mix(alb, accent_color.rgb * 0.50, clamp(zone_rim * 0.35, 0.0, 0.45));
+		alb *= (1.0 - road_curb_ao * 0.24);
 		alb = mix(alb, dark_color.rgb * 0.34, moat_mask);
 		alb = mix(alb, dark_color.rgb * 0.48, clamp(moat_edge * 0.78, 0.0, 0.78));
 		alb = clamp(alb * rim_ao, vec3(0.015), vec3(0.56));
@@ -230,7 +203,7 @@ void fragment() {
 		NORMAL_MAP = mix(g_nrm, r_nrm, road_mask);
 		NORMAL_MAP_DEPTH = 1.25;
 		ALBEDO = alb;
-		float rgh_val = mix(g_rgh, r_rgh, road_mask) * mix(0.86, 1.12, cliff_mask) - conduit * 0.18;
+		float rgh_val = mix(g_rgh, r_rgh, road_mask) * mix(0.86, 1.12, cliff_mask);
 		if (biome_mode == 4) {
 			rgh_val *= 0.74;
 		}
@@ -238,8 +211,7 @@ void fragment() {
 		ROUGHNESS = clamp(rgh_val, 0.16, 0.96);
 		float met_floor = (biome_mode == 2) ? clamp(metallic_base * 1.25, 0.28, 0.72) : mix(metallic_base * 0.55, metallic_base * 1.15, road_mask);
 		METALLIC = clamp(met_floor, 0.02, 0.72);
-		EMISSION = (vein_color.rgb * (conduit * pulse * vein_intensity * 0.55 + outer_lava * 1.45)
-			+ accent_color.rgb * (zone_rim * vein_intensity * 0.32)) * (1.0 - moat_mask);
+		EMISSION = (vein_color.rgb * (outer_lava * 1.45)) * (1.0 - moat_mask);
 	} else {
 	float n_macro = fbm(wp * 0.055);
 	float n_micro = fbm(wp * 0.35);
@@ -354,29 +326,20 @@ void fragment() {
 		}
 	}
 
-	// Radial sanctuary arena zone demarcations (r = 26, 48..68 moat, 112, 162, outer rim 192..200)
-	float ring_15 = 1.0 - smoothstep(0.20, 0.70, abs(r - 26.0));
-	float ring_52 = 1.0 - smoothstep(0.18, 0.62, abs(r - 112.0));
-	float ring_80 = 1.0 - smoothstep(0.22, 0.75, abs(r - 162.0));
-	float outer_rim = smoothstep(arena_radius - 9.0, arena_radius - 1.2, r);
-
-	float zone_glow = max(ring_15 * 0.45, max(ring_52 * 0.25, ring_80 * 0.35));
-	accent_mask = clamp(accent_mask + zone_glow * 0.38, 0.0, 0.95);
-
+	float outer_rim = smoothstep(arena_radius - 7.0, arena_radius - 1.0, r);
 	vec3 stone = mix(dark_color.rgb, base_color.rgb, clamp(0.45 + tile_shade + n_macro * 0.42, 0.0, 1.0));
-	stone = mix(stone, vein_color.rgb * 0.78, clamp(vein_mask * 0.65, 0.0, 1.0));
-	stone = mix(stone, accent_color.rgb * 0.65, clamp(accent_mask * 0.32, 0.0, 0.75));
+	stone = mix(stone, vein_color.rgb * 0.55, clamp(vein_mask * 0.45, 0.0, 1.0));
+	stone = mix(stone, accent_color.rgb * 0.45, clamp(accent_mask * 0.25, 0.0, 0.65));
 	stone = mix(stone, dark_color.rgb * 0.65, outer_rim * 0.65);
 
-	// Analytical screen/world derivatives for crisp tangent-space micro-relief
 	float dx = dFdx(h);
 	float dy = dFdy(h);
 	NORMAL_MAP = normalize(vec3(0.5 - dx * 2.8, 0.5 - dy * 2.8, 1.0));
 	NORMAL_MAP_DEPTH = 0.85;
 
 	ALBEDO = stone;
-	ROUGHNESS = clamp(rough_mod - vein_mask * 0.22, 0.10, 0.96);
+	ROUGHNESS = clamp(rough_mod - vein_mask * 0.18, 0.12, 0.96);
 	METALLIC = clamp(met_mod, 0.0, 0.92);
-	EMISSION = vein_color.rgb * (vein_mask * vein_intensity) + accent_color.rgb * (accent_mask * vein_intensity * 0.55);
+	EMISSION = vein_color.rgb * (vein_mask * vein_intensity * 0.35);
 	}
 }

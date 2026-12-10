@@ -76,6 +76,7 @@ static var _portrait_mask_shader: Shader
 static var _grain_shader: Shader
 static var _gold_title_shader: Shader
 static var _gold_btn_tex_cache: Dictionary = {}
+static var _obsidian_panel_tex_cache: Dictionary = {}
 
 # Active Race UI Skin state (switchable at runtime from Opening Menu bottom bar or Auto-Match!)
 static var active_theme_race: String = "aetherian"
@@ -405,6 +406,41 @@ static func _flat_btn(
 		sb.shadow_offset = Vector2(0, 2)
 	return sb
 
+static func _get_obsidian_panel_tex(accent_col: Color, top_accent: int) -> ImageTexture:
+	var ck := "%s:%d" % [accent_col.to_html(false), top_accent]
+	if _obsidian_panel_tex_cache.has(ck):
+		return _obsidian_panel_tex_cache[ck] as ImageTexture
+	var w := 96
+	var h := 96
+	var img := Image.create(w, h, false, Image.FORMAT_RGBA8)
+	var bg_top := Color(0.048, 0.072, 0.132, 0.96)
+	var bg_bot := Color(0.020, 0.030, 0.062, 0.98)
+	var outer_bezel := Color(0.010, 0.014, 0.028, 0.99)
+	var gold_edge := Color(clampf(GOLD_DYN.r * 0.92, 0.15, 1.0), clampf(GOLD_DYN.g * 0.88, 0.15, 1.0), clampf(GOLD_DYN.b * 0.82, 0.10, 1.0), 0.92)
+	var hi_edge := gold_edge.lerp(accent_col, 0.25 if top_accent >= 2 else 0.40)
+	var inner_shadow := Color(0.014, 0.020, 0.044, 0.95)
+	for y in range(h):
+		var ty := float(y) / float(h - 1)
+		var base_c := bg_top.lerp(bg_bot, ty)
+		for x in range(w):
+			var c := base_c
+			var edge_d := mini(mini(x, w - 1 - x), mini(y, h - 1 - y))
+			var corner_d := maxi(absi(x - (0 if x < w / 2 else w - 1)), absi(y - (0 if y < h / 2 else h - 1)))
+			if edge_d == 0:
+				c = outer_bezel
+			elif edge_d == 1:
+				c = hi_edge if y < 3 else gold_edge.darkened(0.28)
+			elif edge_d == 2:
+				c = inner_shadow
+			elif edge_d == 4 and top_accent >= 2:
+				c = Color(gold_edge.r, gold_edge.g, gold_edge.b, 0.36)
+			if corner_d <= 6 and edge_d <= 4:
+				c = hi_edge.lightened(0.22) if (corner_d == 3 or corner_d == 4) else outer_bezel
+			img.set_pixel(x, y, c)
+	var itex := ImageTexture.create_from_image(img)
+	_obsidian_panel_tex_cache[ck] = itex
+	return itex
+
 static func make_panel_style(
 	accent: Color = GOLD_DIM,
 	radius: int = 6,
@@ -433,6 +469,20 @@ static func make_panel_style(
 			sbt.content_margin_bottom = eff_pad
 			sbt.modulate_color = Color(0.95, 0.96, 1.0, clampf(eff_bg.a + 0.04, 0.88, 0.98))
 			return sbt
+	if (top_accent >= 1 or radius >= 8) and accent.a > 0.05:
+		var otex := _get_obsidian_panel_tex(accent, maxi(1, top_accent))
+		var osb := StyleBoxTexture.new()
+		osb.texture = otex
+		osb.texture_margin_left = 10
+		osb.texture_margin_right = 10
+		osb.texture_margin_top = 10
+		osb.texture_margin_bottom = 10
+		osb.content_margin_left = pad
+		osb.content_margin_right = pad
+		osb.content_margin_top = pad
+		osb.content_margin_bottom = pad
+		osb.modulate_color = Color(1.0, 1.0, 1.0, clampf(eff_bg.a + 0.04, 0.88, 0.99))
+		return osb
 	var sb := StyleBoxFlat.new()
 	sb.bg_color = eff_bg
 	sb.border_color = accent
@@ -599,13 +649,13 @@ static func apply_button(btn: Button, variant: String = "default", accent: Color
 			btn.add_theme_color_override("font_color", Color("#FFE4E6"))
 			btn.add_theme_color_override("font_hover_color", Color("#FFFFFF"))
 		"card":
-			sb_n = _flat_btn(Color(0.028, 0.045, 0.086, 0.86), BORDER_SUBTLE, 12, 8, 1, 4)
-			sb_h = _flat_btn(Color(0.048, 0.078, 0.145, 0.94), accent, 12, 8, 1, 4, 2)
-			sb_p = _flat_btn(BG_ELEVATED, accent.lightened(0.2), 12, 8, 1, 4)
+			sb_n = _flat_btn(Color(0.032, 0.050, 0.095, 0.92), Color(GOLD_DYN.r, GOLD_DYN.g, GOLD_DYN.b, 0.45), 10, 8, 1, 5, 2, -1, Color(0.0, 0.0, 0.0, 0.45))
+			sb_h = _flat_btn(Color(0.058, 0.092, 0.168, 0.96), accent.lightened(0.15), 10, 8, 1, 5, 2, -1, Color(accent.r, accent.g, accent.b, 0.25))
+			sb_p = _flat_btn(BG_ELEVATED, accent.lightened(0.25), 10, 8, 2, 5)
 		"card_active":
-			sb_n = _flat_btn(Color(0.050, 0.098, 0.172, 0.94), accent, 12, 8, 2, 4, 2, -1, Color(accent.r, accent.g, accent.b, 0.34))
-			sb_h = _flat_btn(Color(0.065, 0.120, 0.205, 0.98), accent.lightened(0.22), 12, 8, 2, 4, 2, -1, Color(accent.r, accent.g, accent.b, 0.42))
-			sb_p = _flat_btn(BG_ELEVATED, accent.lightened(0.28), 12, 8, 2, 4)
+			sb_n = _flat_btn(Color(0.055, 0.110, 0.195, 0.96), accent.lightened(0.15), 10, 8, 2, 5, 3, -1, Color(accent.r, accent.g, accent.b, 0.42))
+			sb_h = _flat_btn(Color(0.072, 0.135, 0.232, 0.98), accent.lightened(0.28), 10, 8, 2, 5, 3, -1, Color(accent.r, accent.g, accent.b, 0.52))
+			sb_p = _flat_btn(BG_ELEVATED, accent.lightened(0.32), 10, 8, 2, 5)
 		"tab":
 			sb_n = _flat_btn(Color(0.03, 0.045, 0.085, 0.55), Color(0, 0, 0, 0), 14, 7, 0, 4)
 			sb_h = _flat_btn(Color(0.07, 0.11, 0.19, 0.85), BORDER_SUBTLE, 14, 7, 1, 4)

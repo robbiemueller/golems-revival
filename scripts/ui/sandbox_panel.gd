@@ -196,6 +196,7 @@ func _build_ui() -> void:
 		ub.custom_minimum_size = Vector2(0, 28)
 		ub.add_theme_font_size_override("font_size", 10)
 		ub.clip_text = true
+		ub.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 		ub.pressed.connect(func(): _on_unit_btn_pressed(kind_id))
 		ugrid.add_child(ub)
 		_unit_btns[kind_id] = ub
@@ -431,7 +432,7 @@ func refresh() -> void:
 		var slot := str(u_spec["slot"])
 		if _unit_btns.has(slot):
 			var ub: Button = _unit_btns[slot]
-			ub.text = "%s (%s)" % [str(u_spec["short"]), str(u_spec["role"]).substr(0, 3).to_upper()]
+			ub.text = "%s [%s]" % [str(u_spec["short"]), str(u_spec["hotkey"])]
 			UiTheme.apply_button(ub, "pill_active" if (_click_mode and _armed_kind == slot) else "default", UiTheme.CYAN)
 
 	for extra_k in [
