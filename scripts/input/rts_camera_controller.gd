@@ -12,9 +12,9 @@ signal escape_menu_requested
 
 var camera: Camera3D
 var focus_pos: Vector2 = Vector2(0.0, 78.0)
-var zoom_height: float = 48.0
+var zoom_height: float = 38.0
 const MIN_ZOOM := 18.0
-const MAX_ZOOM := 145.0
+const MAX_ZOOM := 112.0
 const PITCH_DEG := -54.0
 
 var selected_ids: Dictionary = {} # uid -> true
@@ -50,7 +50,13 @@ var _shake_time: float = 0.0
 var _shake_dur: float = 0.0
 var _shake_mag: float = 0.0
 var _shake_phase: float = 0.0
-var _target_zoom_height: float = 48.0
+var _target_zoom_height: float = 38.0
+var hovered_unit_id: int = -1
+var hovered_barricade_id: int = -1
+var target_flash_unit_id: int = -1
+var target_flash_barricade_id: int = -1
+var target_flash_timer: float = 0.0
+var order_markers: Array[Dictionary] = []
 
 func add_shake(magnitude: float, duration: float = 0.35) -> void:
 	if magnitude >= _shake_mag or _shake_time <= 0.0:
@@ -75,6 +81,12 @@ func bind_sim(sim: GolemSim) -> void:
 	control_groups.clear()
 	camera_bookmarks.clear()
 	inspected_enemy_id = -1
+	hovered_unit_id = -1
+	hovered_barricade_id = -1
+	target_flash_unit_id = -1
+	target_flash_barricade_id = -1
+	target_flash_timer = 0.0
+	order_markers.clear()
 	active_subgroup_kind = ""
 	last_alert_pos = Vector2.ZERO
 	last_alert_time_ms = -999999
@@ -93,8 +105,8 @@ func set_modal_open(open: bool) -> void:
 func set_menu_orbit(active: bool) -> void:
 	menu_orbit_active = active
 	if not active:
-		zoom_height = 48.0
-		_target_zoom_height = 48.0
+		zoom_height = 38.0
+		_target_zoom_height = 38.0
 		focus_own_base()
 		_apply_camera_transform()
 
@@ -229,12 +241,14 @@ func _process(delta: float) -> void:
 		var base_perp := Vector2(-inward.y, inward.x)
 		var sway := sin(_orbit_angle) * 0.16
 		var cam_dir := inward.rotated(0.22 + sway)
-		var cam_xz := target_xz + cam_dir * 8.4
-		camera.position = Vector3(cam_xz.x, 3.25 + cos(_orbit_angle * 0.7) * 0.16, cam_xz.y)
-		var look_xz := target_xz + base_perp * 1.45 - inward * 0.45
-		camera.look_at(Vector3(look_xz.x, 1.65, look_xz.y), Vector3.UP)
+		var cam_xz := target_xz + cam_dir * 10.6
+		camera.position = Vector3(cam_xz.x, 4.1 + cos(_orbit_angle * 0.7) * 0.16, cam_xz.y)
+		var look_xz := target_xz + base_perp * 1.65 - inward * 0.55
+		camera.look_at(Vector3(look_xz.x, 2.4, look_xz.y), Vector3.UP)
 		return
 	if _sim == null or modal_open or _sim.draft_active:
+		hovered_unit_id = -1
+		hovered_barricade_id = -1
 		return
 
 	# Prune dead units from selection & inspected enemy
@@ -310,9 +324,42 @@ func _process(delta: float) -> void:
 		if _shake_time <= 0.0:
 			_apply_camera_transform()
 
+	if target_flash_timer > 0.0:
+		target_flash_timer = maxf(0.0, target_flash_timer - delta)
+		if target_flash_timer <= 0.0:
+			target_flash_unit_id = -1
+			target_flash_barricade_id = -1
+
+	for i in range(order_markers.size() - 1, -1, -1):
+		var om := order_markers[i]
+		om["age"] = float(om["age"]) + delta
+		if float(om["age"]) >= float(om["dur"]):
+			order_markers.remove_at(i)
+
+	var hov_ctrl := vp.gui_get_hovered_control()
+	var over_ui := hov_ctrl != null and hov_ctrl.mouse_filter != Control.MOUSE_FILTER_IGNORE
+	var over_minimap := minimap_ref != null and minimap_ref.visible and minimap_ref.get_global_rect().has_point(mpos)
+	if not is_dragging_box and not is_middle_panning and not over_ui and not over_minimap:
+		var he := _pick_unit_at(mpos, "enemy")
+		if he != null:
+			hovered_unit_id = he.id
+			hovered_barricade_id = -1
+		else:
+			var ho := _pick_unit_at(mpos, "own")
+			if ho != null:
+				hovered_unit_id = ho.id
+				hovered_barricade_id = -1
+			else:
+				hovered_unit_id = -1
+				var hb := _pick_barricade_at(mpos)
+				hovered_barricade_id = hb.id if (hb != null and hb.alive) else -1
+	else:
+		hovered_unit_id = -1
+		hovered_barricade_id = -1
+
 func _apply_camera_transform() -> void:
 	var zoom_t := clampf((zoom_height - MIN_ZOOM) / (MAX_ZOOM - MIN_ZOOM), 0.0, 1.0)
-	var eff_pitch := lerpf(-45.5, -56.5, zoom_t)
+	var eff_pitch := lerpf(-43.0, -54.0, zoom_t)
 	var rad := deg_to_rad(absf(eff_pitch))
 	var back_z := zoom_height / tan(rad)
 	var shake_off := Vector3.ZERO
@@ -395,6 +442,9 @@ func _issue_target_order_at(world: Vector2, order_type: String, shift: bool, ene
 			"type": "attack_unit", "player_id": _sim.human_slot,
 			"unit_ids": ids, "target_id": enemy_pick.id, "queue": shift,
 		})
+		target_flash_unit_id = enemy_pick.id
+		target_flash_barricade_id = -1
+		target_flash_timer = 0.85
 		ground_ping.emit(enemy_pick.pos, Color("#ff4d5e"))
 		minimap_ping_requested.emit(enemy_pick.pos, Color("#ff4d5e"), "attack")
 		command_click.emit(true)
@@ -403,6 +453,9 @@ func _issue_target_order_at(world: Vector2, order_type: String, shift: bool, ene
 			"type": "attack_barricade", "player_id": _sim.human_slot,
 			"unit_ids": ids, "barricade_id": bar_pick.id, "queue": shift,
 		})
+		target_flash_barricade_id = bar_pick.id
+		target_flash_unit_id = -1
+		target_flash_timer = 0.85
 		ground_ping.emit(bar_pick.pos, Color("#fb923c"))
 		minimap_ping_requested.emit(bar_pick.pos, Color("#fb923c"), "attack")
 		command_click.emit(true)
@@ -411,6 +464,9 @@ func _issue_target_order_at(world: Vector2, order_type: String, shift: bool, ene
 			"type": order_type, "player_id": _sim.human_slot,
 			"unit_ids": ids, "pos": cpos, "queue": shift,
 		})
+		if order_markers.size() >= 12:
+			order_markers.remove_at(0)
+		order_markers.append({"pos": cpos, "kind": order_type, "age": 0.0, "dur": 0.55})
 		var pcol := Color("#ff4d5e") if order_type == "attack_move" else (Color("#38bdf8") if order_type == "patrol" else Color("#4ade80"))
 		ground_ping.emit(cpos, pcol)
 		minimap_ping_requested.emit(cpos, pcol, order_type)
@@ -495,7 +551,7 @@ func _finish_box_select(shift: bool, ctrl: bool = false) -> void:
 				var vp_rect := get_viewport().get_visible_rect()
 				for u in _sim.units:
 					if u.alive and u.owner == _sim.human_slot and u.kind == picked.kind:
-						var sp := camera.unproject_position(Vector3(u.pos.x, 0.7, u.pos.y))
+						var sp := camera.unproject_position(Vector3(u.pos.x, 2.4 if u.is_hero else 1.4, u.pos.y))
 						if vp_rect.has_point(sp):
 							selected_ids[u.id] = true
 			else:
@@ -514,7 +570,7 @@ func _finish_box_select(shift: bool, ctrl: bool = false) -> void:
 	for u in _sim.units:
 		if not u.alive or u.owner != _sim.human_slot:
 			continue
-		var sp := camera.unproject_position(Vector3(u.pos.x, 0.7, u.pos.y))
+		var sp := camera.unproject_position(Vector3(u.pos.x, 2.4 if u.is_hero else 1.4, u.pos.y))
 		if rect.has_point(sp):
 			if u.is_structure:
 				found_structs.append(u.id)
@@ -710,10 +766,27 @@ func _get_selected_movable_ids() -> Array[int]:
 			out.append(uid)
 	return out
 
+func get_selected_target_ids() -> Dictionary:
+	var out := {}
+	if _sim == null:
+		return out
+	for uid in selected_ids.keys():
+		var u := _sim.get_unit(uid)
+		if u == null or not u.alive or u.owner != _sim.human_slot:
+			continue
+		if u.target_id > 0:
+			var tu := _sim.get_unit(u.target_id)
+			if tu != null and tu.alive:
+				if u.order == "attack_unit":
+					out[u.target_id] = "explicit"
+				elif not out.has(u.target_id):
+					out[u.target_id] = "auto"
+	return out
+
 func _pick_unit_at(spos: Vector2, filter: String) -> GolemSim.UnitData:
 	var my_team := _sim.players[_sim.human_slot].team
 	var best: GolemSim.UnitData = null
-	var best_d := 34.0
+	var best_d := 48.0
 	for u in _sim.units:
 		if not u.alive:
 			continue
@@ -721,9 +794,16 @@ func _pick_unit_at(spos: Vector2, filter: String) -> GolemSim.UnitData:
 			continue
 		if filter == "enemy" and u.team == my_team:
 			continue
-		var sp := camera.unproject_position(Vector3(u.pos.x, 1.9 if u.is_hero else 1.35, u.pos.y))
-		var d := sp.distance_to(spos)
-		var max_r := maxf(24.0, u.radius * 26.0 * (34.0 / zoom_height))
+		var unit_h := 9.0 if u.kind == "core" else (5.5 if u.is_structure else (5.4 if u.is_hero else 2.8))
+		var feet_w := Vector3(u.pos.x, 0.3, u.pos.y)
+		var head_w := Vector3(u.pos.x, unit_h, u.pos.y)
+		if camera.is_position_behind(feet_w) and camera.is_position_behind(head_w):
+			continue
+		var feet_sp := camera.unproject_position(feet_w)
+		var head_sp := camera.unproject_position(head_w)
+		var closest := Geometry2D.get_closest_point_to_segment(spos, feet_sp, head_sp)
+		var d := closest.distance_to(spos)
+		var max_r := maxf(20.0, u.radius * 32.0 * (38.0 / zoom_height))
 		if d < max_r and d < best_d:
 			best_d = d
 			best = u

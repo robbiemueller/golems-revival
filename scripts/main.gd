@@ -267,7 +267,8 @@ func _process(delta: float) -> void:
 	var alpha := 1.0 if (_paused or sim.draft_active or sim.is_networked) else clampf(_accumulator / GolemSim.SIM_DT, 0.0, 1.0)
 	world_overlay.render_alpha = alpha
 	arena_world.update_visuals(sim, clamped_dt)
-	unit_visuals.sync_visuals(sim, alpha, clamped_dt, cam_ctrl.selected_ids)
+	var target_uids := cam_ctrl.get_selected_target_ids()
+	unit_visuals.sync_visuals(sim, alpha, clamped_dt, cam_ctrl.selected_ids, cam_ctrl.camera, cam_ctrl.hovered_unit_id, target_uids, cam_ctrl.target_flash_unit_id, cam_ctrl.target_flash_timer)
 
 	_hud_timer += clamped_dt
 	if _hud_timer >= 0.08:

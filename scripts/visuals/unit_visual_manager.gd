@@ -27,6 +27,8 @@ var _team_armor_mats: Array[StandardMaterial3D] = []
 var _team_ring_mats: Array[StandardMaterial3D] = []
 var _recolor_shader: Shader
 var _recolor_mat_cache: Dictionary = {} # "kind_owner_surface" -> ShaderMaterial (GPU-batched!)
+var _model_norm_cache: Dictionary = {} # mkey -> {norm_scale, top_y}
+var _shard_mat_cache: Dictionary = {} # html hex -> StandardMaterial3D
 var _evo_mats: Dictionary = {} # tag -> StandardMaterial3D
 var _proj_mesh: SphereMesh
 var _proj_bolt_mesh: BoxMesh
@@ -39,7 +41,11 @@ var _base_ring_mesh: TorusMesh
 var _slash_mesh: ArrayMesh
 var _puff_mesh: SphereMesh
 var _crater_mesh: CylinderMesh
+var _shadow_disc_mesh: CylinderMesh
+var _shadow_disc_mat: StandardMaterial3D
 var _gold_ring_mat: StandardMaterial3D
+var _target_ring_mat: StandardMaterial3D
+var _hover_ring_mat: StandardMaterial3D
 var _debuff_mats: Dictionary = {}
 var _clock: float = 0.0
 
@@ -87,6 +93,27 @@ func _init_shared_resources() -> void:
 	_gold_ring_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 	_gold_ring_mat.albedo_color.a = 0.82
 
+	_target_ring_mat = StandardMaterial3D.new()
+	_target_ring_mat.albedo_color = Color("#ff2d46")
+	_target_ring_mat.emission_enabled = true
+	_target_ring_mat.emission = Color("#ff2d46")
+	_target_ring_mat.emission_energy_multiplier = 2.6
+	_target_ring_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	_target_ring_mat.albedo_color.a = 0.92
+
+	_hover_ring_mat = StandardMaterial3D.new()
+	_hover_ring_mat.albedo_color = Color("#fb7185")
+	_hover_ring_mat.emission_enabled = true
+	_hover_ring_mat.emission = Color("#fb7185")
+	_hover_ring_mat.emission_energy_multiplier = 1.65
+	_hover_ring_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	_hover_ring_mat.albedo_color.a = 0.72
+
+	_shadow_disc_mat = StandardMaterial3D.new()
+	_shadow_disc_mat.albedo_color = Color(0.01, 0.015, 0.03, 0.44)
+	_shadow_disc_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	_shadow_disc_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+
 	var evo_specs := {
 		"aura_fire": Color("#fb923c"),
 		"aura_storm": Color("#38bdf8"),
@@ -127,14 +154,14 @@ func _init_shared_resources() -> void:
 		armor_m.emission_energy_multiplier = 0.32
 		_team_armor_mats.append(armor_m)
 
-		# Sleek subtle team footprint ring so zoomed-out units pop above rings rather than inside neon blobs
+		# Razor-thin subtle team footprint ring so units pop cleanly above the floor
 		var ring_m := StandardMaterial3D.new()
 		ring_m.albedo_color = col
 		ring_m.emission_enabled = true
 		ring_m.emission = col
-		ring_m.emission_energy_multiplier = 0.48
+		ring_m.emission_energy_multiplier = 0.35
 		ring_m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-		ring_m.albedo_color.a = 0.36
+		ring_m.albedo_color.a = 0.28
 		_team_ring_mats.append(ring_m)
 
 	_proj_mesh = SphereMesh.new()
@@ -174,14 +201,14 @@ func _init_shared_resources() -> void:
 	_beam_mesh.size = Vector3(0.14, 0.14, 1.0)
 
 	_ring_mesh = TorusMesh.new()
-	_ring_mesh.inner_radius = 0.88
+	_ring_mesh.inner_radius = 0.94
 	_ring_mesh.outer_radius = 1.00
 	_ring_mesh.rings = 24
 	_ring_mesh.ring_segments = 8
 
 	_base_ring_mesh = TorusMesh.new()
-	_base_ring_mesh.inner_radius = 0.86
-	_base_ring_mesh.outer_radius = 0.96
+	_base_ring_mesh.inner_radius = 0.93
+	_base_ring_mesh.outer_radius = 0.99
 	_base_ring_mesh.rings = 22
 	_base_ring_mesh.ring_segments = 6
 
@@ -198,6 +225,13 @@ func _init_shared_resources() -> void:
 	_crater_mesh.bottom_radius = 1.15
 	_crater_mesh.height = 0.28
 	_crater_mesh.radial_segments = 14
+
+	_shadow_disc_mesh = CylinderMesh.new()
+	_shadow_disc_mesh.top_radius = 1.0
+	_shadow_disc_mesh.bottom_radius = 1.0
+	_shadow_disc_mesh.height = 0.02
+	_shadow_disc_mesh.radial_segments = 16
+	_shadow_disc_mesh.rings = 1
 
 	if ResourceLoader.exists("res://scripts/visuals/team_recolor.gdshader"):
 		_recolor_shader = load("res://scripts/visuals/team_recolor.gdshader") as Shader
@@ -315,11 +349,11 @@ func ingest_events(events: Array[Dictionary]) -> void:
 			"hero_slam":
 				var spos: Vector2 = ev.get("pos", Vector2.ZERO)
 				var scol: Color = ev.get("color", Color("#facc15"))
-				_spawn_ring(spos, Color("#fef08a"), 1.05, 4.4, 0.50)
-				_spawn_ring(spos, scol, 0.75, 3.35, 0.40)
-				_spawn_shards(spos, Color("#fef08a"), 12, 1.55)
-				_spawn_puff(spos, 0.85, scol.lightened(0.28), true, 1.85, 0.40, Vector2.ZERO, 1.9)
-				_spawn_crater(spos, 1.85)
+				_spawn_ring(spos, Color("#fef08a"), 1.35, 5.4, 0.52)
+				_spawn_ring(spos, scol, 0.95, 4.1, 0.42)
+				_spawn_shards(spos, Color("#fef08a"), 12, 1.65)
+				_spawn_puff(spos, 0.95, scol.lightened(0.28), true, 2.25, 0.42, Vector2.ZERO, 2.0)
+				_spawn_crater(spos, 2.35)
 			"hit":
 				_spawn_hit_vfx(ev)
 			"unit_died":
@@ -388,7 +422,7 @@ func _spawn_attack_vfx(ev: Dictionary) -> void:
 
 	if not is_ranged:
 		# Signature Melee Crescent Slash Arc + Race Burst
-		var slash_r := 2.45 if is_hero else 1.48
+		var slash_r := 3.40 if is_hero else 2.15
 		var tilt := 0.24 if is_hero else randf_range(-0.32, 0.32)
 		_spawn_slash(pos, facing, fx_col.lerp(team_col, 0.28), slash_r, tilt, 0.20 if is_hero else 0.16)
 		if is_hero:
@@ -466,15 +500,22 @@ func _spawn_hit_vfx(ev: Dictionary) -> void:
 func _spawn_shards(pos: Vector2, col: Color, count: int, speed_scale: float) -> void:
 	if _vfx_shards.size() >= 160:
 		return
-	var mat := StandardMaterial3D.new()
-	mat.albedo_color = col.lightened(0.25)
-	mat.emission_enabled = true
-	mat.emission = col
-	mat.emission_energy_multiplier = 2.6
+	var ckey := col.to_html(false)
+	var mat: StandardMaterial3D
+	if _shard_mat_cache.has(ckey):
+		mat = _shard_mat_cache[ckey]
+	else:
+		mat = StandardMaterial3D.new()
+		mat.albedo_color = col.lightened(0.25)
+		mat.emission_enabled = true
+		mat.emission = col
+		mat.emission_energy_multiplier = 2.6
+		_shard_mat_cache[ckey] = mat
 	for _k in range(mini(count, 165 - _vfx_shards.size())):
 		var m := MeshInstance3D.new()
 		m.mesh = _shard_mesh
 		m.material_override = mat
+		m.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		var a := randf_range(0.0, TAU)
 		var spd := randf_range(3.2, 8.8) * speed_scale
 		var vy := randf_range(4.5, 10.5) * speed_scale
@@ -505,6 +546,7 @@ func _spawn_beam(from_p: Vector2, to_p: Vector2, col: Color) -> void:
 	var m := MeshInstance3D.new()
 	m.mesh = _beam_mesh
 	m.material_override = mat
+	m.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	var mid := (from_p + to_p) * 0.5
 	m.position = Vector3(mid.x, 1.35, mid.y)
 	m.rotation.y = atan2(delta.x, delta.y)
@@ -525,6 +567,7 @@ func _spawn_ring(pos: Vector2, col: Color, start_r: float, end_r: float, dur: fl
 	var m := MeshInstance3D.new()
 	m.mesh = _ring_mesh
 	m.material_override = mat
+	m.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	m.position = Vector3(pos.x, 0.22, pos.y)
 	m.scale = Vector3(start_r, 0.25, start_r)
 	add_child(m)
@@ -533,9 +576,14 @@ func _spawn_ring(pos: Vector2, col: Color, start_r: float, end_r: float, dur: fl
 		"node": m, "mat": mat, "start": start_r, "end": end_r, "age": 0.0, "dur": dur,
 	})
 
-func sync_visuals(sim: GolemSim, alpha: float, dt: float, selected_ids: Dictionary) -> void:
+func sync_visuals(sim: GolemSim, alpha: float, dt: float, selected_ids: Dictionary, cam: Camera3D = null, hovered_uid: int = -1, target_uids: Dictionary = {}, flash_uid: int = -1, flash_t: float = 0.0) -> void:
 	_clock += dt
 	var alive_ids := {}
+	var vp_rect := Rect2()
+	var use_frustum := false
+	if cam != null and cam.get_viewport() != null:
+		vp_rect = cam.get_viewport().get_visible_rect().grow(240.0)
+		use_frustum = vp_rect.size.x > 16.0 and vp_rect.size.y > 16.0
 
 	for u in sim.units:
 		if not u.alive:
@@ -553,19 +601,48 @@ func sync_visuals(sim: GolemSim, alpha: float, dt: float, selected_ids: Dictiona
 		var body: Node3D = rec["body"]
 		var sel_ring: MeshInstance3D = rec["sel_ring"]
 
-		var p2 := u.prev_pos.lerp(u.pos, alpha)
-		rec["last_pos"] = p2
+		var sim_p2 := u.prev_pos.lerp(u.pos, alpha)
+		var prev_vis: Vector2 = rec.get("vis_pos", sim_p2) as Vector2
+		var p2 := sim_p2 if prev_vis.distance_squared_to(sim_p2) > 20.25 else prev_vis.lerp(sim_p2, clampf(dt * 42.0, 0.0, 1.0))
+		rec["vis_pos"] = p2
+		rec["last_pos"] = sim_p2
 		root.position = Vector3(p2.x, 0.12, p2.y)
+
+		var in_view := true
+		if use_frustum:
+			var wp := Vector3(p2.x, 2.0, p2.y)
+			if cam.is_position_behind(wp):
+				in_view = false
+			else:
+				var sp := cam.unproject_position(wp)
+				if not vp_rect.has_point(sp):
+					in_view = false
+
+		var norm_sc := float(rec.get("norm_scale", 1.0))
+
 		if not u.is_structure:
-			var spd := u.vel.length()
-			var vis_yaw: float = lerp_angle(float(rec.get("vis_yaw", u.facing)), u.facing, clampf(dt * 14.0, 0.0, 1.0))
+			var anim_p: AnimationPlayer = rec.get("anim_player", null)
+			if anim_p != null:
+				anim_p.active = in_view
+			if not in_view:
+				sel_ring.visible = false
+				var tr_off: MeshInstance3D = rec.get("target_ring", null)
+				if tr_off != null:
+					tr_off.visible = false
+				continue
+
+			var real_spd := u.pos.distance_to(u.prev_pos) / GolemSim.SIM_DT
+			var vis_spd := lerpf(float(rec.get("vis_speed", real_spd)), real_spd, clampf(dt * 14.0, 0.0, 1.0))
+			rec["vis_speed"] = vis_spd
+
+			var vis_yaw: float = lerp_angle(float(rec.get("vis_yaw", u.facing)), u.facing, clampf(dt * 18.0, 0.0, 1.0))
 			rec["vis_yaw"] = vis_yaw
 			body.rotation.y = vis_yaw
 
 			var walking: bool = bool(rec.get("is_walking", false))
-			if spd > 0.95:
+			if vis_spd > 1.35:
 				walking = true
-			elif spd < 0.35:
+			elif vis_spd < 0.55:
 				walking = false
 			rec["is_walking"] = walking
 
@@ -578,9 +655,9 @@ func sync_visuals(sim: GolemSim, alpha: float, dt: float, selected_ids: Dictiona
 
 			var atk_dur := 0.62 if u.is_hero else clampf(u.attack_cd * 0.68, 0.36, 0.56)
 			var atk_t := clampf(1.0 - (u.attack_anim / maxf(0.1, atk_dur)), 0.0, 1.0) if u.attack_anim > 0.0 else 0.0
-			var lunge_amp := 0.44 if is_quad else (0.14 if (has_skel and anim_clips_dict.has("attack")) else 0.30)
+			var lunge_amp := 0.58 if is_quad else (0.18 if (has_skel and anim_clips_dict.has("attack")) else 0.42)
 			var lunge := sin(atk_t * PI) * lunge_amp if u.attack_anim > 0.0 else 0.0
-			var hop := sin(atk_t * PI) * 0.24 if (is_quad and u.attack_anim > 0.0) else 0.0
+			var hop := sin(atk_t * PI) * 0.30 if (is_quad and u.attack_anim > 0.0) else 0.0
 			var walk_phase := _clock * 12.0 + float(u.id) * 0.7
 			var bob := hop if has_skel else (absf(sin(walk_phase)) * 0.16 if walking else sin(_clock * 2.4 + float(u.id)) * 0.028)
 			var fwd := Vector3(sin(vis_yaw), 0.0, cos(vis_yaw))
@@ -595,17 +672,32 @@ func sync_visuals(sim: GolemSim, alpha: float, dt: float, selected_ids: Dictiona
 				body.rotation.z = 0.0
 				body.rotation.x = 0.0
 
-			var idle_breath := 1.0 + (sin(_clock * 3.1 + float(u.id)) * 0.025 if (is_quad and not walking and u.attack_anim <= 0.0) else 0.0)
-			var recoil := (1.0 + (u.flash_timer * 0.45 if u.flash_timer > 0.0 else 0.0) + (sin(atk_t * PI) * 0.07 if u.attack_anim > 0.0 else 0.0)) * idle_breath
+			var idle_breath := 1.0 + (sin(_clock * 3.1 + float(u.id)) * 0.02 if (is_quad and not walking and u.attack_anim <= 0.0) else 0.0)
+			var recoil := (1.0 + (u.flash_timer * 0.40 if u.flash_timer > 0.0 else 0.0) + (sin(atk_t * PI) * 0.065 if u.attack_anim > 0.0 else 0.0)) * idle_breath
 			if u.is_hero:
 				var hb := sim.players[u.owner].hero_build
-				var hsc := (2.18 + hb.scale_bonus * 1.45) * recoil
+				var hsc := norm_sc * (1.0 + hb.scale_bonus * 0.42) * recoil
 				body.scale = Vector3(hsc, hsc, hsc)
 				_sync_hero_evolutions(rec, u.owner, hb)
 			else:
-				var base_u_sc := 1.08 if is_quad else 1.28
-				var sc := minf(1.68, base_u_sc + float(u.tier - 1) * 0.08) * recoil
+				var sc := norm_sc * (1.0 + float(u.tier - 1) * 0.055) * recoil
 				body.scale = Vector3(sc, sc, sc)
+
+			var tr_ring: MeshInstance3D = rec.get("target_ring", null)
+			if tr_ring != null:
+				var is_exp := str(target_uids.get(u.id, "")) == "explicit"
+				var is_flashing := (u.id == flash_uid and flash_t > 0.0)
+				var is_auto := target_uids.has(u.id)
+				var is_hov := (u.id == hovered_uid)
+				if is_exp or is_flashing or is_auto or is_hov:
+					tr_ring.visible = true
+					tr_ring.material_override = _target_ring_mat if (is_exp or is_flashing or is_auto) else _hover_ring_mat
+					var pulse := 1.0 + (sin(_clock * 12.0) * 0.09 if (is_exp or is_flashing) else 0.0)
+					var tr_base := maxf(1.15, u.radius * 1.32) * pulse
+					tr_ring.scale = Vector3(tr_base, 0.25, tr_base)
+				else:
+					tr_ring.visible = false
+
 			var dr: MeshInstance3D = rec.get("debuff_ring", null)
 			if dr != null:
 				if u.shred_timer > 0.0:
@@ -619,10 +711,16 @@ func sync_visuals(sim: GolemSim, alpha: float, dt: float, selected_ids: Dictiona
 					dr.material_override = _debuff_mats["slow"]
 				else:
 					dr.visible = false
-			var anim_p: AnimationPlayer = rec.get("anim_player", null)
 			if anim_p != null:
-				_update_anim_state(anim_p, anim_clips_dict, walking, u.attack_anim > 0.0, atk_started, spd, u.move_speed, u.attack_cd, is_quad)
+				_update_anim_state(anim_p, anim_clips_dict, walking, u.attack_anim > 0.0, atk_started, vis_spd, u.move_speed, u.attack_cd, is_quad)
 		else:
+			body.scale = Vector3(norm_sc, norm_sc, norm_sc)
+			var tr_s: MeshInstance3D = rec.get("target_ring", null)
+			if tr_s != null:
+				var is_targeted_s := target_uids.has(u.id) or (u.id == flash_uid and flash_t > 0.0) or (u.id == hovered_uid)
+				tr_s.visible = is_targeted_s
+				if is_targeted_s:
+					tr_s.material_override = _target_ring_mat if (target_uids.has(u.id) or u.id == flash_uid) else _hover_ring_mat
 			var crystal: Node3D = rec["crystal"]
 			if crystal != null:
 				if u.model_key.begins_with("meridian_"):
@@ -777,10 +875,13 @@ func sync_visuals(sim: GolemSim, alpha: float, dt: float, selected_ids: Dictiona
 			pnode = MeshInstance3D.new()
 			pnode.mesh = _proj_lance_mesh if pr.style == "bolt" else (_proj_orb_mesh if pr.style == "plasma" else _proj_mesh)
 			pnode.material_override = _team_mats[pr.owner]
+			pnode.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 			if pr.style == "ember":
-				pnode.scale = Vector3(1.75, 1.75, 1.75)
+				pnode.scale = Vector3(2.0, 2.0, 2.0)
 			elif pr.style == "plasma":
-				pnode.scale = Vector3(1.35, 1.35, 1.35)
+				pnode.scale = Vector3(1.55, 1.55, 1.55)
+			else:
+				pnode.scale = Vector3(1.3, 1.3, 1.3)
 			add_child(pnode)
 			_proj_nodes[pr.id] = pnode
 		var pp := pr.prev_pos.lerp(pr.pos, alpha)
@@ -959,43 +1060,69 @@ func _create_unit_node(u: GolemSim.UnitData, skin_id: String = "monolith", race_
 	var anim_clips: Dictionary = {}
 	var has_skeletal := false
 	var is_quad := false
+	var norm_scale := 1.0
+	var top_y := 3.0
 
-	# Always-on team-color base ring under every combat unit (Gold halo ring for Hero Golems!)
+	# Grounded contact shadow + single clean team ring (single Hero gold ring + clean selection/target rings)
 	if not u.is_structure:
+		var sdisc := MeshInstance3D.new()
+		sdisc.mesh = _shadow_disc_mesh
+		sdisc.material_override = _shadow_disc_mat
+		sdisc.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		var sd_r := maxf(0.85, u.radius * 1.06)
+		sdisc.scale = Vector3(sd_r, 1.0, sd_r)
+		sdisc.position.y = 0.02
+		root.add_child(sdisc)
+
 		var team_ring := MeshInstance3D.new()
 		team_ring.mesh = _base_ring_mesh
 		team_ring.material_override = _team_ring_mats[u.owner]
-		var tr := maxf(0.72, u.radius * 1.12)
-		team_ring.scale = Vector3(tr, 0.2, tr)
-		team_ring.position.y = 0.05
+		team_ring.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		var tr := maxf(0.82, u.radius * 1.02)
+		team_ring.scale = Vector3(tr, 0.20, tr)
+		team_ring.position.y = 0.04
 		root.add_child(team_ring)
 		if u.is_hero:
 			var gold_ring := MeshInstance3D.new()
 			gold_ring.mesh = _ring_mesh
 			gold_ring.material_override = _gold_ring_mat
-			var gr := maxf(1.42, u.radius * 1.48)
-			gold_ring.scale = Vector3(gr, 0.25, gr)
-			gold_ring.position.y = 0.08
+			gold_ring.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			var gr := maxf(1.38, u.radius * 0.94)
+			gold_ring.scale = Vector3(gr, 0.24, gr)
+			gold_ring.position.y = 0.06
 			root.add_child(gold_ring)
 
-	# Crisp bright white selection ring sitting cleanly outside the team ring when selected
+	# Crisp bright white selection ring when selected
 	var sel_ring := MeshInstance3D.new()
 	sel_ring.mesh = _ring_mesh
 	sel_ring.material_override = _sel_ring_mat
-	var sr := maxf(1.05, u.radius * 1.56)
+	sel_ring.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	var sr := maxf(1.06, u.radius * 1.15)
 	sel_ring.scale = Vector3(sr, 0.26, sr)
-	sel_ring.position.y = 0.10
+	sel_ring.position.y = 0.09
 	sel_ring.visible = false
 	root.add_child(sel_ring)
+
+	# Bold crimson target / hover ring when focus-targeted or hovered
+	var target_ring := MeshInstance3D.new()
+	target_ring.mesh = _ring_mesh
+	target_ring.material_override = _target_ring_mat
+	target_ring.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	var tr2 := maxf(1.12, u.radius * 1.24)
+	target_ring.scale = Vector3(tr2, 0.25, tr2)
+	target_ring.position.y = 0.11
+	target_ring.visible = false
+	root.add_child(target_ring)
 
 	var debuff_ring: MeshInstance3D = null
 	if not u.is_structure:
 		debuff_ring = MeshInstance3D.new()
 		debuff_ring.mesh = _ring_mesh
 		debuff_ring.material_override = _debuff_mats["shred"]
-		var dr_sc := maxf(0.76, u.radius * 1.28)
+		debuff_ring.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		var dr_sc := maxf(0.92, u.radius * 1.12)
 		debuff_ring.scale = Vector3(dr_sc, 0.22, dr_sc)
-		debuff_ring.position.y = 0.11
+		debuff_ring.position.y = 0.10
 		debuff_ring.visible = false
 		root.add_child(debuff_ring)
 
@@ -1011,7 +1138,7 @@ func _create_unit_node(u: GolemSim.UnitData, skin_id: String = "monolith", race_
 			mkey = u.kind
 	if _custom_scenes.has(mkey):
 		var inst: Node3D = (_custom_scenes[mkey] as PackedScene).instantiate()
-		_apply_team_materials_recursive(inst, raw_key, u.owner, armor_mat, team_mat, FactionData.PLAYER_COLORS[u.owner]["color"], skin_id)
+		_apply_team_materials_recursive(inst, raw_key, u.owner, armor_mat, team_mat, FactionData.PLAYER_COLORS[u.owner]["color"], skin_id, u.is_hero or u.is_structure)
 		anim_player = _find_anim_player(inst)
 		if anim_player != null:
 			var resolved := _resolve_anim_clips(anim_player)
@@ -1039,6 +1166,9 @@ func _create_unit_node(u: GolemSim.UnitData, skin_id: String = "monolith", race_
 						var sz: Vector3 = mi0.mesh.get_aabb().size
 						if sz.x > sz.z * 1.15:
 							inst.rotation.y = -PI * 0.5
+		var norm_info := _compute_model_norm(inst, mkey, u, is_quad)
+		norm_scale = float(norm_info["norm_scale"])
+		top_y = float(norm_info["top_y"])
 		body.add_child(inst)
 	else:
 		if u.is_hero:
@@ -1244,14 +1374,13 @@ func _create_unit_node(u: GolemSim.UnitData, skin_id: String = "monolith", race_
 		body.add_child(evo_root)
 		evo_auras = Node3D.new()
 		root.add_child(evo_auras)
-		var deity_ring := _add_torus(evo_auras, 1.95, 2.08, Vector3(0.0, 0.09, 0.0), _team_ring_mats[u.owner])
-		deity_ring.scale.y = 0.22
 
 	add_child(root)
 	return {
 		"root": root,
 		"body": body,
 		"sel_ring": sel_ring,
+		"target_ring": target_ring,
 		"primary": primary,
 		"base_mat": base_mat,
 		"crystal": crystal,
@@ -1265,6 +1394,10 @@ func _create_unit_node(u: GolemSim.UnitData, skin_id: String = "monolith", race_
 		"anim_clips": anim_clips,
 		"has_skeletal": has_skeletal,
 		"is_quad": is_quad,
+		"norm_scale": norm_scale,
+		"top_y": top_y,
+		"vis_pos": u.pos,
+		"vis_speed": 0.0,
 		"vis_yaw": u.facing,
 		"is_walking": false,
 		"prev_atk_anim": 0.0,
@@ -1417,6 +1550,7 @@ func _spawn_slash(pos: Vector2, facing: float, col: Color, radius: float, tilt: 
 	var m := MeshInstance3D.new()
 	m.mesh = _slash_mesh
 	m.material_override = mat
+	m.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	m.position = Vector3(pos.x, 1.08, pos.y)
 	m.rotation = Vector3(tilt * 0.45, facing - 0.65, tilt)
 	m.scale = Vector3(radius * 0.72, radius * 0.72, radius * 0.72)
@@ -1440,6 +1574,7 @@ func _spawn_puff(pos: Vector2, y_h: float, col: Color, emissive: bool, radius: f
 	var m := MeshInstance3D.new()
 	m.mesh = _puff_mesh
 	m.material_override = mat
+	m.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	m.position = Vector3(pos.x, y_h, pos.y)
 	m.rotation = Vector3(randf_range(0.0, TAU), randf_range(0.0, TAU), 0.0)
 	m.scale = Vector3(radius * 0.65, radius * 0.65, radius * 0.65)
@@ -1462,10 +1597,12 @@ func _spawn_crater(pos: Vector2, radius: float) -> void:
 	var m := MeshInstance3D.new()
 	m.mesh = _crater_mesh
 	m.material_override = mat
+	m.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	m.scale = Vector3(radius, 1.0, radius)
 	holder.add_child(m)
 	var ember := MeshInstance3D.new()
 	ember.mesh = _crater_mesh
+	ember.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	var emat := StandardMaterial3D.new()
 	emat.albedo_color = Color("#ea580c")
 	emat.emission_enabled = true
@@ -1526,6 +1663,45 @@ func _resolve_anim_clips(ap: AnimationPlayer) -> Dictionary:
 	var has_skeletal := valid_count >= 1 or clips.has("idle") or clips.has("walk")
 	return {"clips": clips, "has_skeletal": has_skeletal, "is_quad": is_quad}
 
+func _compute_model_norm(inst: Node3D, mkey: String, u: GolemSim.UnitData, is_quad: bool) -> Dictionary:
+	if _model_norm_cache.has(mkey):
+		return _model_norm_cache[mkey]
+	var min_v := Vector3(1e9, 1e9, 1e9)
+	var max_v := Vector3(-1e9, -1e9, -1e9)
+	var has_mesh := false
+	for ch in inst.find_children("*", "MeshInstance3D", true, false):
+		var mi := ch as MeshInstance3D
+		if mi != null and mi.mesh != null:
+			var ab := mi.mesh.get_aabb()
+			min_v = min_v.min(ab.position)
+			max_v = max_v.max(ab.position + ab.size)
+			has_mesh = true
+	var raw_sz := (max_v - min_v) if has_mesh else Vector3(1.0, 1.0, 1.0)
+	var arm := inst.find_child("Armature", true, false) as Node3D
+	var arm_sc := arm.scale if arm != null else Vector3.ONE
+	var eff_sz := Vector3(raw_sz.x * absf(arm_sc.x), raw_sz.y * absf(arm_sc.y), raw_sz.z * absf(arm_sc.z))
+	var norm_sc := 1.0
+	if u.is_hero:
+		norm_sc = 5.4 / maxf(0.25, eff_sz.y)
+	elif u.kind == "core":
+		norm_sc = clampf(9.5 / maxf(0.5, eff_sz.y), 1.15, 1.65)
+	elif u.is_structure:
+		norm_sc = clampf(4.6 / maxf(0.4, eff_sz.y), 1.10, 1.55)
+	elif is_quad:
+		var len_xz := maxf(eff_sz.x, eff_sz.z)
+		norm_sc = 2.75 / maxf(0.15, len_xz)
+		var out_h := eff_sz.y * norm_sc
+		if out_h < 1.45:
+			norm_sc = 1.45 / maxf(0.15, eff_sz.y)
+		elif out_h > 2.15:
+			norm_sc = 2.15 / maxf(0.15, eff_sz.y)
+	else:
+		var target_h := 2.65 if u.attack_range > 4.5 else 2.85
+		norm_sc = target_h / maxf(0.25, eff_sz.y)
+	var res := {"norm_scale": norm_sc, "top_y": eff_sz.y * norm_sc}
+	_model_norm_cache[mkey] = res
+	return res
+
 func _update_anim_state(ap: AnimationPlayer, clips: Dictionary, walking: bool, attacking: bool, atk_started: bool = false, spd: float = 0.0, move_speed: float = 4.6, attack_cd: float = 0.9, is_quad: bool = false) -> void:
 	var list := ap.get_animation_list()
 	if list.is_empty():
@@ -1543,10 +1719,11 @@ func _update_anim_state(ap: AnimationPlayer, clips: Dictionary, walking: bool, a
 		if a != null:
 			a.loop_mode = Animation.LOOP_LINEAR
 		if walking or attacking:
-			ap.speed_scale = 1.65 if attacking else clampf(spd / maxf(2.0, move_speed * 0.65), 0.85, 1.65)
+			ap.speed_scale = 1.65 if attacking else clampf(spd / maxf(2.4, move_speed * 0.65), 0.90, 1.75)
 			if ap.current_animation != wclip or not ap.is_playing():
 				ap.play(wclip, 0.12)
 		elif ap.is_playing():
+			ap.seek(0.0, true)
 			ap.pause()
 		return
 
@@ -1554,9 +1731,12 @@ func _update_anim_state(ap: AnimationPlayer, clips: Dictionary, walking: bool, a
 	if atk_started and atk_clip != "":
 		var a_res := ap.get_animation(atk_clip)
 		var alen := a_res.length if a_res != null else 0.75
-		ap.speed_scale = clampf(alen / maxf(0.42, attack_cd * 0.78), 0.9, 1.85)
-		ap.play(atk_clip, 0.08)
-		ap.seek(0.0, true)
+		ap.speed_scale = clampf(alen / maxf(0.42, attack_cd * 0.78), 0.95, 1.85)
+		if ap.current_animation == atk_clip:
+			ap.stop(false)
+			ap.play(atk_clip, 0.05)
+		else:
+			ap.play(atk_clip, 0.08)
 		return
 
 	if attacking and atk_clip != "" and ap.current_animation == atk_clip and ap.is_playing():
@@ -1564,7 +1744,7 @@ func _update_anim_state(ap: AnimationPlayer, clips: Dictionary, walking: bool, a
 
 	if walking and clips.has("walk"):
 		var walk_clip := str(clips["walk"])
-		ap.speed_scale = clampf(spd / maxf(2.0, move_speed * 0.68), 0.78, 1.50)
+		ap.speed_scale = clampf(spd / maxf(2.4, move_speed * 0.68), 0.82, 1.65)
 		if ap.current_animation != walk_clip or not ap.is_playing():
 			ap.play(walk_clip, 0.14)
 	elif clips.has("idle"):
@@ -1573,9 +1753,10 @@ func _update_anim_state(ap: AnimationPlayer, clips: Dictionary, walking: bool, a
 		if ap.current_animation != idle_clip or not ap.is_playing():
 			ap.play(idle_clip, 0.16)
 
-func _apply_team_materials_recursive(node: Node, kind: String, owner_id: int, armor_mat: Material, glow_mat: Material, team_col: Color, skin_id: String = "monolith") -> void:
+func _apply_team_materials_recursive(node: Node, kind: String, owner_id: int, armor_mat: Material, glow_mat: Material, team_col: Color, skin_id: String = "monolith", cast_shadows: bool = true) -> void:
 	if node is MeshInstance3D:
 		var mi := node as MeshInstance3D
+		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON if cast_shadows else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		if mi.mesh != null:
 			var is_hero_mdl := (kind == "hero_golem" or kind.begins_with("hero_"))
 			var skin := RaceRegistry.get_hero_skin(skin_id) if is_hero_mdl else {}
@@ -1620,7 +1801,7 @@ func _apply_team_materials_recursive(node: Node, kind: String, owner_id: int, ar
 						_recolor_mat_cache[cache_key] = sm
 					mi.set_surface_override_material(s, sm)
 	for child in node.get_children():
-		_apply_team_materials_recursive(child, kind, owner_id, armor_mat, glow_mat, team_col, skin_id)
+		_apply_team_materials_recursive(child, kind, owner_id, armor_mat, glow_mat, team_col, skin_id, cast_shadows)
 
 func _add_box(parent: Node3D, sz: Vector3, pos: Vector3, mat: Material) -> MeshInstance3D:
 	var m := MeshInstance3D.new()

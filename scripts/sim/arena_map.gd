@@ -143,25 +143,29 @@ func steer_around_pillars(from: Vector2, target: Vector2, active_barricades: Arr
 		return Vector2.ZERO
 	var desired := to_target / dist
 
-	# Smooth tangent deflection around any cover pillar, choke wall, or live barricade ahead
+	# Smooth deterministic tangent deflection around cover pillars, choke walls, and live barricades
 	for ob in obstacles:
-		desired = _deflect_circle(from, dist, desired, ob["pos"], float(ob["radius"]))
+		desired = _deflect_circle(from, target, dist, desired, ob["pos"], float(ob["radius"]))
 	for b in active_barricades:
 		if b != null and b.alive:
-			desired = _deflect_circle(from, dist, desired, b.pos, b.radius)
+			desired = _deflect_circle(from, target, dist, desired, b.pos, b.radius)
 	return desired
 
-func _deflect_circle(from: Vector2, dist: float, desired: Vector2, cpos: Vector2, cradius: float) -> Vector2:
+func _deflect_circle(from: Vector2, target: Vector2, dist: float, desired: Vector2, cpos: Vector2, cradius: float) -> Vector2:
 	var to_p := cpos - from
 	var proj := to_p.dot(desired)
-	if proj > 0.0 and proj < minf(dist, 10.5):
+	if proj > 0.0 and proj < minf(dist, 13.5):
 		var closest := from + desired * proj
 		var perp := closest - cpos
-		var clearance := cradius + 1.15
+		var clearance := cradius + 1.65
 		var perp_d := perp.length()
 		if perp_d < clearance:
-			var away := perp / maxf(perp_d, 0.001)
-			if perp_d < 0.05:
-				away = Vector2(-desired.y, desired.x)
-			return (desired + away * (1.35 * (1.0 - perp_d / clearance))).normalized()
+			var away: Vector2
+			if perp_d < 0.25:
+				var cross_side := (target - cpos).cross(from - cpos)
+				var side := -1.0 if cross_side < 0.0 else 1.0
+				away = Vector2(-desired.y, desired.x) * side
+			else:
+				away = perp / perp_d
+			return (desired + away * (1.42 * (1.0 - perp_d / clearance))).normalized()
 	return desired
