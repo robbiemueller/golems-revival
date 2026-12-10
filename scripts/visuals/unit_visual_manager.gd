@@ -28,6 +28,7 @@ var _team_ring_mats: Array[StandardMaterial3D] = []
 var _recolor_shader: Shader
 var _recolor_mat_cache: Dictionary = {} # "kind_owner_surface" -> ShaderMaterial (GPU-batched!)
 var _model_norm_cache: Dictionary = {} # mkey -> {norm_scale, top_y}
+var _root_motion_cleaned: Dictionary = {} # mkey -> true
 var _shard_mat_cache: Dictionary = {} # html hex -> StandardMaterial3D
 var _evo_mats: Dictionary = {} # tag -> StandardMaterial3D
 var _proj_mesh: SphereMesh
@@ -1141,6 +1142,7 @@ func _create_unit_node(u: GolemSim.UnitData, skin_id: String = "monolith", race_
 		_apply_team_materials_recursive(inst, raw_key, u.owner, armor_mat, team_mat, FactionData.PLAYER_COLORS[u.owner]["color"], skin_id, u.is_hero or u.is_structure)
 		anim_player = _find_anim_player(inst)
 		if anim_player != null:
+			_strip_horizontal_root_motion(inst, anim_player, mkey)
 			var resolved := _resolve_anim_clips(anim_player)
 			anim_clips = resolved["clips"]
 			has_skeletal = bool(resolved["has_skeletal"])
@@ -1626,6 +1628,64 @@ func _find_anim_player(node: Node) -> AnimationPlayer:
 			return found
 	return null
 
+func _strip_horizontal_root_motion(inst: Node3D, ap: AnimationPlayer, mkey: String) -> void:
+	if _root_motion_cleaned.has(mkey):
+		return
+	_root_motion_cleaned[mkey] = true
+	var skel := inst.find_child("Skeleton3D", true, false) as Skeleton3D
+	if skel == null:
+		return
+	var hip_idx := skel.find_bone("Hip")
+	var root_idx := skel.find_bone("BoneRoot")
+	if hip_idx < 0:
+		return
+	var default_root_q := skel.get_bone_rest(root_idx).basis.get_rotation_quaternion() if root_idx >= 0 else Quaternion.IDENTITY
+
+	for a_raw in ap.get_animation_list():
+		var an := str(a_raw)
+		if an == "RESET":
+			continue
+		var low := an.to_lower()
+		if "death" in low or "die" in low or "dead" in low or "fall" in low:
+			continue
+		var anim := ap.get_animation(an)
+		if anim == null:
+			continue
+
+		var hip_pos_t := -1
+		var root_pos_t := -1
+		var root_rot_t := -1
+		for ti in range(anim.get_track_count()):
+			var tp := String(anim.track_get_path(ti))
+			var tt := anim.track_get_type(ti)
+			if tt == Animation.TYPE_POSITION_3D:
+				if tp.ends_with(":Hip"):
+					hip_pos_t = ti
+				elif tp.ends_with(":BoneRoot"):
+					root_pos_t = ti
+			elif tt == Animation.TYPE_ROTATION_3D and tp.ends_with(":BoneRoot"):
+				root_rot_t = ti
+
+		if root_pos_t >= 0 and anim.track_get_key_count(root_pos_t) > 0:
+			var r0: Vector3 = anim.track_get_key_value(root_pos_t, 0)
+			for rk in range(anim.track_get_key_count(root_pos_t)):
+				var rv: Vector3 = anim.track_get_key_value(root_pos_t, rk)
+				anim.track_set_key_value(root_pos_t, rk, Vector3(r0.x, rv.y, r0.z))
+
+		if hip_pos_t >= 0 and anim.track_get_key_count(hip_pos_t) > 0:
+			var t0 := anim.track_get_key_time(hip_pos_t, 0)
+			var q0: Quaternion = anim.rotation_track_interpolate(root_rot_t, t0) if root_rot_t >= 0 else default_root_q
+			var v0: Vector3 = anim.track_get_key_value(hip_pos_t, 0)
+			var p0_skel := Basis(q0) * v0
+			for k in range(anim.track_get_key_count(hip_pos_t)):
+				var tk := anim.track_get_key_time(hip_pos_t, k)
+				var qk: Quaternion = anim.rotation_track_interpolate(root_rot_t, tk) if root_rot_t >= 0 else default_root_q
+				var bk := Basis(qk)
+				var vk: Vector3 = anim.track_get_key_value(hip_pos_t, k)
+				var pk_skel := bk * vk
+				var pk_inplace := Vector3(p0_skel.x, pk_skel.y, p0_skel.z)
+				anim.track_set_key_value(hip_pos_t, k, bk.inverse() * pk_inplace)
+
 func _resolve_anim_clips(ap: AnimationPlayer) -> Dictionary:
 	var list := ap.get_animation_list()
 	var clips := {}
@@ -1744,7 +1804,7 @@ func _update_anim_state(ap: AnimationPlayer, clips: Dictionary, walking: bool, a
 
 	if walking and clips.has("walk"):
 		var walk_clip := str(clips["walk"])
-		ap.speed_scale = clampf(spd / maxf(2.4, move_speed * 0.68), 0.82, 1.65)
+		ap.speed_scale = clampf(spd / maxf(2.6, move_speed * 0.78), 0.85, 1.55)
 		if ap.current_animation != walk_clip or not ap.is_playing():
 			ap.play(walk_clip, 0.14)
 	elif clips.has("idle"):
