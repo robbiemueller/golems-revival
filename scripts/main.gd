@@ -19,6 +19,7 @@ var _hud_timer: float = 0.0
 var _replay_cmds: Array[Dictionary] = []
 var _replay_cursor: int = 0
 var _replay_speed: float = 1.0
+var _sandbox_speed: float = 1.0
 var _replay_saved: bool = false
 var _presence_timer: float = 0.0
 
@@ -68,6 +69,30 @@ func _ready() -> void:
 	cam_ctrl.ui_click.connect(func(): sound.play_ui_click())
 	cam_ctrl.command_click.connect(func(is_atk: bool): sound.play_command_click(is_atk))
 	cam_ctrl.escape_menu_requested.connect(func(): hud.toggle_pause_menu())
+	cam_ctrl.sandbox_toggle_requested.connect(func(): hud.toggle_sandbox_panel())
+	cam_ctrl.sandbox_ground_clicked.connect(func(wpos: Vector2):
+		if _paused or sim == null:
+			return
+		hud.handle_sandbox_ground_click(wpos)
+		unit_visuals.add_ground_ping(wpos, Color("#34d399"))
+	)
+	hud.sandbox_speed_changed.connect(func(mult: float): _sandbox_speed = mult)
+	hud.sandbox_map_switch_requested.connect(func(mid: String, rid: String):
+		_start_match({
+			"seed": int(Time.get_unix_time_from_system()) ^ randi(),
+			"mode": "ffa",
+			"match_queue": "sandbox",
+			"map_id": mid,
+			"human_race": rid,
+			"human_hero_skin": profile.selected_hero_skin,
+			"difficulty": "standard",
+			"sudden_death_seconds": 0.0,
+			"prep_seconds": 0.0,
+			"draft_schedule": [],
+			"skip_race_draft": true,
+			"is_sandbox": true,
+		})
+	)
 	cam_ctrl.critter_clicked.connect(func(wpos: Vector2):
 		if _paused or sim == null:
 			return
@@ -156,6 +181,7 @@ func _init_sim(cfg: Dictionary) -> void:
 	world_overlay.clear_callouts()
 	hud.bind(sim, cam_ctrl, sound, profile, net_session, steam_platform, leaderboard)
 	_accumulator = 0.0
+	_sandbox_speed = 1.0
 	_replay_saved = false
 
 func _start_match(cfg: Dictionary) -> void:
@@ -224,14 +250,14 @@ func _process(delta: float) -> void:
 		if sim.is_networked:
 			net_session.pump_lockstep(sim, clamped_dt)
 		else:
-			var sim_dt_scale := _replay_speed if sim.is_replay else 1.0
+			var sim_dt_scale := _replay_speed if sim.is_replay else _sandbox_speed
 			if sim.draft_active:
 				if sim.is_replay:
 					_feed_replay_commands(sim.tick, true)
 				sim.step_draft(clamped_dt * sim_dt_scale)
 			else:
 				_accumulator += clamped_dt * sim_dt_scale
-				var max_steps := int(4.0 * sim_dt_scale)
+				var max_steps := maxi(4, int(ceil(4.0 * sim_dt_scale)))
 				var steps := 0
 				while _accumulator >= GolemSim.SIM_DT and steps < max_steps:
 					if sim.is_replay:

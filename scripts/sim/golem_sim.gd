@@ -237,6 +237,10 @@ var is_networked: bool = false
 var command_sink: Callable = Callable()
 var recorded_commands: Array[Dictionary] = []
 var is_replay: bool = false
+var is_sandbox: bool = false
+var sandbox_freeze_ai: bool = false
+var sandbox_auto_spawn: bool = true
+var sandbox_god_mode: bool = false
 
 var tick: int = 0
 var elapsed_seconds: float = 0.0
@@ -292,6 +296,13 @@ func _init(config: Dictionary = {}) -> void:
 	battle_started = prep_remaining <= 0.0
 	is_replay = bool(config.get("is_replay", false))
 	is_networked = bool(config.get("is_networked", false))
+	is_sandbox = bool(config.get("is_sandbox", false))
+	if is_sandbox:
+		sandbox_freeze_ai = bool(config.get("sandbox_freeze_ai", true))
+		sandbox_auto_spawn = bool(config.get("sandbox_auto_spawn", false))
+		prep_remaining = 0.0
+		battle_started = true
+		sudden_death_seconds = 0.0
 
 	if config.has("slot_configs"):
 		for sc_raw in config["slot_configs"]:
@@ -316,6 +327,7 @@ func _init(config: Dictionary = {}) -> void:
 		"sudden_death_seconds": sudden_death_seconds,
 		"human_slot": human_slot,
 		"prep_seconds": prep_remaining,
+		"is_sandbox": is_sandbox,
 		"draft_schedule": draft_schedule.duplicate(),
 	}
 	if not slot_configs.is_empty():
@@ -326,6 +338,10 @@ func _init(config: Dictionary = {}) -> void:
 	_init_players()
 	_init_barricades()
 	_init_creep_camps()
+	if is_sandbox and human_slot < players.size():
+		players[human_slot].essence = 5000.0
+		players[human_slot].essence_earned = 5000.0
+		players[human_slot].has_chosen_start = true
 
 func _team_for_slot(slot: int) -> int:
 	if mode == "4v4":
@@ -977,6 +993,8 @@ func _reapply_upgrades(p: PlayerData) -> void:
 		u.damage = roundf(float(arch["dmg"]) * float(t_spec["dmg_mult"]) * dmg_mult)
 
 func _update_spawners() -> void:
+	if not sandbox_auto_spawn:
+		return
 	for p in players:
 		if not p.alive:
 			continue
@@ -1445,6 +1463,8 @@ func _update_projectiles() -> void:
 func _apply_damage(victim: UnitData, raw_dmg: float, attacker: PlayerData, attacker_unit: UnitData = null) -> void:
 	if not victim.alive:
 		return
+	if sandbox_god_mode and victim.owner == human_slot:
+		return
 	var eff_raw := raw_dmg
 	if attacker != null:
 		# Racial Trait Soft Counters
@@ -1717,7 +1737,7 @@ func _get_rps_counter_line(enemy_line: String) -> String:
 	return "blade"
 
 func _update_ai() -> void:
-	if is_replay:
+	if is_replay or sandbox_freeze_ai:
 		return
 	var tempo := 0.78 if difficulty == "brutal" else (1.65 if difficulty == "relaxed" else 1.0)
 	var lines := ["blade", "hound", "ember", "bolt"]
@@ -1813,6 +1833,8 @@ func _compact_dead() -> void:
 	projectiles = alive_p
 
 func _check_victory() -> void:
+	if is_sandbox:
+		return
 	var alive_teams := {}
 	for p in players:
 		if p.alive:
@@ -2219,3 +2241,160 @@ func spawn_unit(owner_id: int, kind: String, pos: Vector2) -> UnitData:
 	units.append(u)
 	_unit_by_id[u.id] = u
 	return u
+
+# ------------------------------------------------------------------------------
+# Dev Testing Sandbox Utilities
+# ------------------------------------------------------------------------------
+
+func sandbox_spawn_batch(owner_id: int, kind: String, world_pos: Vector2, count: int = 1, override_race: String = "") -> Array[UnitData]:
+	var spawned: Array[UnitData] = []
+	var n := clampi(count, 1, 25)
+	var arch_key := kind if FactionData.UNIT_ARCHETYPES.has(kind) else "blade"
+	var arch: Dictionary = FactionData.UNIT_ARCHETYPES[arch_key]
+	for i in range(n):
+		var ang := float(i) * 2.39996323
+		var rad := 0.0 if n == 1 else (1.45 + sqrt(float(i)) * 1.45)
+		var off := Vector2(cos(ang), sin(ang)) * rad
+		var p_clamped := map.push_out_of_obstacles(world_pos + off, float(arch["radius"]), barricades)
+		if arch_key == "creep_small" or arch_key == "creep_elite":
+			var is_el := (arch_key == "creep_elite")
+			var u := UnitData.new()
+			u.id = _next_id
+			_next_id += 1
+			u.owner = -1
+			u.team = NEUTRAL_TEAM
+			u.kind = arch_key
+			u.race_id = map_id
+			u.model_key = "creep_%s_%s" % [map_id, "elite" if is_el else "small"]
+			u.rps_role = str(arch.get("rps_role", ""))
+			u.tier = 3 if is_el else 2
+			u.pos = p_clamped
+			u.prev_pos = p_clamped
+			u.home_pos = p_clamped
+			u.facing = atan2(-p_clamped.x, -p_clamped.y)
+			u.radius = float(arch["radius"])
+			u.max_hp = float(arch["hp"])
+			u.hp = u.max_hp
+			u.max_shield = float(arch["shield"])
+			u.shield = u.max_shield
+			u.damage = float(arch["dmg"])
+			u.armor = float(arch["armor"])
+			u.attack_range = float(arch["range"])
+			u.attack_cd = float(arch["cd"])
+			u.move_speed = float(arch["speed"])
+			u.splash = float(arch["splash"])
+			u.is_structure = false
+			u.is_hero = false
+			u.is_neutral = true
+			u.is_elite = is_el
+			u.neutral_camp_id = -1
+			u.neutral_aggroed = false
+			u.kill_val = int(arch["kill_val"])
+			units.append(u)
+			_unit_by_id[u.id] = u
+			spawned.append(u)
+		else:
+			var oid := clampi(owner_id, 0, players.size() - 1)
+			var u := spawn_unit(oid, arch_key, p_clamped)
+			if override_race != "":
+				u.race_id = override_race
+				if u.is_hero:
+					u.model_key = str(RaceRegistry.get_race(override_race).get("deity_model", "hero_golem"))
+				else:
+					u.model_key = str(RaceRegistry.get_unit_spec(override_race, arch_key).get("model", arch_key))
+			if oid != human_slot and not u.is_structure:
+				u.order = "hold"
+				u.target_pos = u.pos
+			spawned.append(u)
+	return spawned
+
+func sandbox_clear_units(scope: String = "all") -> void:
+	for u in units:
+		if not u.alive or u.is_structure:
+			continue
+		if u.is_hero and u.owner == human_slot and scope != "all_incl_hero":
+			continue
+		match scope:
+			"all", "all_incl_hero":
+				u.alive = false
+			"enemies":
+				if u.owner >= 0 and players[u.owner].team != players[human_slot].team:
+					u.alive = false
+			"own":
+				if u.owner == human_slot:
+					u.alive = false
+			"neutrals":
+				if u.is_neutral or u.owner < 0:
+					u.alive = false
+	for c in creep_camps:
+		if c.active:
+			var any_alive := false
+			for cid in c.creep_ids:
+				var cu := get_unit(cid)
+				if cu != null and cu.alive:
+					any_alive = true
+					break
+			if not any_alive:
+				c.active = false
+				c.aggroed = false
+	_compact_dead()
+
+func sandbox_set_tier(player_id: int, new_tier: int) -> void:
+	if player_id < 0 or player_id >= players.size():
+		return
+	var p := players[player_id]
+	p.tier = clampi(new_tier, 1, FactionData.TIER_LADDER.size())
+	_reapply_upgrades(p)
+	_sync_hero_stats(p, true)
+
+func sandbox_add_essence(player_id: int, amount: float) -> void:
+	if player_id < 0 or player_id >= players.size():
+		return
+	players[player_id].essence += amount
+	players[player_id].essence_earned += maxf(0.0, amount)
+
+func sandbox_trigger_draft() -> void:
+	if not draft_active:
+		_start_synchronized_draft()
+
+func sandbox_respawn_all_camps() -> void:
+	var elite_active := false
+	for c in creep_camps:
+		if c.site_type == "elite" and c.active:
+			elite_active = true
+			break
+	for c in creep_camps:
+		if not c.active:
+			if c.site_type == "wilds":
+				var c_tier := "medium" if (c.site_id % 2 == 1) else "small"
+				_spawn_camp_units(c, c_tier)
+			elif c.site_type == "elite" and not elite_active:
+				_spawn_camp_units(c, "elite")
+				elite_active = true
+
+func sandbox_heal_all() -> void:
+	for u in units:
+		if u.alive:
+			u.hp = u.max_hp
+			u.shield = u.max_shield
+			u.shred_timer = 0.0
+			u.sear_timer = 0.0
+			u.slow_timer = 0.0
+	if human_slot < players.size():
+		var hp := players[human_slot]
+		var h := get_unit(hp.hero_id)
+		if h == null or not h.alive:
+			hp.hero_respawn_timer = 0.0
+			var base := map.bases[hp.id]
+			var hero := spawn_unit(hp.id, "hero_golem", base["spawn_pos"])
+			hp.hero_id = hero.id
+			_sync_hero_stats(hp, true)
+			hero.hp = hero.max_hp
+			hero.shield = hero.max_shield
+
+func sandbox_clear_barricades() -> void:
+	for b in barricades:
+		if b.alive:
+			b.alive = false
+			b.hp = 0.0
+			_events.append({"type": "barricade_destroyed", "pos": b.pos})

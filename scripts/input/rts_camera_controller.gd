@@ -10,6 +10,8 @@ signal ui_click
 signal command_click(is_attack: bool)
 signal escape_menu_requested
 signal critter_clicked(world_pos: Vector2)
+signal sandbox_ground_clicked(world_pos: Vector2)
+signal sandbox_toggle_requested
 
 var camera: Camera3D
 var focus_pos: Vector2 = Vector2(0.0, 78.0)
@@ -525,6 +527,10 @@ func _handle_left_down(spos: Vector2, shift: bool) -> void:
 		cursor_mode = "normal"
 		return
 
+	if cursor_mode == "sandbox_spawn":
+		sandbox_ground_clicked.emit(world)
+		return
+
 	is_dragging_box = true
 	drag_start = spos
 	drag_end = spos
@@ -742,6 +748,8 @@ func _handle_key(ev: InputEventKey) -> void:
 			begin_rally_mode(ev.shift_pressed)
 		KEY_L:
 			set_mouse_confined(not mouse_confined)
+		KEY_F9:
+			sandbox_toggle_requested.emit()
 		KEY_F1:
 			select_hero(false)
 		KEY_F2:

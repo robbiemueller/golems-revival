@@ -10,6 +10,8 @@ signal pause_toggled
 signal mute_toggled
 signal return_to_menu_requested
 signal pause_menu_changed(is_open: bool)
+signal sandbox_map_switch_requested(map_id: String, race_id: String)
+signal sandbox_speed_changed(mult: float)
 
 var sim: GolemSim
 var cam_ctrl: RtsCameraController
@@ -30,7 +32,9 @@ var _perf_lbl: Label
 var _net_lbl: Label
 var _lock_btn: Button
 var _pause_btn: Button
+var _dev_btn: Button
 var _mute_btn: Button
+var _sandbox_panel: SandboxPanel
 
 # Top-Center Match Keystone & Feed
 var _clock_lbl: Label
@@ -200,6 +204,10 @@ func bind(
 		_settings_layer.visible = false
 	if _pause_btn != null:
 		_pause_btn.disabled = sim.is_networked
+	if _dev_btn != null:
+		_dev_btn.visible = (sim != null and not sim.is_networked and not sim.is_replay)
+	if _sandbox_panel != null:
+		_sandbox_panel.bind(sim, cam_ctrl, sound)
 	_last_lb_hash = ""
 	_last_tactical_sig = ""
 	_feed_items.clear()
@@ -258,6 +266,32 @@ func on_match_started() -> void:
 	if cam_ctrl != null:
 		cam_ctrl.set_menu_orbit(false)
 		cam_ctrl.set_modal_open(false)
+	if _sandbox_panel != null and sim != null:
+		_sandbox_panel.visible = sim.is_sandbox
+		if sim.is_sandbox:
+			_sandbox_panel.bind(sim, cam_ctrl, sound)
+	if _dev_btn != null and sim != null:
+		_dev_btn.visible = not sim.is_networked and not sim.is_replay
+		UiTheme.apply_button(_dev_btn, "pill_active" if (_sandbox_panel != null and _sandbox_panel.visible) else "nav_frameless", UiTheme.EMERALD)
+
+func toggle_sandbox_panel() -> void:
+	if _sandbox_panel == null or sim == null or sim.is_networked or sim.is_replay:
+		return
+	if (_main_menu != null and _main_menu.visible) or (_victory_layer != null and _victory_layer.visible):
+		return
+	_sandbox_panel.visible = not _sandbox_panel.visible
+	if _sandbox_panel.visible:
+		_sandbox_panel.bind(sim, cam_ctrl, sound)
+	elif cam_ctrl != null and cam_ctrl.cursor_mode == "sandbox_spawn":
+		cam_ctrl.cursor_mode = "normal"
+	if _dev_btn != null:
+		UiTheme.apply_button(_dev_btn, "pill_active" if _sandbox_panel.visible else "nav_frameless", UiTheme.EMERALD)
+	if sound != null:
+		sound.play_ui_click()
+
+func handle_sandbox_ground_click(world_pos: Vector2) -> void:
+	if _sandbox_panel != null:
+		_sandbox_panel.handle_ground_click(world_pos)
 
 func _sync_hud_theme_skin() -> void:
 	var target_race := profile.selected_ui_theme if profile != null else "aetherian"
@@ -272,6 +306,7 @@ func _sync_hud_theme_skin() -> void:
 	if _root != null:
 		_root.theme = UiTheme.get_global_theme()
 	if _hud_root != null:
+		var was_sb_open := (_sandbox_panel != null and _sandbox_panel.visible)
 		for ch in _hud_root.get_children():
 			ch.queue_free()
 		_spawn_cards.clear()
@@ -287,6 +322,13 @@ func _sync_hud_theme_skin() -> void:
 		_build_hud_forge_dock()
 		_build_hud_enemy_inspect()
 		_build_replay_bar()
+		_build_sandbox_panel()
+		if _sandbox_panel != null:
+			_sandbox_panel.visible = was_sb_open
+			_sandbox_panel.bind(sim, cam_ctrl, sound)
+		if _dev_btn != null and sim != null:
+			_dev_btn.visible = not sim.is_networked and not sim.is_replay
+			UiTheme.apply_button(_dev_btn, "pill_active" if was_sb_open else "nav_frameless", UiTheme.EMERALD)
 		if _minimap != null:
 			_minimap.sim = sim
 			_minimap.cam_ctrl = cam_ctrl
@@ -1000,6 +1042,7 @@ func _build_ui() -> void:
 	_build_hud_forge_dock()
 	_build_hud_enemy_inspect()
 	_build_replay_bar()
+	_build_sandbox_panel()
 	_build_draft_showcase()
 	_build_pause_menu()
 
@@ -1084,6 +1127,15 @@ func _build_hud_top_bars() -> void:
 	UiTheme.apply_button(_pause_btn, "nav_frameless", UiTheme.CYAN)
 	_pause_btn.pressed.connect(func(): pause_toggled.emit())
 	tl_h.add_child(_pause_btn)
+
+	_dev_btn = Button.new()
+	_dev_btn.text = "[F9] DEV"
+	_dev_btn.tooltip_text = "Toggle Dev Testing Sandbox Panel [F9]"
+	_dev_btn.custom_minimum_size = Vector2(72, 28)
+	_dev_btn.add_theme_font_size_override("font_size", 11)
+	UiTheme.apply_button(_dev_btn, "nav_frameless", UiTheme.EMERALD)
+	_dev_btn.pressed.connect(func(): toggle_sandbox_panel())
+	tl_h.add_child(_dev_btn)
 
 	_mute_btn = Button.new()
 	_mute_btn.icon = UiTheme.get_icon("ico_sound_on")
@@ -2673,9 +2725,30 @@ class _CrosshairOverlay extends Control:
 		if cam_ctrl == null or cam_ctrl.cursor_mode == "normal" or cam_ctrl.modal_open:
 			return
 		var mp := get_viewport().get_mouse_position()
-		var col := Color("#ff4d5e") if cam_ctrl.cursor_mode == "attack_move" else (Color("#4ade80") if cam_ctrl.cursor_mode == "set_rally" else Color("#38bdf8"))
+		var col := Color("#34d399") if cam_ctrl.cursor_mode == "sandbox_spawn" else (Color("#ff4d5e") if cam_ctrl.cursor_mode == "attack_move" else (Color("#4ade80") if cam_ctrl.cursor_mode == "set_rally" else Color("#38bdf8")))
 		draw_arc(mp, 12.0, 0.0, TAU, 24, col, 2.0)
 		draw_line(mp + Vector2(-16, 0), mp + Vector2(-6, 0), col, 2.0)
 		draw_line(mp + Vector2(6, 0), mp + Vector2(16, 0), col, 2.0)
 		draw_line(mp + Vector2(0, -16), mp + Vector2(0, -6), col, 2.0)
 		draw_line(mp + Vector2(0, 6), mp + Vector2(0, 16), col, 2.0)
+
+func _build_sandbox_panel() -> void:
+	_sandbox_panel = SandboxPanel.new()
+	_sandbox_panel.anchor_top = 0.0
+	_sandbox_panel.anchor_bottom = 1.0
+	_sandbox_panel.offset_left = 12
+	_sandbox_panel.offset_top = 50
+	_sandbox_panel.offset_right = 330
+	_sandbox_panel.offset_bottom = -282
+	_sandbox_panel.visible = false
+	_sandbox_panel.map_switch_requested.connect(func(mid: String, rid: String):
+		sandbox_map_switch_requested.emit(mid, rid)
+	)
+	_sandbox_panel.speed_changed.connect(func(mult: float):
+		sandbox_speed_changed.emit(mult)
+	)
+	_sandbox_panel.closed_requested.connect(func():
+		if _sandbox_panel != null and _sandbox_panel.visible:
+			toggle_sandbox_panel()
+	)
+	_hud_root.add_child(_sandbox_panel)

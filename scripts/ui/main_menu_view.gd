@@ -837,6 +837,24 @@ func _launch_current_config() -> void:
 	_play_click()
 	start_match_requested.emit(cfg)
 
+func _launch_sandbox() -> void:
+	var cfg := {
+		"seed": int(Time.get_unix_time_from_system()) ^ randi(),
+		"mode": "ffa",
+		"match_queue": "sandbox",
+		"map_id": profile.selected_map,
+		"human_race": profile.selected_race,
+		"human_hero_skin": profile.selected_hero_skin,
+		"difficulty": "standard",
+		"sudden_death_seconds": 0.0,
+		"prep_seconds": 0.0,
+		"draft_schedule": [],
+		"skip_race_draft": true,
+		"is_sandbox": true,
+	}
+	_play_click()
+	start_match_requested.emit(cfg)
+
 func _build_play_tab(parent: Container) -> void:
 	var cur_r := RaceRegistry.get_race(profile.selected_race)
 	var r_acc: Color = cur_r["accent_color"]
@@ -955,21 +973,36 @@ func _build_play_tab(parent: Container) -> void:
 		)
 		pc_v.add_child(qb)
 
-	# Collapsible Match Rules & Map Drawer Toggle
+	# Collapsible Match Rules & Map Drawer Toggle + Direct Dev Sandbox Entry
 	var modes_short := ["8P FFA", "2v2v2v2", "4v4 War"]
 	var diffs_short := ["Relaxed", "Standard", "Brutal"]
+	var rules_row := HBoxContainer.new()
+	rules_row.add_theme_constant_override("separation", 8)
+
 	var rules_b := Button.new()
-	rules_b.text = "MATCH RULES & MAP   %s" % ("‹" if _rules_drawer_open else "›")
+	rules_b.text = "RULES & MAP   %s" % ("‹" if _rules_drawer_open else "›")
 	rules_b.tooltip_text = "%s • %s • %s AI" % [str(map_spec["planet"]), modes_short[_sel_mode_idx], diffs_short[_sel_diff_idx]]
+	rules_b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	rules_b.custom_minimum_size = Vector2(0, 36)
-	rules_b.add_theme_font_size_override("font_size", 12)
+	rules_b.add_theme_font_size_override("font_size", 11)
 	UiTheme.apply_button(rules_b, "pill_active" if _rules_drawer_open else "default", UiTheme.ACCENT_DYN)
 	rules_b.pressed.connect(func():
 		_rules_drawer_open = not _rules_drawer_open
 		_play_click()
 		refresh()
 	)
-	pc_v.add_child(rules_b)
+	rules_row.add_child(rules_b)
+
+	var sandbox_b := Button.new()
+	sandbox_b.text = "DEV SANDBOX"
+	sandbox_b.tooltip_text = "Jump straight into %s to spawn units, bosses & test builds" % str(map_spec["planet"])
+	sandbox_b.custom_minimum_size = Vector2(124, 36)
+	sandbox_b.add_theme_font_size_override("font_size", 11)
+	UiTheme.apply_button(sandbox_b, "pill", UiTheme.EMERALD)
+	UiTheme.bind_hover_juice(sandbox_b, sound, 1.02)
+	sandbox_b.pressed.connect(func(): _launch_sandbox())
+	rules_row.add_child(sandbox_b)
+	pc_v.add_child(rules_row)
 
 	# Heroic Engraved Satin-Gold Primary Action Plaque
 	var launch_b := Button.new()
