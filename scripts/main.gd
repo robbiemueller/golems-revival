@@ -240,7 +240,10 @@ func _process(delta: float) -> void:
 			sound.ingest_events(events)
 			for ev in events:
 				var et := str(ev.get("type", ""))
-				if et == "hero_slain":
+				if et == "hero_slam":
+					if int(ev.get("player_id", -1)) == sim.human_slot:
+						cam_ctrl.add_shake(0.28, 0.22)
+				elif et == "hero_slain":
 					cam_ctrl.add_shake(0.55, 0.32)
 				elif et == "core_destroyed":
 					cam_ctrl.add_shake(1.15, 0.55)

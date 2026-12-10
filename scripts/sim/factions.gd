@@ -31,9 +31,9 @@ const TIER_LADDER := [
 const UNIT_ARCHETYPES := {
 	"hero_golem": {
 		"name": "Primordial Golem", "short": "Hero", "rps_role": "hero",
-		"hp": 720.0, "shield": 260.0, "dmg": 46.0, "armor": 4.0,
-		"range": 1.65, "cd": 0.92, "speed": 5.1, "radius": 0.95,
-		"splash": 0.85, "batch": 0, "interval": 0.0,
+		"hp": 960.0, "shield": 340.0, "dmg": 64.0, "armor": 5.0,
+		"range": 1.85, "cd": 0.94, "speed": 5.2, "radius": 1.15,
+		"splash": 1.35, "batch": 0, "interval": 0.0,
 		"proj_style": "", "proj_speed": 26.0, "structure": false, "is_hero": true, "kill_val": 12,
 	},
 	"core": {

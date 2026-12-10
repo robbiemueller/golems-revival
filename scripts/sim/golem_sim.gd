@@ -757,10 +757,36 @@ func _queue_or_apply_order(u: UnitData, od: Dictionary, queue: bool) -> void:
 			u.order_queue.append(q_od)
 	else:
 		u.order_queue.clear()
+		if str(od.get("order", "")) == "move":
+			u.attack_anim = 0.0
 		var d := od.duplicate(true)
 		if str(d.get("order", "")) == "patrol":
 			d["patrol_origin"] = u.pos
 		_apply_order_dict(u, d)
+
+func _compute_arrival_slots(center: Vector2, group: Array[UnitData], spacing: float = 1.65) -> Array[Vector2]:
+	var out: Array[Vector2] = []
+	if group.size() <= 1:
+		out.append(map.push_out_of_obstacles(map.clamp_to_arena(center), 0.75, barricades))
+		return out
+	group.sort_custom(func(a: UnitData, b: UnitData) -> bool:
+		if a.is_hero != b.is_hero:
+			return a.is_hero
+		var da := a.pos.distance_squared_to(center)
+		var db := b.pos.distance_squared_to(center)
+		if not is_equal_approx(da, db):
+			return da < db
+		return a.id < b.id
+	)
+	for i in range(group.size()):
+		if i == 0:
+			out.append(map.push_out_of_obstacles(map.clamp_to_arena(center), group[i].radius, barricades))
+		else:
+			var ang := float(i) * 2.39996323
+			var rad := spacing * sqrt(float(i)) * 0.65
+			var raw_p := map.clamp_to_arena(center + Vector2(cos(ang), sin(ang)) * rad)
+			out.append(map.push_out_of_obstacles(raw_p, group[i].radius, barricades))
+	return out
 
 func _process_commands() -> void:
 	for cmd in _cmd_queue:
@@ -793,17 +819,25 @@ func _process_commands() -> void:
 			"move":
 				var tpos := map.clamp_to_arena(cmd["pos"])
 				var is_q := bool(cmd.get("queue", false))
+				var mv_units: Array[UnitData] = []
 				for uid in cmd["unit_ids"]:
 					var u := get_unit(uid)
 					if u and u.alive and u.owner == pid and not u.is_structure:
-						_queue_or_apply_order(u, {"order": "move", "pos": tpos, "target_id": -1}, is_q)
+						mv_units.append(u)
+				var slots := _compute_arrival_slots(tpos, mv_units, 1.65)
+				for si in range(mv_units.size()):
+					_queue_or_apply_order(mv_units[si], {"order": "move", "pos": slots[si], "target_id": -1}, is_q)
 			"attack_move":
 				var tpos := map.clamp_to_arena(cmd["pos"])
 				var is_q := bool(cmd.get("queue", false))
+				var am_units: Array[UnitData] = []
 				for uid in cmd["unit_ids"]:
 					var u := get_unit(uid)
 					if u and u.alive and u.owner == pid and not u.is_structure:
-						_queue_or_apply_order(u, {"order": "attack_move", "pos": tpos, "target_id": -1}, is_q)
+						am_units.append(u)
+				var slots := _compute_arrival_slots(tpos, am_units, 1.85)
+				for si in range(am_units.size()):
+					_queue_or_apply_order(am_units[si], {"order": "attack_move", "pos": slots[si], "target_id": -1}, is_q)
 			"attack_unit":
 				var target := get_unit(cmd["target_id"])
 				var is_q := bool(cmd.get("queue", false))
@@ -934,8 +968,10 @@ func _update_spawners() -> void:
 				for _k in range(batch):
 					var jitter := Vector2(rng.randf_range(-2.2, 2.2), rng.randf_range(-2.2, 2.2))
 					var u := spawn_unit(p.id, p.active_line, base["spawn_pos"] + jitter)
+					var r_ang := float(u.id % 12) * 2.39996323
+					var r_rad := 1.4 + float((u.id >> 1) % 3) * 0.95
 					u.order = "attack_move"
-					u.target_pos = p.rally_pos + Vector2(rng.randf_range(-2.5, 2.5), rng.randf_range(-2.5, 2.5))
+					u.target_pos = map.clamp_to_arena(p.rally_pos + Vector2(cos(r_ang), sin(r_ang)) * r_rad)
 
 		var outpost := get_unit(p.outpost_id)
 		if outpost and outpost.alive:
@@ -1021,11 +1057,11 @@ func _update_units() -> void:
 				var b_edge := b_delta.length() - u.radius - cand_bar.radius
 				if b_edge <= u.attack_range + 0.35:
 					in_range = true
-					u.facing = atan2(b_delta.x, b_delta.y)
+					u.facing = lerp_angle(u.facing, atan2(b_delta.x, b_delta.y), 0.55)
 					if u.attack_timer <= 0.0:
 						_perform_barricade_attack(u, cand_bar)
 						u.attack_timer = u.attack_cd
-						u.attack_anim = 0.22
+						u.attack_anim = 0.62 if u.is_hero else clampf(u.attack_cd * 0.68, 0.36, 0.56)
 			else:
 				u.target_barricade_id = -1
 				if not _pop_next_order(u):
@@ -1053,11 +1089,11 @@ func _update_units() -> void:
 				var edge_d := delta.length() - u.radius - target.radius
 				if edge_d <= u.attack_range:
 					in_range = true
-					u.facing = atan2(delta.x, delta.y)
+					u.facing = lerp_angle(u.facing, atan2(delta.x, delta.y), 0.55)
 					if u.attack_timer <= 0.0:
 						_perform_attack(u, target)
 						u.attack_timer = u.attack_cd
-						u.attack_anim = 0.22
+						u.attack_anim = 0.62 if u.is_hero else clampf(u.attack_cd * 0.68, 0.36, 0.56)
 				elif u.is_structure or u.order == "hold":
 					u.target_id = -1
 					target = null
@@ -1071,23 +1107,23 @@ func _update_units() -> void:
 
 		if u.order == "move":
 			var d := u.pos.distance_to(u.target_pos)
-			if d > 1.8:
+			if d > 0.85:
 				var crowded_arrived := false
-				if d < 4.6:
-					grid.query_radius(u.pos, u.radius * 3.0, _scratch_neighbors)
+				if d < 2.8:
+					grid.query_radius(u.pos, u.radius * 2.4, _scratch_neighbors)
 					var allies_at_goal := 0
 					for o_raw in _scratch_neighbors:
 						var o: UnitData = o_raw
 						if o.id != u.id and o.team == u.team and not o.is_structure and o.order == "idle":
 							allies_at_goal += 1
-					if allies_at_goal >= 3:
+					if allies_at_goal >= 4:
 						crowded_arrived = true
 				if crowded_arrived:
 					if not _pop_next_order(u):
 						u.order = "idle"
 				else:
 					desired = map.steer_around_pillars(u.pos, u.target_pos, barricades)
-					throttle = clampf((d - 1.4) / 2.2, 0.25, 1.0)
+					throttle = clampf(d / 2.2, 0.18, 1.0)
 					wants_move = true
 			else:
 				if not _pop_next_order(u):
@@ -1117,29 +1153,29 @@ func _update_units() -> void:
 			wants_move = true
 		elif u.order == "attack_move" and not in_range:
 			var d := u.pos.distance_to(u.target_pos)
-			if d > 2.8:
+			if d > 1.45:
 				var crowded_am := false
-				if d < 5.0:
-					grid.query_radius(u.pos, u.radius * 3.0, _scratch_neighbors)
+				if d < 3.4:
+					grid.query_radius(u.pos, u.radius * 2.6, _scratch_neighbors)
 					var am_allies := 0
 					for o_raw in _scratch_neighbors:
 						var o: UnitData = o_raw
 						if o.id != u.id and o.team == u.team and not o.is_structure and o.order == "idle":
 							am_allies += 1
-					if am_allies >= 3:
+					if am_allies >= 4:
 						crowded_am = true
 				if crowded_am:
 					if not _pop_next_order(u):
 						u.order = "idle"
 				else:
 					desired = map.steer_around_pillars(u.pos, u.target_pos, barricades)
-					throttle = clampf((d - 2.2) / 2.5, 0.25, 1.0)
+					throttle = clampf(d / 2.2, 0.18, 1.0)
 					wants_move = true
 			else:
 				if not _pop_next_order(u):
 					u.order = "idle"
 		elif u.order == "patrol" and not in_range:
-			if u.pos.distance_to(u.target_pos) <= 2.2:
+			if u.pos.distance_to(u.target_pos) <= 1.8:
 				var tmp := u.patrol_origin
 				u.patrol_origin = u.target_pos
 				u.target_pos = tmp
@@ -1149,13 +1185,13 @@ func _update_units() -> void:
 		var sep := Vector2.ZERO
 		var slide := Vector2.ZERO
 		var is_ranged_mover := (u.attack_range > 2.4 and wants_move)
-		grid.query_radius(u.pos, u.radius * 2.6 if is_ranged_mover else u.radius * 2.2, _scratch_neighbors)
+		grid.query_radius(u.pos, u.radius * 2.5 if is_ranged_mover else u.radius * 2.15, _scratch_neighbors)
 		for other_raw in _scratch_neighbors:
 			var other: UnitData = other_raw
 			if other.id == u.id:
 				continue
 			var diff: Vector2 = u.pos - other.pos
-			var pad := 0.34 if (is_ranged_mover and not other.is_structure) else 0.14
+			var pad := 0.32 if (is_ranged_mover and not other.is_structure) else 0.16
 			var min_d: float = u.radius + other.radius + pad
 			var d_sq: float = diff.length_squared()
 			if d_sq < min_d * min_d:
@@ -1163,7 +1199,7 @@ func _update_units() -> void:
 				var push: float = (min_d - dist) / min_d
 				if dist > 0.001:
 					var away: Vector2 = diff / dist
-					var w: float = 2.4 if other.is_structure else 0.90
+					var w: float = 2.4 if other.is_structure else 0.68
 					sep += away * (push * w)
 					if other.is_structure and wants_move:
 						var tang := Vector2(-away.y, away.x)
@@ -1174,18 +1210,18 @@ func _update_units() -> void:
 					sep += Vector2(float((u.id % 5) - 2) * 0.15, float(((u.id >> 2) % 5) - 2) * 0.15)
 
 		var eff_speed := u.move_speed * (0.82 if u.slow_timer > 0.0 else 1.0)
-		var sep_scale := 0.25 if in_range else (2.4 if wants_move else 1.3)
+		var sep_scale := 0.18 if in_range else (1.55 if wants_move else 0.72)
 		var move_dir := (desired + slide).normalized() if (wants_move and (desired + slide).length_squared() > 0.001) else desired
 		var target_vel := (move_dir * (eff_speed * throttle) if wants_move else Vector2.ZERO) + sep * sep_scale
 		if target_vel.length() > eff_speed:
 			target_vel = target_vel.normalized() * eff_speed
 
-		u.vel = u.vel.lerp(target_vel, 0.45)
+		u.vel = u.vel.lerp(target_vel, 0.34)
 		var spd := u.vel.length()
-		if spd > 0.22:
+		if spd > 0.20:
 			u.pos = map.push_out_of_obstacles(u.pos + u.vel * SIM_DT, u.radius, barricades)
-			if not in_range and wants_move and spd > 0.7:
-				u.facing = lerp_angle(u.facing, atan2(u.vel.x, u.vel.y), 0.35)
+			if not in_range and wants_move and spd > 0.6:
+				u.facing = lerp_angle(u.facing, atan2(u.vel.x, u.vel.y), 0.28)
 		else:
 			u.vel = Vector2.ZERO
 
@@ -1195,9 +1231,10 @@ func _perform_attack(attacker: UnitData, target: UnitData) -> void:
 	var proj_style: String = arch["proj_style"]
 	var dmg := attacker.damage
 
-	# Hero Golem Crit, Hero/Core Slayer & Race Deity Signature Attack Passives!
+	# Hero Golem Crit, Hero/Core Slayer, 3rd-Hit Seismic Slam & Race Deity Signature Attack Passives!
 	var eff_splash := attacker.splash
 	var passive_triggered := ""
+	var is_hero_slam := false
 	if attacker.is_hero:
 		attacker.hit_counter += 1
 		var hb := owner_p.hero_build
@@ -1219,6 +1256,20 @@ func _perform_attack(attacker: UnitData, target: UnitData) -> void:
 		elif d_passive == "caldera_cleave":
 			eff_splash = maxf(eff_splash, 1.8)
 			passive_triggered = "caldera_cleave"
+		# Every 3rd Hero strike delivers a heavy Seismic Ground-Slam with micro-knockback!
+		if attacker.hit_counter % 3 == 0:
+			is_hero_slam = true
+			dmg *= 1.45
+			eff_splash = maxf(eff_splash, 2.75)
+			grid.query_radius(target.pos, eff_splash, _scratch_neighbors)
+			for kb_raw in _scratch_neighbors:
+				var kbu: UnitData = kb_raw
+				if kbu.alive and kbu.team != attacker.team and not kbu.is_structure:
+					var kb_d := kbu.pos - attacker.pos
+					var push_dir := kb_d.normalized() if kb_d.length_squared() > 0.001 else Vector2(sin(attacker.facing), cos(attacker.facing))
+					var kb_dist := 0.45 if kbu.is_hero else 1.35
+					kbu.pos = map.push_out_of_obstacles(map.clamp_to_arena(kbu.pos + push_dir * kb_dist), kbu.radius, barricades)
+					kbu.vel = push_dir * 3.2
 		# If Prism Lance gave ranged attacks to Hero, fire glowing plasma bolts!
 		if attacker.attack_range >= 3.5:
 			proj_style = "plasma"
@@ -1233,7 +1284,13 @@ func _perform_attack(attacker: UnitData, target: UnitData) -> void:
 		"race_id": owner_p.race_id, "slot": attacker.kind,
 		"is_hero": attacker.is_hero, "is_ranged": proj_style != "",
 		"style": proj_style, "splash": eff_splash, "passive_id": passive_triggered,
+		"hero_slam": is_hero_slam,
 	})
+	if is_hero_slam:
+		_events.append({
+			"type": "hero_slam", "pos": target.pos, "player_id": owner_p.id,
+			"color": owner_p.color, "radius": eff_splash,
+		})
 
 	if proj_style != "":
 		var proj := ProjectileData.new()

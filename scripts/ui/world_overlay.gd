@@ -75,7 +75,7 @@ func _draw() -> void:
 
 		var p2 := u.prev_pos.lerp(u.pos, render_alpha)
 		var hero_scale := (1.0 + sim.players[u.owner].hero_build.scale_bonus) if u.is_hero else 1.0
-		var height := 5.6 if u.kind == "core" else (3.4 if u.is_structure else (3.35 * hero_scale if u.is_hero else 2.2))
+		var height := 6.8 if u.kind == "core" else (4.2 if u.is_structure else (4.8 * hero_scale if u.is_hero else 3.15))
 		var wpos := Vector3(p2.x, height, p2.y)
 		if cam.is_position_behind(wpos):
 			continue
@@ -83,8 +83,9 @@ func _draw() -> void:
 		if not vp.grow(40.0).has_point(sp):
 			continue
 
-		var bw := 66.0 if u.kind == "core" else (52.0 if u.is_hero else (40.0 if u.is_structure else 25.0))
-		var bh := 6.0 if u.is_hero else (5.0 if u.is_structure else 3.4)
+		var bar_sc := clampf(54.0 / maxf(24.0, cam_ctrl.zoom_height), 0.72, 1.08)
+		var bw := 66.0 if u.kind == "core" else (50.0 if u.is_hero else (38.0 if u.is_structure else (22.0 * bar_sc)))
+		var bh := 5.5 if u.is_hero else (4.5 if u.is_structure else 3.0)
 		var bx := sp.x - bw * 0.5
 		var by := sp.y - 7.0
 		var has_sh := u.max_shield > 0.0
@@ -122,16 +123,22 @@ func _draw() -> void:
 		if u.slow_timer > 0.0:
 			debuffs.append(["CHILL", Color("#38bdf8")])
 		if not debuffs.is_empty():
-			var dfont := ThemeDB.fallback_font
-			var px_cur := bx - 2.0
-			for d_item in debuffs:
-				var dtxt: String = str(d_item[0])
-				var dcol: Color = d_item[1]
-				var pw := float(dtxt.length()) * 5.6 + 6.0
-				draw_rect(Rect2(px_cur, by - 14.0, pw, 11.0), Color(0.03, 0.05, 0.09, 0.90))
-				draw_rect(Rect2(px_cur, by - 14.0, pw, 11.0), dcol, false, 1.0)
-				draw_string(dfont, Vector2(px_cur + 3.0, by - 5.5), dtxt, HORIZONTAL_ALIGNMENT_LEFT, -1, 8, dcol)
-				px_cur += pw + 2.0
+			if not u.is_hero and not u.is_structure and not sel and cam_ctrl.zoom_height > 56.0:
+				var dx_cur := bx + bw + 3.0
+				for d_item in debuffs:
+					draw_rect(Rect2(dx_cur, by, 3.5, 3.5), d_item[1])
+					dx_cur += 4.5
+			else:
+				var dfont := ThemeDB.fallback_font
+				var px_cur := bx - 2.0
+				for d_item in debuffs:
+					var dtxt: String = str(d_item[0])
+					var dcol: Color = d_item[1]
+					var pw := float(dtxt.length()) * 5.6 + 6.0
+					draw_rect(Rect2(px_cur, by - 14.0, pw, 11.0), Color(0.03, 0.05, 0.09, 0.90))
+					draw_rect(Rect2(px_cur, by - 14.0, pw, 11.0), dcol, false, 1.0)
+					draw_string(dfont, Vector2(px_cur + 3.0, by - 5.5), dtxt, HORIZONTAL_ALIGNMENT_LEFT, -1, 8, dcol)
+					px_cur += pw + 2.0
 
 	# 1a. Destructible Flank Barricades (always show when damaged or Alt held)
 	for b in sim.barricades:

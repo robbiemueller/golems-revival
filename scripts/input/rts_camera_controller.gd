@@ -50,6 +50,7 @@ var _shake_time: float = 0.0
 var _shake_dur: float = 0.0
 var _shake_mag: float = 0.0
 var _shake_phase: float = 0.0
+var _target_zoom_height: float = 48.0
 
 func add_shake(magnitude: float, duration: float = 0.35) -> void:
 	if magnitude >= _shake_mag or _shake_time <= 0.0:
@@ -93,6 +94,7 @@ func set_menu_orbit(active: bool) -> void:
 	menu_orbit_active = active
 	if not active:
 		zoom_height = 48.0
+		_target_zoom_height = 48.0
 		focus_own_base()
 		_apply_camera_transform()
 
@@ -295,6 +297,13 @@ func _process(delta: float) -> void:
 	elif _shake_time > 0.0:
 		_apply_camera_transform()
 
+	if absf(zoom_height - _target_zoom_height) > 0.05:
+		zoom_height = lerpf(zoom_height, _target_zoom_height, clampf(delta * 12.0, 0.0, 1.0))
+		_apply_camera_transform()
+	elif zoom_height != _target_zoom_height:
+		zoom_height = _target_zoom_height
+		_apply_camera_transform()
+
 	if _shake_time > 0.0:
 		_shake_time = maxf(0.0, _shake_time - delta)
 		_shake_phase += delta * 52.0
@@ -302,7 +311,9 @@ func _process(delta: float) -> void:
 			_apply_camera_transform()
 
 func _apply_camera_transform() -> void:
-	var rad := deg_to_rad(absf(PITCH_DEG))
+	var zoom_t := clampf((zoom_height - MIN_ZOOM) / (MAX_ZOOM - MIN_ZOOM), 0.0, 1.0)
+	var eff_pitch := lerpf(-45.5, -56.5, zoom_t)
+	var rad := deg_to_rad(absf(eff_pitch))
 	var back_z := zoom_height / tan(rad)
 	var shake_off := Vector3.ZERO
 	if _shake_time > 0.0 and _shake_dur > 0.0:
@@ -310,7 +321,7 @@ func _apply_camera_transform() -> void:
 		var amp := _shake_mag * env * env
 		shake_off = Vector3(sin(_shake_phase) * amp, cos(_shake_phase * 1.37) * (amp * 0.45), cos(_shake_phase * 0.83) * amp)
 	camera.position = Vector3(focus_pos.x, zoom_height, focus_pos.y + back_z) + shake_off
-	camera.rotation_degrees = Vector3(PITCH_DEG, 0.0, 0.0)
+	camera.rotation_degrees = Vector3(eff_pitch, 0.0, 0.0)
 
 func screen_to_ground(screen_pos: Vector2) -> Vector2:
 	var origin := camera.project_ray_origin(screen_pos)
@@ -328,11 +339,9 @@ func _unhandled_input(event: InputEvent) -> void:
 	if event is InputEventMouseButton:
 		var mb := event as InputEventMouseButton
 		if mb.button_index == MOUSE_BUTTON_WHEEL_UP and mb.pressed:
-			zoom_height = maxf(MIN_ZOOM, zoom_height * 0.9)
-			_apply_camera_transform()
+			_target_zoom_height = maxf(MIN_ZOOM, _target_zoom_height * 0.88)
 		elif mb.button_index == MOUSE_BUTTON_WHEEL_DOWN and mb.pressed:
-			zoom_height = minf(MAX_ZOOM, zoom_height * 1.11)
-			_apply_camera_transform()
+			_target_zoom_height = minf(MAX_ZOOM, _target_zoom_height * 1.13)
 		elif mb.button_index == MOUSE_BUTTON_MIDDLE:
 			is_middle_panning = mb.pressed
 		elif mb.button_index == MOUSE_BUTTON_LEFT:
@@ -712,7 +721,7 @@ func _pick_unit_at(spos: Vector2, filter: String) -> GolemSim.UnitData:
 			continue
 		if filter == "enemy" and u.team == my_team:
 			continue
-		var sp := camera.unproject_position(Vector3(u.pos.x, 0.9, u.pos.y))
+		var sp := camera.unproject_position(Vector3(u.pos.x, 1.9 if u.is_hero else 1.35, u.pos.y))
 		var d := sp.distance_to(spos)
 		var max_r := maxf(24.0, u.radius * 26.0 * (34.0 / zoom_height))
 		if d < max_r and d < best_d:

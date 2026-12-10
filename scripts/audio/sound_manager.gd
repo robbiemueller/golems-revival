@@ -111,6 +111,8 @@ func ingest_events(events: Array[Dictionary]) -> void:
 			"hero_ascended":
 				if int(ev.get("player_id", -1)) == 0:
 					_play_sfx(_wav_card_pick, -5.0)
+			"hero_slam":
+				_play_throttled("hero_slam", 120, _wav_blast, -3.5)
 			"core_destroyed":
 				_play_sfx(_wav_blast, -2.0)
 			"announcer":
