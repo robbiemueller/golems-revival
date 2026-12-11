@@ -179,9 +179,9 @@ void fragment() {
 			// Verdantia: rich mossy forest slate ground against bioluminescent emerald temple roads
 			alb = mix(alb, g_alb * vec3(0.56, 0.68, 0.56), (1.0 - road_mask) * 0.36);
 		} else {
-			// Vaelora: deep twilight obsidian-slate & mossy indigo groves contrasting sharply with gilded avenues
-			alb = mix(alb, g_alb * vec3(0.36, 0.44, 0.58), (1.0 - road_mask) * 0.54);
-			alb = mix(alb, g_alb * vec3(0.24, 0.42, 0.46), wilds_glade * 0.42);
+			// Vaelora: crisp Blizzard 2K twilight sanctuary slate & mossy crevices contrasting with brushed-gold avenues
+			alb = mix(alb, g_alb * vec3(0.62, 0.68, 0.78), (1.0 - road_mask) * 0.34);
+			alb = mix(alb, g_alb * vec3(0.42, 0.56, 0.54), wilds_glade * 0.36);
 		}
 		vec3 cliff_tint = mix(dark_color.rgb * 0.48, g_alb * 0.56, strata);
 		alb = mix(alb, cliff_tint, cliff_mask * 0.82);
@@ -194,24 +194,36 @@ void fragment() {
 		}
 
 		float rim_ao = 1.0 - 0.28 * smoothstep(arena_radius - 10.0, arena_radius - 2.0, r) * (1.0 - smoothstep(arena_radius - 2.0, arena_radius + 4.0, r));
-		alb = mix(alb, alb * 0.90 + dark_color.rgb * 0.08, wilds_ring * 0.35);
-		alb = mix(alb, dark_color.rgb * 0.72 + g_alb * 0.36, wilds_glade * 0.55);
-		alb *= (1.0 - road_curb_ao * 0.34);
+		alb = mix(alb, alb * 0.90 + dark_color.rgb * 0.08, wilds_ring * 0.32);
+		alb = mix(alb, dark_color.rgb * 0.68 + g_alb * 0.42, wilds_glade * 0.46);
+		alb *= (1.0 - road_curb_ao * 0.32);
 		alb = mix(alb, dark_color.rgb * 0.34, moat_mask);
 		alb = mix(alb, dark_color.rgb * 0.48, clamp(moat_edge * 0.78, 0.0, 0.78));
-		alb = clamp(alb * rim_ao, vec3(0.015), vec3(0.56));
+		alb = clamp(alb * rim_ao, vec3(0.015), vec3(0.62));
+
+		// Detect brushed antique-bronze geometric inlays on Vaelora's 2K road paving for true metallic glint!
+		float gold_inlay = 0.0;
+		if (biome_mode == 0) {
+			gold_inlay = clamp(((r_alb.r - r_alb.b) - 0.055) * 7.5, 0.0, 1.0)
+				* clamp(((r_alb.g - r_alb.b) - 0.020) * 9.0, 0.0, 1.0) * road_mask;
+		}
 
 		NORMAL_MAP = mix(g_nrm, r_nrm, road_mask);
-		NORMAL_MAP_DEPTH = 1.25;
+		NORMAL_MAP_DEPTH = (biome_mode == 0) ? 1.48 : 1.25;
 		ALBEDO = alb;
-		float rgh_val = mix(g_rgh, r_rgh, road_mask) * mix(0.86, 1.12, cliff_mask);
-		if (biome_mode == 4) {
+		float rgh_val = mix(g_rgh, r_rgh, road_mask) * mix(0.88, 1.12, cliff_mask);
+		if (biome_mode == 0) {
+			rgh_val = mix(clamp(rgh_val, 0.56, 0.95), 0.30, gold_inlay * 0.85);
+		} else if (biome_mode == 4) {
 			rgh_val *= 0.74;
 		}
 		rgh_val = mix(rgh_val, 0.42, moat_mask);
-		ROUGHNESS = clamp(rgh_val, 0.16, 0.96);
-		float met_floor = (biome_mode == 2) ? clamp(metallic_base * 1.25, 0.28, 0.72) : mix(metallic_base * 0.55, metallic_base * 1.15, road_mask);
-		METALLIC = clamp(met_floor, 0.02, 0.72);
+		ROUGHNESS = clamp(rgh_val, 0.22, 0.96);
+		float met_floor = (biome_mode == 2) ? clamp(metallic_base * 1.25, 0.28, 0.72) : mix(metallic_base * 0.35, metallic_base * 0.85, road_mask);
+		if (biome_mode == 0) {
+			met_floor = mix(0.04, 0.78, gold_inlay);
+		}
+		METALLIC = clamp(met_floor, 0.02, 0.82);
 		EMISSION = (vein_color.rgb * (outer_lava * 1.45)) * (1.0 - moat_mask);
 	} else {
 	float n_macro = fbm(wp * 0.055);

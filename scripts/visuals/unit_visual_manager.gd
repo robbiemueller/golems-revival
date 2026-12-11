@@ -760,9 +760,9 @@ func sync_visuals(sim: GolemSim, alpha: float, dt: float, selected_ids: Dictiona
 
 			var atk_dur := 0.62 if u.is_hero else clampf(u.attack_cd * 0.68, 0.36, 0.56)
 			var atk_t := clampf(1.0 - (u.attack_anim / maxf(0.1, atk_dur)), 0.0, 1.0) if u.attack_anim > 0.0 else 0.0
-			var lunge_amp := 0.58 if is_quad else (0.18 if (has_skel and anim_clips_dict.has("attack")) else 0.42)
+			var lunge_amp := 0.72 if is_quad else (0.16 if (has_skel and anim_clips_dict.has("attack")) else 0.42)
 			var lunge := sin(atk_t * PI) * lunge_amp if u.attack_anim > 0.0 else 0.0
-			var hop := sin(atk_t * PI) * 0.30 if (is_quad and u.attack_anim > 0.0) else 0.0
+			var hop := sin(atk_t * PI) * 0.42 if (is_quad and u.attack_anim > 0.0) else 0.0
 			var walk_phase := _clock * 12.0 + float(u.id) * 0.7
 			var bob := hop if has_skel else (absf(sin(walk_phase)) * 0.16 if walking else sin(_clock * 2.4 + float(u.id)) * 0.028)
 			var fwd := Vector3(sin(vis_yaw), 0.0, cos(vis_yaw))
@@ -772,7 +772,9 @@ func sync_visuals(sim: GolemSim, alpha: float, dt: float, selected_ids: Dictiona
 				body.rotation.x = 0.09 if walking else (-0.12 * sin(atk_t * PI) if u.attack_anim > 0.0 else 0.0)
 			elif is_quad:
 				body.rotation.z = 0.0
-				body.rotation.x = -0.18 * sin(atk_t * PI) if u.attack_anim > 0.0 else 0.0
+				# Fierce predatory pounce pitch: rear up slightly then snap jaws down on strike!
+				var pounce_pitch := -0.26 * sin(atk_t * PI) if atk_t < 0.5 else 0.22 * sin((atk_t - 0.5) * PI)
+				body.rotation.x = pounce_pitch if u.attack_anim > 0.0 else (0.04 * sin(_clock * 11.0 + float(u.id)) if walking else 0.0)
 			else:
 				body.rotation.z = 0.0
 				body.rotation.x = 0.0
@@ -1279,6 +1281,10 @@ func _create_unit_node(u: GolemSim.UnitData, skin_id: String = "monolith", race_
 		var norm_info := _compute_model_norm(inst, mkey, u, is_quad)
 		norm_scale = float(norm_info["norm_scale"])
 		top_y = float(norm_info["top_y"])
+		if u.is_structure and norm_info.has("min_y"):
+			var s_min_y := float(norm_info["min_y"])
+			if absf(s_min_y) > 0.03:
+				inst.position.y = -s_min_y
 		body.add_child(inst)
 	else:
 		if u.is_hero:
@@ -1872,9 +1878,9 @@ func _compute_model_norm(inst: Node3D, mkey: String, u: GolemSim.UnitData, is_qu
 		else:
 			norm_sc = 2.45 / maxf(0.25, eff_sz.y)
 	elif u.kind == "core":
-		norm_sc = clampf(9.5 / maxf(0.5, eff_sz.y), 1.15, 1.65)
+		norm_sc = clampf(9.6 / maxf(0.4, eff_sz.y), 0.85, 14.0)
 	elif u.is_structure:
-		norm_sc = clampf(4.6 / maxf(0.4, eff_sz.y), 1.10, 1.55)
+		norm_sc = clampf(4.8 / maxf(0.35, eff_sz.y), 0.85, 10.0)
 	elif is_quad:
 		var len_xz := maxf(eff_sz.x, eff_sz.z)
 		norm_sc = 2.75 / maxf(0.15, len_xz)
@@ -1884,9 +1890,10 @@ func _compute_model_norm(inst: Node3D, mkey: String, u: GolemSim.UnitData, is_qu
 		elif out_h > 2.15:
 			norm_sc = 2.15 / maxf(0.15, eff_sz.y)
 	else:
-		var target_h := 2.65 if u.attack_range > 4.5 else 2.85
+		var target_h := 3.12 if u.attack_range > 4.5 else 3.02
 		norm_sc = target_h / maxf(0.25, eff_sz.y)
-	var res := {"norm_scale": norm_sc, "top_y": eff_sz.y * norm_sc}
+	var min_y_eff := (min_v.y * absf(arm_sc.y)) if has_mesh else 0.0
+	var res := {"norm_scale": norm_sc, "top_y": eff_sz.y * norm_sc, "min_y": min_y_eff}
 	_model_norm_cache[mkey] = res
 	return res
 
@@ -1932,14 +1939,14 @@ func _update_anim_state(ap: AnimationPlayer, clips: Dictionary, walking: bool, a
 
 	if walking and clips.has("walk"):
 		var walk_clip := str(clips["walk"])
-		ap.speed_scale = clampf(spd / maxf(2.6, move_speed * 0.78), 0.85, 1.55)
+		ap.speed_scale = clampf(spd / maxf(2.4, move_speed * 0.72), 0.78, 1.45)
 		if ap.current_animation != walk_clip or not ap.is_playing():
 			ap.play(walk_clip, 0.14)
 	elif clips.has("idle"):
 		var idle_clip := str(clips["idle"])
 		ap.speed_scale = 1.0
 		if ap.current_animation != idle_clip or not ap.is_playing():
-			ap.play(idle_clip, 0.16)
+			ap.play(idle_clip, 0.18)
 
 func _apply_team_materials_recursive(node: Node, kind: String, owner_id: int, armor_mat: Material, glow_mat: Material, team_col: Color, skin_id: String = "monolith", cast_shadows: bool = true) -> void:
 	if node is MeshInstance3D:
@@ -2002,11 +2009,11 @@ func _apply_team_materials_recursive(node: Node, kind: String, owner_id: int, ar
 								sm.set_shader_parameter("emission_tex", bmat.emission_texture)
 								sm.set_shader_parameter("has_emission_tex", true)
 						sm.set_shader_parameter("metallic_val", bmat.metallic)
-						sm.set_shader_parameter("roughness_val", maxf(0.16, bmat.roughness))
+						sm.set_shader_parameter("roughness_val", maxf(0.24, bmat.roughness))
 						sm.set_shader_parameter("stone_tint", Vector3(stone_tint.r, stone_tint.g, stone_tint.b))
 						sm.set_shader_parameter("team_armor_color", armor_col)
 						sm.set_shader_parameter("team_glow_color", glow_col)
-						sm.set_shader_parameter("rim_strength", 0.0)
+						sm.set_shader_parameter("rim_strength", 0.22 if is_hero_mdl else 0.12)
 						sm.set_shader_parameter("is_hero_rim", 1.0 if is_hero_mdl else 0.0)
 						_recolor_mat_cache[cache_key] = sm
 					mi.set_surface_override_material(s, sm)

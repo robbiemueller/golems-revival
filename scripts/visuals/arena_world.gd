@@ -356,47 +356,47 @@ func _setup_lighting_and_sky() -> void:
 	env.sky = sky
 	env.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
 	env.ambient_light_color = pal["amb"]
-	env.ambient_light_sky_contribution = 0.72
-	env.ambient_light_energy = 0.65
+	env.ambient_light_sky_contribution = 0.74
+	env.ambient_light_energy = 0.68 if _map_id == "vaelora" else 0.65
 	env.reflected_light_source = Environment.REFLECTION_SOURCE_SKY
 	env.ssao_enabled = true
-	env.ssao_radius = 1.65
-	env.ssao_intensity = 1.85
-	env.ssao_power = 1.45
-	env.ssao_detail = 0.60
+	env.ssao_radius = 2.0 if _map_id == "vaelora" else 1.65
+	env.ssao_intensity = 2.15 if _map_id == "vaelora" else 1.85
+	env.ssao_power = 1.50
+	env.ssao_detail = 0.65
 	env.tonemap_mode = Environment.TONE_MAPPER_ACES
-	env.tonemap_exposure = 1.06
+	env.tonemap_exposure = 1.08 if _map_id == "vaelora" else 1.06
 	env.glow_enabled = true
 	env.glow_normalized = true
-	env.glow_hdr_threshold = 1.15
-	env.glow_intensity = 0.30
-	env.glow_bloom = 0.08
+	env.glow_hdr_threshold = 1.24 if _map_id == "vaelora" else 1.15
+	env.glow_intensity = 0.24 if _map_id == "vaelora" else 0.30
+	env.glow_bloom = 0.06 if _map_id == "vaelora" else 0.08
 	env.glow_blend_mode = Environment.GLOW_BLEND_MODE_SOFTLIGHT
 	env.fog_enabled = true
-	env.fog_light_color = (pal["sky_mid"] as Color).lerp(pal["rune1_em"] as Color, 0.18)
-	env.fog_light_energy = 0.78
-	env.fog_density = 0.0018
-	env.fog_aerial_perspective = 0.42
+	env.fog_light_color = (pal["sky_mid"] as Color).lerp(pal["rune1_em"] as Color, 0.14)
+	env.fog_light_energy = 0.74
+	env.fog_density = 0.0014 if _map_id == "vaelora" else 0.0018
+	env.fog_aerial_perspective = 0.38
 
 	var world_env := WorldEnvironment.new()
 	world_env.environment = env
 	add_child(world_env)
 
 	var sun := DirectionalLight3D.new()
-	sun.light_color = pal["sun"]
-	sun.light_energy = 1.48 if _has_pbr_terrain else 1.56
+	sun.light_color = Color(1.0, 0.96, 0.89) if _map_id == "vaelora" else (pal["sun"] as Color)
+	sun.light_energy = 1.62 if _map_id == "vaelora" else (1.48 if _has_pbr_terrain else 1.56)
 	sun.shadow_enabled = true
 	sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_4_SPLITS
-	sun.shadow_bias = 0.03
-	sun.shadow_normal_bias = 1.5
-	sun.shadow_blur = 1.35
+	sun.shadow_bias = 0.025
+	sun.shadow_normal_bias = 1.35
+	sun.shadow_blur = 1.25
 	sun.directional_shadow_max_distance = 360.0
-	sun.rotation_degrees = Vector3(-42.0, 36.0, 0.0)
+	sun.rotation_degrees = Vector3(-44.0, 34.0, 0.0) if _map_id == "vaelora" else Vector3(-42.0, 36.0, 0.0)
 	add_child(sun)
 
 	var fill := DirectionalLight3D.new()
-	fill.light_color = pal["fill"]
-	fill.light_energy = 0.45
+	fill.light_color = Color(0.54, 0.72, 1.0) if _map_id == "vaelora" else (pal["fill"] as Color)
+	fill.light_energy = 0.42 if _map_id == "vaelora" else 0.45
 	fill.shadow_enabled = false
 	fill.rotation_degrees = Vector3(-30.0, -142.0, 0.0)
 	add_child(fill)
@@ -554,20 +554,8 @@ func _build_island_and_parapet(_sim: GolemSim) -> void:
 
 func _build_center_citadel() -> void:
 	var cy := 2.10
-	# Open Flat Contested Rune Dais sitting cleanly atop the +2.10m terrain terrace
-	# (zero blocking central spire during play — reserved for the winner's Lair cinematic!)
-	var tier1 := CylinderMesh.new()
-	tier1.top_radius = ArenaMap.CENTER_RADIUS - 1.2
-	tier1.bottom_radius = ArenaMap.CENTER_RADIUS + 0.6
-	tier1.height = 0.50
-	tier1.radial_segments = 32
-	var d1 := MeshInstance3D.new()
-	d1.mesh = tier1
-	d1.material_override = _stone_floor_mat
-	d1.position = Vector3(0.0, cy + 0.16, 0.0)
-	add_child(d1)
-
-	# Flush carved bronze compass inlay & rune seal over the open flagstones (completely walkable, zero clipping)
+	# Flush carved bronze compass inlay & rune seal resting directly on the +2.10m sculpted 2K PBR terrace
+	# (exact height match to ArenaMap.get_terrain_height so unit feet & victory lair sit 100% flush with zero clipping!)
 	var outer_inlay := TorusMesh.new()
 	outer_inlay.inner_radius = 8.28
 	outer_inlay.outer_radius = 8.68
@@ -577,7 +565,7 @@ func _build_center_citadel() -> void:
 	oi_mi.mesh = outer_inlay
 	oi_mi.material_override = _bronze_mat
 	oi_mi.scale = Vector3(1.0, 0.07, 1.0)
-	oi_mi.position = Vector3(0.0, cy + 0.425, 0.0)
+	oi_mi.position = Vector3(0.0, cy + 0.035, 0.0)
 	oi_mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(oi_mi)
 
@@ -588,7 +576,7 @@ func _build_center_citadel() -> void:
 		var tk := MeshInstance3D.new()
 		tk.mesh = tick_m
 		tk.material_override = _bronze_mat
-		tk.position = Vector3(cos(a) * 6.95, cy + 0.43, sin(a) * 6.95)
+		tk.position = Vector3(cos(a) * 6.95, cy + 0.04, sin(a) * 6.95)
 		tk.rotation.y = atan2(cos(a), sin(a))
 		tk.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		add_child(tk)
@@ -610,7 +598,7 @@ func _build_center_citadel() -> void:
 	_center_seal_ring.mesh = seal_m
 	_center_seal_ring.material_override = _center_seal_mat
 	_center_seal_ring.scale = Vector3(1.0, 0.08, 1.0)
-	_center_seal_ring.position = Vector3(0.0, cy + 0.44, 0.0)
+	_center_seal_ring.position = Vector3(0.0, cy + 0.045, 0.0)
 	_center_seal_ring.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(_center_seal_ring)
 
@@ -635,7 +623,7 @@ func _build_center_citadel() -> void:
 	_center_ring.mesh = cring_mesh
 	_center_ring.material_override = _center_ring_mat
 	_center_ring.scale = Vector3(1.0, 0.22, 1.0)
-	_center_ring.position = Vector3(0.0, cy + 0.43, 0.0)
+	_center_ring.position = Vector3(0.0, cy + 0.04, 0.0)
 	add_child(_center_ring)
 
 	# Capture progress inner pulse ring
@@ -652,7 +640,7 @@ func _build_center_citadel() -> void:
 	_center_prog_ring = MeshInstance3D.new()
 	_center_prog_ring.mesh = pring_mesh
 	_center_prog_ring.material_override = pmat
-	_center_prog_ring.position = Vector3(0.0, cy + 0.48, 0.0)
+	_center_prog_ring.position = Vector3(0.0, cy + 0.09, 0.0)
 	_center_prog_ring.visible = false
 	add_child(_center_prog_ring)
 
@@ -1096,7 +1084,7 @@ func _build_obstacles(sim: GolemSim) -> void:
 			def_key = "arch_vaelora_wall_seg" if _map_id == "vaelora" else "env_%s_choke" % _map_id
 		elif okind == "jungle_ridge":
 			if _map_id == "vaelora":
-				def_key = "env_vaelora_cliff"
+				def_key = "arch_vaelora_cliff_crag"
 			else:
 				def_key = "prop_%s_ruin_wall" % _map_id if ResourceLoader.exists("res://assets/models/prop_%s_ruin_wall.glb" % _map_id) else "env_%s_choke" % _map_id
 		elif okind == "lane_buttress":
@@ -1152,7 +1140,8 @@ func _build_obstacles(sim: GolemSim) -> void:
 					sy = s
 				oinst.position = Vector3(p.x, gy - raw_min_y * sy - 0.14, p.y)
 				if _map_id == "vaelora" and okind == "jungle_ridge":
-					_tint_arch_instance(oinst, Color(0.84, 0.90, 1.0), 0.62)
+					_tint_arch_instance(oinst, Color(0.92, 0.95, 1.0), 0.88, true)
+					_place_ground_ao_decal(p, rad * 1.45, 0.54)
 				add_child(oinst)
 				continue
 
@@ -1314,7 +1303,38 @@ func _place_arch_gl(scn: PackedScene, pos3: Vector3, yaw: float, sc: float, min_
 	add_child(inst)
 	return inst
 
-func _tint_arch_instance(inst: Node3D, tint_col: Color, rough_min: float = 0.72) -> void:
+var _ground_ao_mesh: PlaneMesh
+var _ground_ao_mat: ShaderMaterial
+
+func _place_ground_ao_decal(pos2: Vector2, radius: float, opacity: float = 0.56) -> void:
+	if _ground_ao_mesh == null:
+		_ground_ao_mesh = PlaneMesh.new()
+		_ground_ao_mesh.size = Vector2(2.0, 2.0)
+		var sh := Shader.new()
+		sh.code = """
+shader_type spatial;
+render_mode blend_mix, depth_draw_never, cull_back, unshaded;
+uniform float alpha_mult = 0.56;
+void fragment() {
+	vec2 d = UV * 2.0 - 1.0;
+	float r = length(d);
+	float fall = 1.0 - smoothstep(0.18, 0.98, r);
+	ALBEDO = vec3(0.015, 0.028, 0.042);
+	ALPHA = fall * fall * alpha_mult;
+}
+"""
+		_ground_ao_mat = ShaderMaterial.new()
+		_ground_ao_mat.shader = sh
+		_ground_ao_mat.set_shader_parameter("alpha_mult", opacity)
+	var m := MeshInstance3D.new()
+	m.mesh = _ground_ao_mesh
+	m.material_override = _ground_ao_mat
+	m.position = Vector3(pos2.x, _terrain_height(pos2) + 0.04, pos2.y)
+	m.scale = Vector3(radius, 1.0, radius)
+	m.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(m)
+
+func _tint_arch_instance(inst: Node3D, tint_col: Color, rough_min: float = 0.72, force_matte: bool = false) -> void:
 	for ch in inst.find_children("*", "MeshInstance3D", true, false):
 		var mi := ch as MeshInstance3D
 		if mi == null or mi.mesh == null:
@@ -1324,8 +1344,17 @@ func _tint_arch_instance(inst: Node3D, tint_col: Color, rough_min: float = 0.72)
 			if mat is BaseMaterial3D:
 				var d := mat.duplicate() as BaseMaterial3D
 				d.albedo_color = d.albedo_color * tint_col
-				d.roughness = maxf(d.roughness, rough_min)
-				d.metallic = minf(d.metallic, 0.25)
+				if force_matte:
+					# Strip glossy Tripo roughness/metallic maps on foliage & raw rock so zero wet-plastic sheen occurs!
+					d.roughness_texture = null
+					d.metallic_texture = null
+					d.roughness = rough_min
+					d.metallic = 0.0
+				else:
+					d.roughness = maxf(d.roughness, rough_min)
+					d.metallic = minf(d.metallic, 0.35)
+				if d.normal_enabled and d.normal_texture != null:
+					d.normal_scale = 1.15
 				mi.set_surface_override_material(s, d)
 
 func _place_arch_gl_vec(scn: PackedScene, pos3: Vector3, yaw: float, sc: Vector3, min_y: float, cast_shadow: bool = true) -> Node3D:
@@ -1471,7 +1500,7 @@ func _build_vaelora_sanctuary_architecture(sim: GolemSim) -> void:
 		var cmin_y: float = float(cb["min_y"])
 		var c_dim := maxf(0.5, maxf(csz.x, csz.z))
 		var c_sc := clampf(13.0 / c_dim, 1.5, 16.0)
-		var cliff_tint := Color(0.28, 0.34, 0.48)
+		var cliff_tint := Color(0.84, 0.88, 0.96)
 		for i in range(28):
 			var a := float(i) * (TAU / 28.0) + 0.06
 			var p2 := Vector2(cos(a), sin(a)) * rng.randf_range(146.5, 150.5)
@@ -1481,7 +1510,7 @@ func _build_vaelora_sanctuary_architecture(sim: GolemSim) -> void:
 			var base_y := top_target - csz.y * sc
 			var inst := _place_arch_gl(cliff_scn, Vector3(p2.x, base_y, p2.y), yaw, sc, cmin_y, 0.0, false)
 			if inst != null:
-				_tint_arch_instance(inst, cliff_tint, 0.85)
+				_tint_arch_instance(inst, cliff_tint, 0.88, true)
 
 		var moat_c_sc := clampf(5.8 / c_dim, 0.8, 8.0)
 		for i in range(sim.map.bases.size()):
@@ -1494,7 +1523,7 @@ func _build_vaelora_sanctuary_architecture(sim: GolemSim) -> void:
 					var m_base_y := -0.35 - csz.y * moat_c_sc
 					var minst := _place_arch_gl(cliff_scn, Vector3(mp.x, m_base_y, mp.y), myaw + rng.randf_range(-0.2, 0.2), moat_c_sc, cmin_y, 0.0, false)
 					if minst != null:
-						_tint_arch_instance(minst, cliff_tint, 0.85)
+						_tint_arch_instance(minst, cliff_tint, 0.88, true)
 
 	# 3. 8 Walled Octagonal Elevated Base Terraces + Keystone Back Shrines + Grand Staircases
 	var b_wall_sc := 1.0
@@ -1611,9 +1640,9 @@ func _build_vaelora_sanctuary_architecture(sim: GolemSim) -> void:
 		sg_min_y = float(sb["min_y"])
 		sg_sc = clampf(7.6 / maxf(0.5, ssz.y), 1.0, 12.0)
 
-	var tree_tint := Color(0.58, 0.68, 0.80)
-	var shrub_tint := Color(0.68, 0.80, 0.86)
-	var sage_tint := Color(0.52, 0.58, 0.70)
+	var tree_tint := Color(0.95, 0.98, 1.0)
+	var shrub_tint := Color(0.94, 0.98, 1.0)
+	var sage_tint := Color(0.84, 0.88, 0.94)
 
 	for i in range(sim.map.bases.size()):
 		var base_a: float = float(sim.map.bases[i]["angle"])
@@ -1631,11 +1660,11 @@ func _build_vaelora_sanctuary_architecture(sim: GolemSim) -> void:
 				var ta := float(ts[0]) + rng.randf_range(-0.02, 0.02)
 				var tr_rad := float(ts[1]) + rng.randf_range(-2.0, 2.0)
 				var tp := Vector2(cos(ta), sin(ta)) * tr_rad
-				var tsc := tr_a_sc * rng.randf_range(0.86, 1.18)
-				var sink_y := 1.85 * (tsc / maxf(0.1, tr_a_sc))
-				var tinst := _place_arch_gl(tree_a_scn, Vector3(tp.x, _terrain_height(tp) - sink_y, tp.y), rng.randf_range(0.0, TAU), tsc, tr_a_min_y, 0.0, true)
+				var tsc := tr_a_sc * rng.randf_range(0.88, 1.18)
+				var tinst := _place_arch_gl(tree_a_scn, Vector3(tp.x, _terrain_height(tp) - 0.16, tp.y), rng.randf_range(0.0, TAU), tsc, tr_a_min_y, 0.0, true)
 				if tinst != null:
-					_tint_arch_instance(tinst, tree_tint, 0.84)
+					_tint_arch_instance(tinst, tree_tint, 0.90, true)
+				_place_ground_ao_decal(tp, 5.8 * (tsc / maxf(0.1, tr_a_sc)), 0.56)
 
 		if tree_b_scn != null:
 			for s_idx in range(6):
@@ -1644,18 +1673,20 @@ func _build_vaelora_sanctuary_architecture(sim: GolemSim) -> void:
 				if absf(br - 96.0) < 9.5 and absf(ba - mid_a) < 0.08:
 					br += 12.0
 				var bp := Vector2(cos(ba), sin(ba)) * br
-				var bsc := tr_b_sc * rng.randf_range(0.82, 1.24)
-				var binst := _place_arch_gl(tree_b_scn, Vector3(bp.x, _terrain_height(bp) - 0.24, bp.y), rng.randf_range(0.0, TAU), bsc, tr_b_min_y, 0.0, false)
+				var bsc := tr_b_sc * rng.randf_range(0.85, 1.25)
+				var binst := _place_arch_gl(tree_b_scn, Vector3(bp.x, _terrain_height(bp) - 0.08, bp.y), rng.randf_range(0.0, TAU), bsc, tr_b_min_y, 0.0, false)
 				if binst != null:
-					_tint_arch_instance(binst, shrub_tint, 0.78)
+					_tint_arch_instance(binst, shrub_tint, 0.88, true)
+				_place_ground_ao_decal(bp, 2.9 * (bsc / maxf(0.1, tr_b_sc)), 0.44)
 
 		if sage_scn != null and (i % 2 == 1):
 			var sa := mid_a + 0.075
 			var sp2 := Vector2(cos(sa), sin(sa)) * 104.5
 			var syaw := atan2(sp2.x, sp2.y) + 0.35
-			var sginst := _place_arch_gl(sage_scn, Vector3(sp2.x, _terrain_height(sp2) - 0.12, sp2.y), syaw, sg_sc, sg_min_y, 0.0, true)
+			var sginst := _place_arch_gl(sage_scn, Vector3(sp2.x, _terrain_height(sp2) - 0.10, sp2.y), syaw, sg_sc, sg_min_y, 0.0, true)
 			if sginst != null:
-				_tint_arch_instance(sginst, sage_tint, 0.78)
+				_tint_arch_instance(sginst, sage_tint, 0.86, true)
+			_place_ground_ao_decal(sp2, 4.2, 0.54)
 			var s_l := OmniLight3D.new()
 			s_l.position = Vector3(sp2.x, _terrain_height(sp2) + 5.8, sp2.y)
 			s_l.light_color = Color("#7dd3fc")
@@ -1997,7 +2028,7 @@ func start_victory_cinematic(winner_race_id: String, winner_color: Color) -> voi
 	_victory_col = winner_color
 	_victory_t = 0.0
 	_victory_shock_done = false
-	var cy := 2.52
+	var cy := 2.12
 	_victory_stage = Node3D.new()
 	_victory_stage.position = Vector3(0.0, cy, 0.0)
 	add_child(_victory_stage)

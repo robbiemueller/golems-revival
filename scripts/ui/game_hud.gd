@@ -1058,6 +1058,7 @@ func start_victory_cinematic() -> void:
 	if sim == null:
 		show_victory_modal()
 		return
+	_victory_shown = true
 	_cinematic_summary = sim.get_victory_summary()
 	_cinematic_active = true
 	_cinematic_timer = 0.0
