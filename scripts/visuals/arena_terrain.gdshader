@@ -154,7 +154,7 @@ void fragment() {
 		float cliff_mask = clamp(smoothstep(0.08, 0.38, slope) + smoothstep(arena_radius - 1.5, arena_radius + 9.0, r) * 0.55, 0.0, 1.0);
 		float strata = fbm(vec2(wp.x * 0.06 + wp.y * 0.06, v_world_pos.y * 0.35));
 
-		vec3 alb = mix(g_alb * 0.78, r_alb * 0.94, road_mask);
+		vec3 alb = mix(g_alb * 0.72, r_alb * 1.02, road_mask);
 		alb *= mix(0.74, 1.14, macro_var);
 		if (biome_mode == 1) {
 			// Malakor: deep crimson-charcoal catacomb stone so bloodstone veins & crimson conduits pop
@@ -179,8 +179,9 @@ void fragment() {
 			// Verdantia: rich mossy forest slate ground against bioluminescent emerald temple roads
 			alb = mix(alb, g_alb * vec3(0.56, 0.68, 0.56), (1.0 - road_mask) * 0.36);
 		} else {
-			// Vaelora: rich twilight moss-teal grove beds contrasting crisply with obsidian-gold stone avenues
-			alb = mix(alb, g_alb * vec3(0.46, 0.62, 0.72), (1.0 - road_mask) * 0.42);
+			// Vaelora: deep twilight obsidian-slate & mossy indigo groves contrasting sharply with gilded avenues
+			alb = mix(alb, g_alb * vec3(0.36, 0.44, 0.58), (1.0 - road_mask) * 0.54);
+			alb = mix(alb, g_alb * vec3(0.24, 0.42, 0.46), wilds_glade * 0.42);
 		}
 		vec3 cliff_tint = mix(dark_color.rgb * 0.48, g_alb * 0.56, strata);
 		alb = mix(alb, cliff_tint, cliff_mask * 0.82);
@@ -195,7 +196,7 @@ void fragment() {
 		float rim_ao = 1.0 - 0.28 * smoothstep(arena_radius - 10.0, arena_radius - 2.0, r) * (1.0 - smoothstep(arena_radius - 2.0, arena_radius + 4.0, r));
 		alb = mix(alb, alb * 0.90 + dark_color.rgb * 0.08, wilds_ring * 0.35);
 		alb = mix(alb, dark_color.rgb * 0.72 + g_alb * 0.36, wilds_glade * 0.55);
-		alb *= (1.0 - road_curb_ao * 0.24);
+		alb *= (1.0 - road_curb_ao * 0.34);
 		alb = mix(alb, dark_color.rgb * 0.34, moat_mask);
 		alb = mix(alb, dark_color.rgb * 0.48, clamp(moat_edge * 0.78, 0.0, 0.78));
 		alb = clamp(alb * rim_ao, vec3(0.015), vec3(0.56));

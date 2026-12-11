@@ -114,6 +114,11 @@ static func _load_font_res(path: String, fallback_names: PackedStringArray, weig
 	sf.hinting = TextServer.HINTING_LIGHT
 	return sf
 
+# OpenType variation/feature dictionaries need integer tags: string keys such as
+# "wght" are silently ignored, which left every font at its thinnest weight.
+static func _tag(name: String) -> int:
+	return TextServerManager.get_primary_interface().name_to_tag(name)
+
 static func _ensure_fonts() -> void:
 	if _fonts_ready:
 		return
@@ -125,32 +130,32 @@ static func _ensure_fonts() -> void:
 
 	var body_var := FontVariation.new()
 	body_var.base_font = inter_base
-	body_var.variation_opentype = {"wght": 450}
-	body_var.opentype_features = {"tnum": 1}
+	body_var.variation_opentype = {_tag("wght"): 480}
+	body_var.opentype_features = {_tag("tnum"): 1}
 	font_body = body_var
 
 	var semi_var := FontVariation.new()
 	semi_var.base_font = inter_base
-	semi_var.variation_opentype = {"wght": 620}
-	semi_var.opentype_features = {"tnum": 1}
+	semi_var.variation_opentype = {_tag("wght"): 620}
+	semi_var.opentype_features = {_tag("tnum"): 1}
 	font_semibold = semi_var
 
 	var disp_var := FontVariation.new()
 	disp_var.base_font = cinzel_base
-	disp_var.variation_opentype = {"wght": 700}
-	disp_var.spacing_glyph = 2
+	disp_var.variation_opentype = {_tag("wght"): 700}
+	disp_var.spacing_glyph = 1
 	font_display = disp_var
 
 	var hero_var := FontVariation.new()
 	hero_var.base_font = cinzel_base
-	hero_var.variation_opentype = {"wght": 800}
-	hero_var.spacing_glyph = 4
+	hero_var.variation_opentype = {_tag("wght"): 900}
+	hero_var.spacing_glyph = 3
 	font_hero = hero_var
 
 	var mono_var := FontVariation.new()
 	mono_var.base_font = mono_base
-	mono_var.variation_opentype = {"wght": 600}
-	mono_var.opentype_features = {"tnum": 1}
+	mono_var.variation_opentype = {_tag("wght"): 600}
+	mono_var.opentype_features = {_tag("tnum"): 1}
 	font_mono = mono_var
 
 static func get_ui_tex(rel_name: String) -> Texture2D:
@@ -214,15 +219,37 @@ static func prewarm_starter_themes() -> void:
 	_get_gold_btn_tex("hover", GOLD_DYN)
 	_get_gold_btn_tex("pressed", GOLD_DYN)
 
+# Upper-center heroic bust crop (AtlasTexture) so medallions, avatars & wide banners
+# frame heads/shoulders instead of cropping to knees or showing tiny full-body silhouettes.
+static func get_bust_texture(tex: Texture2D, aspect: float = 1.0) -> Texture2D:
+	if tex == null:
+		return null
+	var w := float(tex.get_width())
+	var h := float(tex.get_height())
+	if w < 64.0 or h < 64.0 or h <= w * 1.05:
+		return tex
+	var ck := "bust:%d:%.2f" % [tex.get_instance_id(), aspect]
+	if _ui_tex_cache.has(ck):
+		return _ui_tex_cache[ck] as Texture2D
+	var crop_w := w * (0.96 if aspect >= 1.4 else 0.78)
+	var crop_h := minf(h * 0.72, crop_w / maxf(0.5, aspect))
+	var x0 := (w - crop_w) * 0.5
+	var y0 := h * (0.04 if aspect >= 1.4 else 0.03)
+	var at := AtlasTexture.new()
+	at.atlas = tex
+	at.region = Rect2(x0, y0, crop_w, crop_h)
+	_ui_tex_cache[ck] = at
+	return at
+
 static func get_avatar_texture(avatar_id: String) -> Texture2D:
 	var parts := avatar_id.split(":")
 	if parts.size() == 2:
 		var rid := parts[0]
 		var slot := parts[1]
 		if slot == "deity" or slot == "awakened":
-			return get_unit_portrait(rid, "deity")
-		return get_unit_portrait(rid, slot)
-	return get_portrait("hero_golem")
+			return get_bust_texture(get_card_art(rid, "deity"), 1.0)
+		return get_bust_texture(get_card_art(rid, slot), 1.0)
+	return get_bust_texture(get_card_art("aetherian", "deity"), 1.0)
 
 static func make_avatar_badge(avatar_id: String, border_id: String = "default", sz: Vector2 = Vector2(44, 44), accent_col: Color = GOLD_DYN) -> Control:
 	var is_mythic := (border_id == "mythic_anim")
@@ -453,6 +480,8 @@ static func make_panel_style(
 		eff_bg = BG_PANEL_DYN
 	elif bg == BG_RECESSED:
 		eff_bg = BG_RECESSED_DYN
+	if top_accent >= 2 and pad >= 14 and _kit_tex("frame_ornate_sm_9s.png") != null:
+		return make_ornate_style("md" if pad >= 22 else "sm", maxi(pad, 20))
 	if top_accent >= 2 and pad >= 12:
 		var tex9 := get_ui_tex("panel_primary_9s.png")
 		if tex9 != null:
@@ -809,6 +838,210 @@ static func make_portrait_frame(tex: Texture2D, sz: Vector2, border_col: Color =
 	p.add_child(tr)
 	p.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	return p
+
+# ---------------------------------------------------------------------------
+# Ornate frame kit (sculpted bronze frame + sapphire gems, cut from the
+# approved concept frame). Sizes: "lg" (1.0), "md" (0.6), "sm" (0.4), "xs" (0.26).
+# ---------------------------------------------------------------------------
+const ORNATE_SCALE := {"lg": 1.0, "md": 0.6, "sm": 0.4, "xs": 0.26}
+
+static func _kit_tex(name: String) -> Texture2D:
+	var ck := "kit:%s" % name
+	if _ui_tex_cache.has(ck):
+		return _ui_tex_cache[ck] as Texture2D
+	var p := "res://assets/ui/kit/%s" % name
+	if not ResourceLoader.exists(p):
+		return null
+	var t := load(p) as Texture2D
+	_ui_tex_cache[ck] = t
+	return t
+
+static func make_ornate_style(size_key: String = "md", pad: int = -1, tint: Color = Color.WHITE) -> StyleBox:
+	var s: float = float(ORNATE_SCALE.get(size_key, 0.6))
+	var fname := "frame_ornate_9s.png" if size_key == "lg" else "frame_ornate_%s_9s.png" % size_key
+	var tex := _kit_tex(fname)
+	if tex == null:
+		return _flat_btn(BG_PANEL, GOLD_DIM, maxi(pad, 12), maxi(pad, 12), 1, 6)
+	var sbt := StyleBoxTexture.new()
+	sbt.texture = tex
+	var m := roundf(92.0 * s)
+	sbt.texture_margin_left = m
+	sbt.texture_margin_right = m
+	sbt.texture_margin_top = m
+	sbt.texture_margin_bottom = m
+	var cm := float(pad) if pad >= 0 else roundf(40.0 * s) + 4.0
+	sbt.content_margin_left = cm
+	sbt.content_margin_right = cm
+	sbt.content_margin_top = cm
+	sbt.content_margin_bottom = cm
+	sbt.modulate_color = tint
+	return sbt
+
+# Draws the sapphire keystone gems centred on the top (and bottom) edge of ctrl.
+static func attach_gems(ctrl: Control, size_key: String = "md", bottom: bool = true) -> void:
+	var suffix := "" if size_key == "lg" else "_%s" % size_key
+	var gt := _kit_tex("gem_top%s.png" % suffix)
+	var gb := _kit_tex("gem_bottom%s.png" % suffix) if bottom else null
+	if gt == null:
+		return
+	ctrl.draw.connect(func():
+		var sz := ctrl.size
+		ctrl.draw_texture(gt, Vector2(roundf((sz.x - gt.get_width()) * 0.5), 0.0))
+		if gb != null:
+			ctrl.draw_texture(gb, Vector2(roundf((sz.x - gb.get_width()) * 0.5), sz.y - gb.get_height()))
+	)
+
+static func make_ornate_panel(size_key: String = "md", gems: bool = true, pad: int = -1) -> PanelContainer:
+	var p := PanelContainer.new()
+	p.add_theme_stylebox_override("panel", make_ornate_style(size_key, pad))
+	if gems:
+		attach_gems(p, size_key)
+	return p
+
+static func get_card_art(race_id: String, slot_or_kind: String) -> Texture2D:
+	var mkey := ""
+	if slot_or_kind == "hero_golem" or slot_or_kind == "deity":
+		mkey = str(RaceRegistry.get_race(race_id).get("deity_model", "hero_golem"))
+	else:
+		mkey = str(RaceRegistry.get_unit_spec(race_id, slot_or_kind).get("model", slot_or_kind))
+	var ck := "card:%s" % mkey
+	if _ui_tex_cache.has(ck):
+		return _ui_tex_cache[ck] as Texture2D
+	var file_key := str(PORTRAIT_FILES.get(mkey, mkey + ".png")).get_basename()
+	var p := "res://assets/ui/cards/card_%s.jpg" % file_key
+	var t: Texture2D = null
+	if ResourceLoader.exists(p):
+		t = load(p) as Texture2D
+	if t == null:
+		t = get_unit_portrait(race_id, slot_or_kind)
+	_ui_tex_cache[ck] = t
+	return t
+
+static func get_painted_icon(name: String) -> Texture2D:
+	var ck := "picon:%s" % name
+	if _ui_tex_cache.has(ck):
+		return _ui_tex_cache[ck] as Texture2D
+	var p := "res://assets/ui/icons/painted/%s.png" % name
+	var t: Texture2D = load(p) as Texture2D if ResourceLoader.exists(p) else null
+	_ui_tex_cache[ck] = t
+	return t
+
+# Framed painted illustration (card art / icon). Returns a Control whose min
+# size is sz; all children ignore the mouse.
+static func make_art_frame(tex: Texture2D, sz: Vector2, selected: bool = false, accent: Color = CYAN, size_key: String = "xs") -> Control:
+	var holder := Control.new()
+	holder.custom_minimum_size = sz
+	holder.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var s: float = float(ORNATE_SCALE.get(size_key, 0.26))
+	var inset := roundf(8.0 * s / 0.26)
+	var art := TextureRect.new()
+	art.texture = tex
+	art.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	art.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
+	art.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	art.offset_left = inset
+	art.offset_top = inset
+	art.offset_right = -inset
+	art.offset_bottom = -inset
+	art.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	art.name = "Art"
+	holder.add_child(art)
+	var frame := Panel.new()
+	frame.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	frame.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var fs: StyleBox
+	if minf(sz.x, sz.y) < 96.0:
+		# Small icons: a crisp bevelled bronze rim (ornate corners would bury the art).
+		art.offset_left = 3
+		art.offset_top = 3
+		art.offset_right = -3
+		art.offset_bottom = -3
+		var rim := StyleBoxFlat.new()
+		rim.draw_center = false
+		rim.border_color = Color("#B8935A")
+		rim.set_border_width_all(2)
+		rim.set_corner_radius_all(3)
+		rim.shadow_color = Color(0, 0, 0, 0.6)
+		rim.shadow_size = 4
+		fs = rim
+	else:
+		var rim_name := "frame_ornate_rim_9s.png" if size_key == "lg" else "frame_ornate_%s_rim_9s.png" % size_key
+		var rim_tex := _kit_tex(rim_name)
+		if rim_tex != null:
+			var rs := StyleBoxTexture.new()
+			rs.texture = rim_tex
+			var rm := roundf(92.0 * s)
+			rs.texture_margin_left = rm
+			rs.texture_margin_right = rm
+			rs.texture_margin_top = rm
+			rs.texture_margin_bottom = rm
+			rs.draw_center = false
+			fs = rs
+			var band := roundf(20.0 * s)
+			art.offset_left = band
+			art.offset_top = band
+			art.offset_right = -band
+			art.offset_bottom = -band
+		else:
+			fs = make_ornate_style(size_key, 0)
+			if fs is StyleBoxTexture:
+				(fs as StyleBoxTexture).draw_center = false
+	frame.add_theme_stylebox_override("panel", fs)
+	frame.name = "Frame"
+	holder.add_child(frame)
+	if selected:
+		holder.add_child(make_select_glow(accent))
+	return holder
+
+static func make_select_glow(accent: Color) -> Panel:
+	var glow := Panel.new()
+	glow.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	glow.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var gsb := StyleBoxFlat.new()
+	gsb.draw_center = false
+	gsb.border_color = accent.lightened(0.28)
+	gsb.set_border_width_all(2)
+	gsb.set_corner_radius_all(4)
+	gsb.shadow_color = Color(accent.r, accent.g, accent.b, 0.55)
+	gsb.shadow_size = 10
+	glow.add_theme_stylebox_override("panel", gsb)
+	glow.name = "SelectGlow"
+	return glow
+
+# Bottom-of-art caption gradient so overlaid text stays legible.
+static func make_caption_shade(height_frac: float = 0.42) -> TextureRect:
+	var tr := TextureRect.new()
+	var g := Gradient.new()
+	g.set_color(0, Color(0.0, 0.0, 0.0, 0.0))
+	g.set_color(1, Color(0.01, 0.015, 0.03, 0.94))
+	var gt := GradientTexture2D.new()
+	gt.gradient = g
+	gt.fill_from = Vector2(0.5, 0.0)
+	gt.fill_to = Vector2(0.5, 1.0)
+	gt.width = 8
+	gt.height = 64
+	tr.texture = gt
+	tr.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	tr.stretch_mode = TextureRect.STRETCH_SCALE
+	tr.anchor_left = 0.0
+	tr.anchor_right = 1.0
+	tr.anchor_top = 1.0 - height_frac
+	tr.anchor_bottom = 1.0
+	tr.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	return tr
+
+static func make_label(txt: String, font: Font, size: int, col: Color, outline: int = 0) -> Label:
+	_ensure_fonts()
+	var l := Label.new()
+	l.text = txt
+	l.add_theme_font_override("font", font)
+	l.add_theme_font_size_override("font_size", size)
+	l.add_theme_color_override("font_color", col)
+	if outline > 0:
+		l.add_theme_constant_override("outline_size", outline)
+		l.add_theme_color_override("font_outline_color", Color(0.0, 0.0, 0.0, 0.85))
+	l.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	return l
 
 static func make_keycap(key_txt: String, accent: Color = CYAN) -> PanelContainer:
 	_ensure_fonts()

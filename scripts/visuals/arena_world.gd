@@ -605,39 +605,42 @@ func _build_center_citadel() -> void:
 		_crystal_base_y = cy + 9.2
 		_halo_base_y = cy + 8.0
 
-	# Giant Levitating Golden Arcane Crystal at the heart of the arena!
-	var cm := PrismMesh.new()
-	cm.size = Vector3(3.2, 5.8, 3.2)
+	# Refined Faceted Arcane Keystone Crystal crowning the Center Citadel
+	var cm := SphereMesh.new()
+	cm.radius = 1.05
+	cm.height = 2.45
+	cm.radial_segments = 4
+	cm.rings = 1
 	_center_crystal_mat = StandardMaterial3D.new()
 	_center_crystal_mat.albedo_color = Color("#fde047")
 	_center_crystal_mat.emission_enabled = true
 	_center_crystal_mat.emission = Color("#f59e0b")
-	_center_crystal_mat.emission_energy_multiplier = 1.85
-	_center_crystal_mat.roughness = 0.15
-	_center_crystal_mat.metallic = 0.2
+	_center_crystal_mat.emission_energy_multiplier = 0.85
+	_center_crystal_mat.roughness = 0.12
+	_center_crystal_mat.metallic = 0.35
 	_center_crystal = MeshInstance3D.new()
 	_center_crystal.mesh = cm
 	_center_crystal.material_override = _center_crystal_mat
 	_center_crystal.position = Vector3(0.0, _crystal_base_y, 0.0)
 	add_child(_center_crystal)
 
-	# Floating cyan arcane rune halo orbiting the crystal
+	# Slim brushed-bronze astrolabe ring orbiting the Citadel crown (never blows out to white!)
 	var halo_m := TorusMesh.new()
-	halo_m.inner_radius = 8.4
-	halo_m.outer_radius = 9.1
-	halo_m.rings = 36
+	halo_m.inner_radius = 6.32
+	halo_m.outer_radius = 6.54
+	halo_m.rings = 40
 	halo_m.ring_segments = 8
 	_center_outer_halo = MeshInstance3D.new()
 	_center_outer_halo.mesh = halo_m
-	_center_outer_halo.material_override = _cyan_rune_mat
-	_center_outer_halo.scale = Vector3(1.0, 0.22, 1.0)
+	_center_outer_halo.material_override = _bronze_mat
+	_center_outer_halo.scale = Vector3(1.0, 0.25, 1.0)
 	_center_outer_halo.position = Vector3(0.0, _halo_base_y, 0.0)
 	add_child(_center_outer_halo)
 
-	# Dynamic Center Citadel Capture Ring (subtle brushed bronze curb while neutral; glows only when contested/captured!)
+	# Dynamic Center Citadel Capture Ring (subtle brushed bronze curb while neutral; soft trim glow when captured)
 	var cring_mesh := TorusMesh.new()
-	cring_mesh.inner_radius = ArenaMap.CENTER_RADIUS - 1.85
-	cring_mesh.outer_radius = ArenaMap.CENTER_RADIUS - 1.35
+	cring_mesh.inner_radius = ArenaMap.CENTER_RADIUS - 1.82
+	cring_mesh.outer_radius = ArenaMap.CENTER_RADIUS - 1.48
 	cring_mesh.rings = 48
 	cring_mesh.ring_segments = 10
 	_center_ring_mat = StandardMaterial3D.new()
@@ -1109,11 +1112,17 @@ func _build_obstacles(sim: GolemSim) -> void:
 		var okind: String = str(obs.get("kind", "pillar"))
 		var def_key := "pillar_%s" % _map_id
 		if okind == "choke_wall" or okind == "choke":
-			def_key = "env_%s_choke" % _map_id
+			def_key = "arch_vaelora_wall_seg" if _map_id == "vaelora" else "env_%s_choke" % _map_id
 		elif okind == "jungle_ridge":
-			def_key = "prop_%s_ruin_wall" % _map_id if ResourceLoader.exists("res://assets/models/prop_%s_ruin_wall.glb" % _map_id) else "env_%s_choke" % _map_id
+			if _map_id == "vaelora":
+				def_key = "env_vaelora_cliff"
+			else:
+				def_key = "prop_%s_ruin_wall" % _map_id if ResourceLoader.exists("res://assets/models/prop_%s_ruin_wall.glb" % _map_id) else "env_%s_choke" % _map_id
 		elif okind == "lane_buttress":
-			def_key = "prop_%s_colonnade" % _map_id if ResourceLoader.exists("res://assets/models/prop_%s_colonnade.glb" % _map_id) else "env_%s_cliff" % _map_id
+			if _map_id == "vaelora":
+				def_key = "env_vaelora_choke"
+			else:
+				def_key = "prop_%s_colonnade" % _map_id if ResourceLoader.exists("res://assets/models/prop_%s_colonnade.glb" % _map_id) else "env_%s_cliff" % _map_id
 		var mkey: String = str(obs.get("model_key", def_key))
 
 		if not obs_cache.has(mkey):
@@ -1121,31 +1130,48 @@ func _build_obstacles(sim: GolemSim) -> void:
 			var loaded := load(mp) as PackedScene if ResourceLoader.exists(mp) else null
 			obs_cache[mkey] = loaded
 			if loaded != null:
-				prop_scales[mkey] = _probe_prop_span(loaded)
+				prop_scales[mkey] = _probe_prop_aabb(loaded)
 
 		var scn: PackedScene = obs_cache.get(mkey, null)
 		if scn != null:
 			var oinst := scn.instantiate() as Node3D
 			if oinst != null:
-				oinst.position = Vector3(p.x, gy, p.y)
-				var raw_span: Vector3 = prop_scales.get(mkey, Vector3(2.0, 2.0, 2.0))
+				var pinfo: Dictionary = prop_scales.get(mkey, {"size": Vector3(2.0, 2.0, 2.0), "min_y": 0.0})
+				var raw_span: Vector3 = pinfo["size"]
+				var raw_min_y: float = float(pinfo["min_y"])
 				var yaw_fix := 0.0
 				if okind == "jungle_ridge" or okind == "choke_wall" or okind == "choke":
 					if raw_span.z > raw_span.x * 1.08:
 						yaw_fix = PI * 0.5
+				elif okind == "lane_buttress" and _map_id == "vaelora":
+					# Align the 4-column sanctuary colonnade parallel to the radial avenue
+					yaw_fix = (PI * 0.5) if raw_span.x > raw_span.z * 1.08 else 0.0
 				oinst.rotation.y = yaw + yaw_fix
 				var xz_span := maxf(0.4, maxf(raw_span.x, raw_span.z))
+				var sy := 1.0
 				if okind == "jungle_ridge":
-					var jsc := clampf((rad * 2.15) / xz_span, 1.2, 14.0)
+					var jsc := clampf((rad * (1.65 if _map_id == "vaelora" else 2.15)) / xz_span, 1.2, 14.0)
 					oinst.scale = Vector3(jsc, jsc, jsc)
+					sy = jsc
 				elif okind == "lane_buttress":
-					var lsc := clampf((rad * 1.95) / xz_span, 1.0, 12.0)
+					var lsc := clampf((rad * (2.65 if _map_id == "vaelora" else 1.95)) / xz_span, 1.0, 12.0)
 					oinst.scale = Vector3(lsc, lsc, lsc)
+					sy = lsc
 				elif okind == "choke_wall" or okind == "choke":
-					oinst.scale = Vector3(1.45, 1.35, 1.25)
+					if _map_id == "vaelora":
+						var csc := clampf((rad * 2.4) / xz_span, 1.5, 14.0)
+						oinst.scale = Vector3(csc, csc, csc)
+						sy = csc
+					else:
+						oinst.scale = Vector3(1.45, 1.35, 1.25)
+						sy = 1.35
 				else:
 					var s := rad / 3.4
 					oinst.scale = Vector3(s, s, s)
+					sy = s
+				oinst.position = Vector3(p.x, gy - raw_min_y * sy - 0.14, p.y)
+				if _map_id == "vaelora" and okind == "jungle_ridge":
+					_tint_arch_instance(oinst, Color(0.84, 0.90, 1.0), 0.62)
 				add_child(oinst)
 				continue
 
@@ -1336,6 +1362,91 @@ func _place_arch_gl_vec(scn: PackedScene, pos3: Vector3, yaw: float, sc: Vector3
 	add_child(inst)
 	return inst
 
+var _stair_mat: StandardMaterial3D
+var _stair_cap_mat: StandardMaterial3D
+
+func _ensure_stair_mats() -> void:
+	if _stair_mat != null:
+		return
+	_stair_mat = StandardMaterial3D.new()
+	var alb := "res://assets/textures/terrain/%s_road_albedo.png" % _map_id_for_stairs()
+	var nrm := "res://assets/textures/terrain/%s_road_normal.png" % _map_id_for_stairs()
+	if ResourceLoader.exists(alb):
+		_stair_mat.albedo_texture = load(alb)
+	if ResourceLoader.exists(nrm):
+		_stair_mat.normal_enabled = true
+		_stair_mat.normal_texture = load(nrm)
+	_stair_mat.albedo_color = Color(0.78, 0.80, 0.88)
+	_stair_mat.uv1_triplanar = true
+	_stair_mat.uv1_scale = Vector3(0.22, 0.22, 0.22)
+	_stair_mat.roughness = 0.86
+	_stair_mat.metallic = 0.0
+	_stair_cap_mat = _stair_mat.duplicate() as StandardMaterial3D
+	_stair_cap_mat.albedo_color = Color(0.56, 0.58, 0.68)
+
+func _map_id_for_stairs() -> String:
+	return "vaelora"
+
+func _add_box(size: Vector3, xf: Transform3D, mat: Material, shadow: bool = true) -> void:
+	var mi := MeshInstance3D.new()
+	var bm := BoxMesh.new()
+	bm.size = size
+	mi.mesh = bm
+	mi.material_override = mat
+	mi.transform = xf
+	if not shadow:
+		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(mi)
+
+# Builds a stone staircase from low point a to high point b (XZ plane), with
+# side cheek walls and lantern posts. Step tops follow the sim heightfield.
+func _build_proc_stairs(a: Vector2, b: Vector2, width: float, steps: int) -> void:
+	_ensure_stair_mats()
+	var climb := b - a
+	var run := climb.length()
+	if run < 0.1:
+		return
+	var cd := climb / run
+	var basis := Basis.looking_at(Vector3(cd.x, 0.0, cd.y), Vector3.UP)
+	var side := Vector2(-cd.y, cd.x)
+	var depth := run / float(steps)
+	var floor_y := -0.45
+	var top_h := 0.0
+	for i in range(steps):
+		var t1 := float(i + 1) / float(steps)
+		var tm := (float(i) + 0.5) / float(steps)
+		top_h = _terrain_height(a + climb * t1)
+		var pm := a + climb * tm
+		var h := top_h - floor_y
+		_add_box(Vector3(width, h, depth + 0.04), Transform3D(basis, Vector3(pm.x, floor_y + h * 0.5, pm.y)), _stair_mat)
+		# Gilded bronze step nosing along the leading edge of each riser
+		if _bronze_mat != null:
+			var lip_p := pm - cd * (depth * 0.46)
+			_add_box(Vector3(width + 0.04, 0.09, 0.14), Transform3D(basis, Vector3(lip_p.x, top_h - 0.02, lip_p.y)), _bronze_mat, false)
+		# Cheek walls either side, stepping up with the stair + bronze top coping
+		for s: float in [-1.0, 1.0]:
+			var cp := pm + side * (width * 0.5 + 0.44) * s
+			var ch := top_h + 0.64 - floor_y
+			_add_box(Vector3(0.88, ch, depth + 0.04), Transform3D(basis, Vector3(cp.x, floor_y + ch * 0.5, cp.y)), _stair_cap_mat)
+			if _bronze_mat != null:
+				_add_box(Vector3(0.98, 0.12, depth + 0.06), Transform3D(basis, Vector3(cp.x, top_h + 0.68, cp.y)), _bronze_mat, false)
+	# Sculpted lantern posts (Tripo prop) at the foot and head of each cheek wall.
+	var lantern_scn: PackedScene = null
+	if ResourceLoader.exists("res://assets/models/prop_vaelora_lantern.glb"):
+		lantern_scn = load("res://assets/models/prop_vaelora_lantern.glb") as PackedScene
+	if lantern_scn == null:
+		return
+	var lb := _probe_prop_aabb(lantern_scn)
+	var lsz: Vector3 = lb["size"]
+	var l_min_y: float = float(lb["min_y"])
+	var l_sc := clampf(3.4 / maxf(0.2, lsz.y), 0.2, 20.0)
+	for end_t: float in [0.0, 1.0]:
+		var ep := a + climb * end_t
+		var eh := _terrain_height(ep)
+		for s: float in [-1.0, 1.0]:
+			var pp := ep + side * (width * 0.5 + 0.42) * s
+			_place_arch_gl(lantern_scn, Vector3(pp.x, eh + 0.15, pp.y), atan2(cd.x, cd.y), l_sc, l_min_y, 0.0, true)
+
 func _build_vaelora_sanctuary_architecture(sim: GolemSim) -> void:
 	var load_glb := func(key: String) -> PackedScene:
 		var p := "res://assets/models/%s.glb" % key
@@ -1460,17 +1571,11 @@ func _build_vaelora_sanctuary_architecture(sim: GolemSim) -> void:
 			sh_light.omni_range = 18.0
 			add_child(sh_light)
 
-		# Wide Grand 3D Staircase at front entrance (local -X points UP along +dir from road up onto Base terrace!)
-		if stair_scn != null:
-			var st_pos := dir * 105.0
-			var st_yaw := atan2(dir.y, -dir.x)
-			_place_arch_gl_vec(stair_scn, Vector3(st_pos.x, -0.05, st_pos.y), st_yaw, st_scale_base, st_min_y, true)
-
-		# Matching Grand 3D Staircase leading up onto the +2.10m Center Citadel (local -X points UP along -dir!)
-		if stair_scn != null:
-			var cst_pos := dir * 24.5
-			var cst_yaw := atan2(-dir.y, dir.x)
-			_place_arch_gl_vec(stair_scn, Vector3(cst_pos.x, -0.05, cst_pos.y), cst_yaw, st_scale_cit, st_min_y, true)
+		# Grand stone staircase at the base entrance: built procedurally so every step
+		# sits exactly on the terrace ramp (the Tripo stair mesh squashed into shards).
+		_build_proc_stairs(dir * 101.8, dir * 108.4, 10.5, 9)
+		# Matching staircase climbing onto the +2.10m Center Citadel.
+		_build_proc_stairs(dir * 28.2, dir * 21.2, 9.5, 9)
 
 		# Twin Sculpted Bridge Parapets framing every cosmic moat bridge (r=36..54)
 		if parapet_scn != null:
@@ -1486,14 +1591,28 @@ func _build_vaelora_sanctuary_architecture(sim: GolemSim) -> void:
 				var ryaw := atan2(perp.x * side, perp.y * side) + p_axis
 				_place_arch_gl_vec(parapet_scn, Vector3(rp.x, 0.30, rp.y), ryaw, Vector3(p_sc, p_sc * 0.72, p_sc), pmin_y, true)
 
-	# 4. Lush Twilight Ancient Trees, Arcane Glowing Shrubs & 4 Monumental Sage Statues in Wilds Groves
+	# 4. Lush Twilight Ancient Trees, Arcane Glowing Shrubs, Standing Braziers & 4 Sage Statues
+	var brazier_scn: PackedScene = load_glb.call("env_vaelora_brazier")
+	if brazier_scn != null:
+		var brb := _probe_prop_aabb(brazier_scn)
+		var brsz: Vector3 = brb["size"]
+		var br_min_y: float = float(brb["min_y"])
+		var br_sc := clampf(3.3 / maxf(0.4, brsz.y), 0.6, 10.0)
+		for b in sim.map.bases:
+			var bdir: Vector2 = b["dir"]
+			var bperp := Vector2(-bdir.y, bdir.x)
+			# Twin crystal flame braziers crowning each Citadel terrace approach
+			for s: float in [-1.0, 1.0]:
+				var cbp := bdir * 21.8 + bperp * (6.8 * s)
+				_place_arch_gl(brazier_scn, Vector3(cbp.x, _terrain_height(cbp) - 0.08, cbp.y), atan2(bdir.x, bdir.y), br_sc, br_min_y, 0.0, true)
+
 	var tr_a_sc := 1.0
 	var tr_a_min_y := 0.0
 	if tree_a_scn != null:
 		var tb := _probe_prop_aabb(tree_a_scn)
 		var tsz: Vector3 = tb["size"]
 		tr_a_min_y = float(tb["min_y"])
-		tr_a_sc = clampf(9.0 / maxf(0.5, tsz.y), 1.0, 14.0)
+		tr_a_sc = clampf(10.8 / maxf(0.5, tsz.y), 1.0, 14.0)
 
 	var tr_b_sc := 1.0
 	var tr_b_min_y := 0.0
@@ -1531,8 +1650,9 @@ func _build_vaelora_sanctuary_architecture(sim: GolemSim) -> void:
 				var ta := float(ts[0]) + rng.randf_range(-0.02, 0.02)
 				var tr_rad := float(ts[1]) + rng.randf_range(-2.0, 2.0)
 				var tp := Vector2(cos(ta), sin(ta)) * tr_rad
-				var tsc := tr_a_sc * rng.randf_range(0.84, 1.18)
-				var tinst := _place_arch_gl(tree_a_scn, Vector3(tp.x, _terrain_height(tp) - 0.58, tp.y), rng.randf_range(0.0, TAU), tsc, tr_a_min_y, 0.0, true)
+				var tsc := tr_a_sc * rng.randf_range(0.86, 1.18)
+				var sink_y := 1.85 * (tsc / maxf(0.1, tr_a_sc))
+				var tinst := _place_arch_gl(tree_a_scn, Vector3(tp.x, _terrain_height(tp) - sink_y, tp.y), rng.randf_range(0.0, TAU), tsc, tr_a_min_y, 0.0, true)
 				if tinst != null:
 					_tint_arch_instance(tinst, tree_tint, 0.84)
 
@@ -1750,13 +1870,13 @@ func update_visuals(sim: GolemSim, dt: float) -> void:
 	var ccol := Color("#facc15")
 	if sim.center_owner_id >= 0:
 		ccol = sim.players[sim.center_owner_id].color
-		_center_ring_mat.albedo_color = ccol
+		_center_ring_mat.albedo_color = ccol.darkened(0.18)
 		_center_ring_mat.emission = ccol
-		_center_ring_mat.emission_energy_multiplier = 1.25 + sin(_clock * 3.0) * 0.35
+		_center_ring_mat.emission_energy_multiplier = 0.68 + sin(_clock * 3.0) * 0.18
 	elif sim.center_capture_progress > 0.02:
 		_center_ring_mat.albedo_color = ccol
 		_center_ring_mat.emission = ccol
-		_center_ring_mat.emission_energy_multiplier = 0.85 + sin(_clock * 3.5) * 0.30
+		_center_ring_mat.emission_energy_multiplier = 0.55 + sin(_clock * 3.5) * 0.20
 	else:
 		_center_ring_mat.albedo_color = Color("#8f6f3b")
 		_center_ring_mat.emission_energy_multiplier = 0.0

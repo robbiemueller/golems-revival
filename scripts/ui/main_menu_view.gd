@@ -635,7 +635,7 @@ func _build_client_shell() -> void:
 
 func _build_top_nav_bar() -> PanelContainer:
 	var bar := PanelContainer.new()
-	bar.custom_minimum_size = Vector2(0, 66)
+	bar.custom_minimum_size = Vector2(0, 72)
 	var sb := StyleBoxFlat.new()
 	sb.bg_color = Color(0.012, 0.018, 0.038, 0.90)
 	sb.border_color = Color(UiTheme.GOLD_DIM.r, UiTheme.GOLD_DIM.g, UiTheme.GOLD_DIM.b, 0.72)
@@ -657,8 +657,8 @@ func _build_top_nav_bar() -> PanelContainer:
 	var back_title_b := Button.new()
 	back_title_b.text = "‹ TITLE"
 	back_title_b.tooltip_text = "Return to Start Screen"
-	back_title_b.custom_minimum_size = Vector2(82, 38)
-	back_title_b.add_theme_font_size_override("font_size", 12)
+	back_title_b.custom_minimum_size = Vector2(104, 40)
+	back_title_b.add_theme_font_size_override("font_size", 14)
 	back_title_b.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	UiTheme.apply_button(back_title_b, "nav_frameless", UiTheme.GOLD_DYN)
 	UiTheme.bind_hover_juice(back_title_b, sound, 1.03)
@@ -696,8 +696,8 @@ func _build_top_nav_bar() -> PanelContainer:
 		tab_col.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 		var tb := Button.new()
 		tb.text = tab_spec["label"]
-		tb.custom_minimum_size = Vector2(90, 38)
-		tb.add_theme_font_size_override("font_size", 14)
+		tb.custom_minimum_size = Vector2(104, 44)
+		tb.add_theme_font_size_override("font_size", 17)
 		UiTheme.apply_button(tb, "nav_frameless_active" if is_cur else "nav_frameless", UiTheme.GOLD_DYN)
 		UiTheme.bind_hover_juice(tb, sound, 1.03)
 		tb.pressed.connect(func():
@@ -730,7 +730,7 @@ func _build_top_nav_bar() -> PanelContainer:
 	var vp_lbl := Label.new()
 	vp_lbl.text = "%d VP" % profile.valor_points
 	vp_lbl.add_theme_font_override("font", UiTheme.font_mono)
-	vp_lbl.add_theme_font_size_override("font_size", 13)
+	vp_lbl.add_theme_font_size_override("font_size", 16)
 	vp_lbl.add_theme_color_override("font_color", UiTheme.GOLD_BRIGHT)
 	vph.add_child(vp_lbl)
 	h.add_child(vph)
@@ -753,11 +753,11 @@ func _build_top_nav_bar() -> PanelContainer:
 	var rlbl := Label.new()
 	rlbl.text = profile.commander_name
 	rlbl.add_theme_font_override("font", UiTheme.font_semibold)
-	rlbl.add_theme_font_size_override("font_size", 12)
+	rlbl.add_theme_font_size_override("font_size", 14)
 	rlbl.add_theme_color_override("font_color", UiTheme.TEXT_PRIMARY)
 	var rsub := Label.new()
 	rsub.text = "%s • %d MMR" % [profile.get_rank_title(), profile.mmr]
-	rsub.add_theme_font_size_override("font_size", 10)
+	rsub.add_theme_font_size_override("font_size", 12)
 	rsub.add_theme_color_override("font_color", rank_col.lightened(0.2))
 	rv_txt.add_child(rlbl)
 	rv_txt.add_child(rsub)
@@ -774,8 +774,8 @@ func _build_top_nav_bar() -> PanelContainer:
 	var cfg_b := Button.new()
 	cfg_b.text = "SETTINGS"
 	cfg_b.tooltip_text = "Controls & Display Settings"
-	cfg_b.custom_minimum_size = Vector2(82, 34)
-	cfg_b.add_theme_font_size_override("font_size", 11)
+	cfg_b.custom_minimum_size = Vector2(100, 36)
+	cfg_b.add_theme_font_size_override("font_size", 13)
 	cfg_b.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	UiTheme.apply_button(cfg_b, "nav_frameless", UiTheme.GOLD_DYN)
 	cfg_b.pressed.connect(func():
@@ -809,8 +809,8 @@ func _build_top_nav_bar() -> PanelContainer:
 
 	var quit_b := Button.new()
 	quit_b.text = "QUIT"
-	quit_b.custom_minimum_size = Vector2(54, 32)
-	quit_b.add_theme_font_size_override("font_size", 11)
+	quit_b.custom_minimum_size = Vector2(64, 34)
+	quit_b.add_theme_font_size_override("font_size", 13)
 	quit_b.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	UiTheme.apply_button(quit_b, "danger", UiTheme.CRIMSON)
 	quit_b.pressed.connect(func(): get_tree().quit())
@@ -873,28 +873,28 @@ func _build_play_tab(parent: Container) -> void:
 	stage_h.add_child(col_wrap)
 
 	var play_col := PanelContainer.new()
-	play_col.custom_minimum_size = Vector2(396, 566)
+	play_col.custom_minimum_size = Vector2(452, 640)
 	var col_tex := UiTheme.get_ui_tex("hub_column_frame_9s.png")
 	if col_tex != null:
 		var col_sb := StyleBoxTexture.new()
 		col_sb.texture = col_tex
-		col_sb.content_margin_left = 26
-		col_sb.content_margin_right = 26
-		col_sb.content_margin_top = 52
-		col_sb.content_margin_bottom = 44
+		col_sb.content_margin_left = 30
+		col_sb.content_margin_right = 30
+		col_sb.content_margin_top = 58
+		col_sb.content_margin_bottom = 50
 		play_col.add_theme_stylebox_override("panel", col_sb)
 	else:
 		UiTheme.apply_panel(play_col, UiTheme.GOLD_DIM, 12, 18, 2, Color(0.014, 0.020, 0.042, 0.91))
 	col_wrap.add_child(play_col)
 
 	var pc_v := VBoxContainer.new()
-	pc_v.add_theme_constant_override("separation", 9)
+	pc_v.add_theme_constant_override("separation", 11)
 	play_col.add_child(pc_v)
 
 	# Sanctuary Deity Medallion Header
 	var hdr_h := HBoxContainer.new()
-	hdr_h.add_theme_constant_override("separation", 12)
-	hdr_h.add_child(UiTheme.make_portrait_frame(UiTheme.get_unit_portrait(profile.selected_race, "deity"), Vector2(52, 52), r_acc, 8, true))
+	hdr_h.add_theme_constant_override("separation", 14)
+	hdr_h.add_child(UiTheme.make_portrait_frame(UiTheme.get_bust_texture(UiTheme.get_card_art(profile.selected_race, "deity"), 1.0), Vector2(64, 64), r_acc, 8, true))
 	var hdr_tv := VBoxContainer.new()
 	hdr_tv.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	hdr_tv.size_flags_vertical = Control.SIZE_SHRINK_CENTER
@@ -902,13 +902,13 @@ func _build_play_tab(parent: Container) -> void:
 	var hdr_sub := Label.new()
 	hdr_sub.text = "%s  •  SANCTUARY LV %d" % [str(cur_r["deity_name"]).split(",")[0].to_upper(), profile.get_race_level(profile.selected_race)]
 	hdr_sub.add_theme_font_override("font", UiTheme.font_display)
-	hdr_sub.add_theme_font_size_override("font_size", 10)
+	hdr_sub.add_theme_font_size_override("font_size", 13)
 	hdr_sub.add_theme_color_override("font_color", Color("#C9B27C"))
 	var hdr_name := Label.new()
 	hdr_name.text = str(map_spec["planet"]).to_upper()
 	hdr_name.clip_text = true
-	hdr_name.add_theme_font_override("font", UiTheme.font_display)
-	hdr_name.add_theme_font_size_override("font_size", 19)
+	hdr_name.add_theme_font_override("font", UiTheme.font_hero)
+	hdr_name.add_theme_font_size_override("font_size", 28)
 	hdr_name.add_theme_color_override("font_color", Color("#FFF3D0"))
 	hdr_tv.add_child(hdr_sub)
 	hdr_tv.add_child(hdr_name)
@@ -928,7 +928,7 @@ func _build_play_tab(parent: Container) -> void:
 		var active := _lobby_queue == qid
 		var qb := Button.new()
 		qb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		qb.custom_minimum_size = Vector2(0, 72)
+		qb.custom_minimum_size = Vector2(0, 82)
 		UiTheme.apply_button(qb, "card_active" if active else "card", qcol)
 		var qrow := HBoxContainer.new()
 		qrow.add_theme_constant_override("separation", 12)
@@ -936,7 +936,7 @@ func _build_play_tab(parent: Container) -> void:
 		qico.texture = UiTheme.get_ui_tex(str(q_spec["ico"]))
 		qico.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 		qico.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
-		qico.custom_minimum_size = Vector2(40, 40)
+		qico.custom_minimum_size = Vector2(46, 46)
 		qico.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 		qico.modulate = Color.WHITE if active else Color(0.82, 0.85, 0.92, 0.85)
 		qrow.add_child(qico)
@@ -947,11 +947,12 @@ func _build_play_tab(parent: Container) -> void:
 		var qt := Label.new()
 		qt.text = q_spec["name"]
 		qt.add_theme_font_override("font", UiTheme.font_display)
-		qt.add_theme_font_size_override("font_size", 15)
+		qt.add_theme_font_size_override("font_size", 21)
 		qt.add_theme_color_override("font_color", Color("#FFF6D8") if active else Color("#E4DCC6"))
 		var qs := Label.new()
 		qs.text = q_spec["sub"]
-		qs.add_theme_font_size_override("font_size", 11)
+		qs.add_theme_font_override("font", UiTheme.font_semibold)
+		qs.add_theme_font_size_override("font_size", 13)
 		qs.add_theme_color_override("font_color", Color("#B6C4D8") if active else UiTheme.TEXT_SECONDARY)
 		qv.add_child(qt)
 		qv.add_child(qs)
@@ -983,8 +984,9 @@ func _build_play_tab(parent: Container) -> void:
 	rules_b.text = "RULES & MAP   %s" % ("‹" if _rules_drawer_open else "›")
 	rules_b.tooltip_text = "%s • %s • %s AI" % [str(map_spec["planet"]), modes_short[_sel_mode_idx], diffs_short[_sel_diff_idx]]
 	rules_b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	rules_b.custom_minimum_size = Vector2(0, 36)
-	rules_b.add_theme_font_size_override("font_size", 11)
+	rules_b.custom_minimum_size = Vector2(0, 42)
+	rules_b.add_theme_font_override("font", UiTheme.font_display)
+	rules_b.add_theme_font_size_override("font_size", 14)
 	UiTheme.apply_button(rules_b, "pill_active" if _rules_drawer_open else "default", UiTheme.ACCENT_DYN)
 	rules_b.pressed.connect(func():
 		_rules_drawer_open = not _rules_drawer_open
@@ -996,8 +998,9 @@ func _build_play_tab(parent: Container) -> void:
 	var sandbox_b := Button.new()
 	sandbox_b.text = "DEV SANDBOX"
 	sandbox_b.tooltip_text = "Jump straight into %s to spawn units, bosses & test builds" % str(map_spec["planet"])
-	sandbox_b.custom_minimum_size = Vector2(124, 36)
-	sandbox_b.add_theme_font_size_override("font_size", 11)
+	sandbox_b.custom_minimum_size = Vector2(150, 42)
+	sandbox_b.add_theme_font_override("font", UiTheme.font_display)
+	sandbox_b.add_theme_font_size_override("font_size", 14)
 	UiTheme.apply_button(sandbox_b, "pill", UiTheme.EMERALD)
 	UiTheme.bind_hover_juice(sandbox_b, sound, 1.02)
 	sandbox_b.pressed.connect(func(): _launch_sandbox())
@@ -1007,8 +1010,9 @@ func _build_play_tab(parent: Container) -> void:
 	# Heroic Engraved Satin-Gold Primary Action Plaque
 	var launch_b := Button.new()
 	launch_b.text = "OPEN 8P LOBBY" if _lobby_queue == "custom" else "PLAY NOW"
-	launch_b.custom_minimum_size = Vector2(0, 56)
-	launch_b.add_theme_font_size_override("font_size", 18)
+	launch_b.custom_minimum_size = Vector2(0, 64)
+	launch_b.add_theme_font_override("font", UiTheme.font_hero)
+	launch_b.add_theme_font_size_override("font_size", 26)
 	UiTheme.apply_button(launch_b, "gold", UiTheme.GOLD_DYN)
 	UiTheme.bind_hover_juice(launch_b, sound, 1.03)
 	launch_b.pressed.connect(func():
@@ -1534,8 +1538,7 @@ func _build_ladder_tab(parent: Container) -> void:
 
 	var rank_name := profile.get_rank_title()
 	var rank_col := profile.get_rank_color()
-	var hero_banner := PanelContainer.new()
-	UiTheme.apply_panel(hero_banner, rank_col, 12, 16, 2, UiTheme.BG_PANEL)
+	var hero_banner := UiTheme.make_ornate_panel("sm", false, 22)
 	var bh := HBoxContainer.new()
 	bh.add_theme_constant_override("separation", 16)
 	bh.add_child(UiTheme.RankCrest.new(Vector2(62, 62), rank_name, rank_col))
@@ -1569,7 +1572,13 @@ func _build_ladder_tab(parent: Container) -> void:
 		var is_cur := str(d["name"]) == rank_name
 		var dp := PanelContainer.new()
 		dp.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		UiTheme.apply_panel(dp, dcol if is_cur else UiTheme.BORDER_SUBTLE, 8, 6, 2 if is_cur else 0, UiTheme.BG_PANEL if is_cur else UiTheme.BG_RECESSED)
+		var dsb := StyleBoxFlat.new()
+		dsb.bg_color = Color(0.06, 0.10, 0.18, 0.96) if is_cur else Color(0.025, 0.038, 0.075, 0.90)
+		dsb.border_color = dcol if is_cur else UiTheme.BORDER_SUBTLE
+		dsb.set_border_width_all(2 if is_cur else 1)
+		dsb.set_corner_radius_all(5)
+		dsb.set_content_margin_all(7)
+		dp.add_theme_stylebox_override("panel", dsb)
 		var dh := HBoxContainer.new()
 		dh.add_theme_constant_override("separation", 5)
 		dh.add_child(UiTheme.RankCrest.new(Vector2(20, 20), str(d["name"]), dcol))
@@ -1587,9 +1596,8 @@ func _build_ladder_tab(parent: Container) -> void:
 	cols.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	v.add_child(cols)
 
-	var lad_panel := PanelContainer.new()
+	var lad_panel := UiTheme.make_ornate_panel("sm", false, 24)
 	lad_panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	UiTheme.apply_panel(lad_panel, UiTheme.GOLD_DIM, 10, 14, 2, UiTheme.BG_PANEL)
 	var lv := VBoxContainer.new()
 	lv.add_theme_constant_override("separation", 6)
 	var cstatus := leaderboard.cloud_status if leaderboard != null else "Local Ladder"
@@ -1643,9 +1651,8 @@ func _build_ladder_tab(parent: Container) -> void:
 	lad_panel.add_child(lv)
 	cols.add_child(lad_panel)
 
-	var hist_panel := PanelContainer.new()
+	var hist_panel := UiTheme.make_ornate_panel("sm", false, 24)
 	hist_panel.custom_minimum_size = Vector2(400, 0)
-	UiTheme.apply_panel(hist_panel, UiTheme.GOLD_DIM, 10, 14, 2, UiTheme.BG_PANEL)
 	var hv := VBoxContainer.new()
 	hv.add_theme_constant_override("separation", 8)
 	hv.add_child(_section_label("RECENT MATCH HISTORY"))
@@ -1714,61 +1721,50 @@ func _build_ladder_tab(parent: Container) -> void:
 
 func _build_codex_tab(parent: Container) -> void:
 	var body := HBoxContainer.new()
-	body.add_theme_constant_override("separation", 14)
+	body.add_theme_constant_override("separation", 18)
 	body.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	parent.add_child(body)
 
-	var left_scrim := PanelContainer.new()
-	left_scrim.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	left_scrim.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	UiTheme.apply_panel(left_scrim, UiTheme.GOLD_DIM, 12, 14, 2, Color(0.014, 0.020, 0.040, 0.88))
-	body.add_child(left_scrim)
-
+	# ---------------- Left: faction roster list ----------------
+	var left := UiTheme.make_ornate_panel("md", false, 26)
+	left.custom_minimum_size = Vector2(430, 0)
+	left.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	body.add_child(left)
 	var lv := VBoxContainer.new()
 	lv.add_theme_constant_override("separation", 10)
-	left_scrim.add_child(lv)
+	left.add_child(lv)
 
 	var f_row := HBoxContainer.new()
-	f_row.add_theme_constant_override("separation", 8)
+	f_row.add_theme_constant_override("separation", 6)
 	for flt in [
-		["all", "ALL RACES (%d)" % RaceRegistry.RACES.size()],
-		["unlocked", "UNLOCKED (%d)" % profile.unlocked_races.size()],
+		["all", "ALL (%d)" % RaceRegistry.RACES.size()],
+		["unlocked", "OWNED (%d)" % profile.unlocked_races.size()],
 		["locked", "LOCKED"],
 	]:
 		var fid: String = flt[0]
 		var fb := Button.new()
 		fb.text = flt[1]
-		fb.custom_minimum_size = Vector2(0, 32)
-		UiTheme.apply_button(fb, "pill_active" if _codex_filter == fid else "pill", UiTheme.CYAN)
+		fb.custom_minimum_size = Vector2(0, 34)
+		fb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		fb.add_theme_font_override("font", UiTheme.font_display)
+		fb.add_theme_font_size_override("font_size", 13)
+		UiTheme.apply_button(fb, "tab_active" if _codex_filter == fid else "tab", UiTheme.CYAN)
 		fb.pressed.connect(func():
 			_codex_filter = fid
 			_play_click()
 			refresh()
 		)
 		f_row.add_child(fb)
-
-	var note := Label.new()
-	note.text = "Spend Valor Points (VP) to unlock Factions & Homeworlds."
-	note.clip_text = true
-	note.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	note.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-	note.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	note.add_theme_font_size_override("font_size", 11)
-	note.add_theme_color_override("font_color", UiTheme.TEXT_SECONDARY)
-	f_row.add_child(note)
 	lv.add_child(f_row)
 
-	var grid_scroll := ScrollContainer.new()
-	grid_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	grid_scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	lv.add_child(grid_scroll)
-
-	var grid := GridContainer.new()
-	grid.columns = 2
-	grid.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	grid.add_theme_constant_override("h_separation", 10)
-	grid.add_theme_constant_override("v_separation", 10)
-	grid_scroll.add_child(grid)
+	var list_scroll := ScrollContainer.new()
+	list_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	list_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	lv.add_child(list_scroll)
+	var list := VBoxContainer.new()
+	list.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	list.add_theme_constant_override("separation", 7)
+	list_scroll.add_child(list)
 
 	for r_spec in RaceRegistry.RACES:
 		var rid: String = str(r_spec["id"])
@@ -1781,198 +1777,207 @@ func _build_codex_tab(parent: Container) -> void:
 		var active := _codex_selected_race == rid
 		var rb := Button.new()
 		rb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		rb.custom_minimum_size = Vector2(210, 82)
-		UiTheme.apply_button(rb, "card_active" if active else "card", rcol)
-
+		rb.custom_minimum_size = Vector2(0, 62)
+		UiTheme.apply_button(rb, "card_active" if active else "card", UiTheme.ACCENT_BRIGHT_DYN if active else rcol)
 		var rh := HBoxContainer.new()
-		rh.add_theme_constant_override("separation", 10)
-		rh.add_child(UiTheme.make_portrait_frame(UiTheme.get_structure_portrait(rid, "core"), Vector2(56, 56), rcol, 7))
+		rh.add_theme_constant_override("separation", 12)
+		var crest := TextureRect.new()
+		crest.texture = UiTheme.get_race_crest(rid)
+		crest.custom_minimum_size = Vector2(44, 44)
+		crest.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		crest.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+		crest.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		if not unlocked:
+			crest.modulate = Color(0.55, 0.55, 0.6, 0.85)
+		rh.add_child(crest)
 		var rv := VBoxContainer.new()
 		rv.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		rv.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-		rv.add_theme_constant_override("separation", 2)
-		var rnm := Label.new()
-		rnm.text = str(r_spec["name"])
+		rv.add_theme_constant_override("separation", 5)
+		var nm_row := HBoxContainer.new()
+		var rnm := UiTheme.make_label(str(r_spec["name"]).replace("The ", ""), UiTheme.font_display, 16, Color("#FFF6DE") if active else (Color("#E8DFC8") if unlocked else UiTheme.TEXT_MUTED), 0)
+		rnm.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		rnm.clip_text = true
-		rnm.add_theme_font_override("font", UiTheme.font_display)
-		rnm.add_theme_font_size_override("font_size", 12)
-		rnm.add_theme_color_override("font_color", rcol.lightened(0.25))
-		var rar := Label.new()
-		rar.text = str(r_spec["archetype"])
-		rar.add_theme_font_size_override("font_size", 10)
-		rar.add_theme_color_override("font_color", UiTheme.TEXT_SECONDARY)
-		var tag_txt := "LV %d/10" % profile.get_race_level(rid) if unlocked else "LOCKED • %d VP" % int(r_spec["cost_vp"])
-		var rtg := UiTheme.make_tag(tag_txt, UiTheme.EMERALD if unlocked else UiTheme.GOLD_BRIGHT, Color(0.03, 0.05, 0.09, 0.9))
-		rv.add_child(rnm)
-		rv.add_child(rar)
-		rv.add_child(rtg)
+		rnm.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+		nm_row.add_child(rnm)
+		var lvl_txt := "LV %d" % profile.get_race_level(rid) if unlocked else "%d VP" % int(r_spec["cost_vp"])
+		var lvl := UiTheme.make_label(lvl_txt, UiTheme.font_semibold, 12, rcol.lightened(0.3) if unlocked else UiTheme.GOLD_BRIGHT)
+		nm_row.add_child(lvl)
+		rv.add_child(nm_row)
+		var pb := ProgressBar.new()
+		pb.show_percentage = false
+		pb.custom_minimum_size = Vector2(0, 6)
+		var rmd := profile.get_race_mastery(rid)
+		pb.value = clampf(float(int(rmd.get("level", 0))) * 10.0 + 4.0, 4.0, 100.0) if unlocked else 0.0
+		UiTheme.set_progress_fill(pb, rcol.lightened(0.1), Color(0.02, 0.03, 0.06, 0.95), 3)
+		rv.add_child(pb)
 		rh.add_child(rv)
-		UiTheme.attach_card_content(rb, rh, 10, 8)
-		UiTheme.bind_hover_juice(rb, sound, 1.02)
+		UiTheme.attach_card_content(rb, rh, 12, 8)
+		UiTheme.bind_hover_juice(rb, sound, 1.015)
 		rb.pressed.connect(func():
 			_codex_selected_race = rid
 			_play_click()
 			refresh()
 		)
-		grid.add_child(rb)
+		list.add_child(rb)
 
+	# ---------------- Right: faction detail ----------------
 	var sel_r := RaceRegistry.get_race(_codex_selected_race)
 	var sel_col: Color = sel_r["accent_color"]
 	var is_un := profile.is_race_unlocked(_codex_selected_race)
-	var det := PanelContainer.new()
-	det.custom_minimum_size = Vector2(588, 0)
-	UiTheme.apply_panel(det, UiTheme.GOLD_DIM, 12, 16, 2, UiTheme.BG_PANEL)
+	var det := UiTheme.make_ornate_panel("md", true, 34)
+	det.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	det.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	body.add_child(det)
-
 	var dv := VBoxContainer.new()
-	dv.add_theme_constant_override("separation", 8)
+	dv.add_theme_constant_override("separation", 16)
 	det.add_child(dv)
 
-	var rt_h := HBoxContainer.new()
-	rt_h.add_theme_constant_override("separation", 10)
-	rt_h.add_child(UiTheme.make_portrait_frame(UiTheme.get_unit_portrait(_codex_selected_race, "deity"), Vector2(56, 56), sel_col, 8, true))
-	var rt_v := VBoxContainer.new()
-	rt_v.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	var rt := Label.new()
-	rt.text = str(sel_r["name"]).to_upper()
-	rt.add_theme_font_override("font", UiTheme.font_display)
-	rt.add_theme_font_size_override("font_size", 18)
-	rt.add_theme_color_override("font_color", sel_col.lightened(0.2))
-	var hw := Label.new()
-	hw.text = "Deity: %s  •  World: %s" % [str(sel_r["deity_name"]), str(sel_r["homeworld"])]
-	hw.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	hw.add_theme_font_size_override("font_size", 11)
-	hw.add_theme_color_override("font_color", UiTheme.TEXT_SECONDARY)
-	rt_v.add_child(rt)
-	rt_v.add_child(hw)
-	rt_h.add_child(rt_v)
-	dv.add_child(rt_h)
+	# Header: deity art + title block
+	var head := HBoxContainer.new()
+	head.add_theme_constant_override("separation", 22)
+	dv.add_child(head)
+	var deity_art := UiTheme.make_art_frame(UiTheme.get_card_art(_codex_selected_race, "deity"), Vector2(196, 250), false, sel_col, "sm")
+	deity_art.add_child(UiTheme.make_caption_shade(0.32))
+	var d_name := UiTheme.make_label(str(sel_r["deity_name"]).split(",")[0], UiTheme.font_hero, 20, Color("#FFF1CC"), 4)
+	d_name.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	d_name.anchor_left = 0.0
+	d_name.anchor_right = 1.0
+	d_name.anchor_top = 1.0
+	d_name.anchor_bottom = 1.0
+	d_name.offset_top = -44
+	d_name.offset_bottom = -14
+	deity_art.add_child(d_name)
+	head.add_child(deity_art)
 
-	# 10-Level Race Mastery Progress Bar
+	var hv := VBoxContainer.new()
+	hv.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	hv.add_theme_constant_override("separation", 8)
+	head.add_child(hv)
+	var title := UiTheme.make_label(str(sel_r["name"]).to_upper(), UiTheme.font_hero, 30, UiTheme.GOLD_BRIGHT_DYN, 3)
+	title.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	title.material = UiTheme.make_gold_title_material()
+	hv.add_child(title)
+	hv.add_child(UiTheme.make_label("— World: %s" % str(sel_r["homeworld"]).split(" —")[0], UiTheme.font_display, 17, Color("#D9CFB8")))
+
 	var rm_d := profile.get_race_mastery(_codex_selected_race)
 	var m_lvl := int(rm_d.get("level", 0))
 	var m_xp := int(rm_d.get("xp", 0))
 	var next_xp: int = PlayerProfile.MASTERY_XP_THRESHOLDS[mini(10, m_lvl + 1)]
 	var prev_xp: int = PlayerProfile.MASTERY_XP_THRESHOLDS[m_lvl]
-	var m_lbl := Label.new()
-	m_lbl.text = "RACE MASTERY LV %d/10  •  %d/%d XP  •  Next: %s" % [m_lvl, m_xp, next_xp, ("MAX AWAKENED" if m_lvl >= 10 else PlayerProfile.get_level_reward_label(m_lvl + 1, _codex_selected_race))]
-	m_lbl.add_theme_font_size_override("font_size", 10)
-	m_lbl.add_theme_color_override("font_color", UiTheme.GOLD_BRIGHT_DYN)
-	dv.add_child(m_lbl)
+	var m_row := HBoxContainer.new()
+	m_row.add_theme_constant_override("separation", 10)
+	m_row.add_child(UiTheme.make_label("MASTERY %d/10" % m_lvl, UiTheme.font_display, 13, sel_col.lightened(0.35)))
 	var m_bar := ProgressBar.new()
 	m_bar.show_percentage = false
-	m_bar.custom_minimum_size = Vector2(0, 6)
+	m_bar.custom_minimum_size = Vector2(0, 8)
+	m_bar.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	m_bar.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	m_bar.value = 100.0 if m_lvl >= 10 else clampf(float(m_xp - prev_xp) / maxf(1.0, float(next_xp - prev_xp)) * 100.0, 0.0, 100.0)
-	UiTheme.set_progress_fill(m_bar, sel_col)
-	dv.add_child(m_bar)
+	UiTheme.set_progress_fill(m_bar, sel_col, Color(0.02, 0.03, 0.06, 0.95), 4)
+	m_row.add_child(m_bar)
+	m_row.add_child(UiTheme.make_label("%d / %d XP" % [m_xp, next_xp], UiTheme.font_semibold, 12, UiTheme.TEXT_SECONDARY))
+	hv.add_child(m_row)
 
 	var tp_row := HBoxContainer.new()
-	tp_row.add_theme_constant_override("separation", 8)
+	tp_row.add_theme_constant_override("separation", 14)
 	for tp_spec in [
-		{"hdr": "DEITY PASSIVE", "name": str(sel_r["deity_passive_name"]), "desc": str(sel_r["deity_passive_desc"]), "col": UiTheme.GOLD_BRIGHT},
-		{"hdr": "ARMY TRAIT", "name": str(sel_r["trait_name"]), "desc": str(sel_r["trait_desc"]), "col": sel_col.lightened(0.25)},
+		{"hdr": "DEITY PASSIVE", "name": str(sel_r["deity_passive_name"]), "desc": str(sel_r["deity_passive_desc"]), "icon": "ab_deity_aegis"},
+		{"hdr": "ARMY TRAIT", "name": str(sel_r["trait_name"]), "desc": str(sel_r["trait_desc"]), "icon": "ab_deity_strike"},
 	]:
-		var tr_p := PanelContainer.new()
+		var tr_p := UiTheme.make_ornate_panel("xs", false, 14)
 		tr_p.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		UiTheme.apply_panel(tr_p, UiTheme.GOLD_DIM, 8, 9, 1, UiTheme.BG_RECESSED)
-		var tp_v := VBoxContainer.new()
-		tp_v.add_theme_constant_override("separation", 2)
-		var tp_h := Label.new()
-		tp_h.text = str(tp_spec["hdr"])
-		tp_h.add_theme_font_override("font", UiTheme.font_display)
-		tp_h.add_theme_font_size_override("font_size", 9)
-		tp_h.add_theme_color_override("font_color", UiTheme.TEXT_SECONDARY)
-		var tp_nm := Label.new()
-		tp_nm.text = str(tp_spec["name"]).to_upper()
-		tp_nm.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-		tp_nm.add_theme_font_override("font", UiTheme.font_display)
-		tp_nm.add_theme_font_size_override("font_size", 11)
-		tp_nm.add_theme_color_override("font_color", tp_spec["col"] as Color)
-		var tp_d := Label.new()
-		tp_d.text = str(tp_spec["desc"])
-		tp_d.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-		tp_d.add_theme_font_size_override("font_size", 10)
-		tp_d.add_theme_color_override("font_color", UiTheme.TEXT_SECONDARY)
-		tp_v.add_child(tp_h)
-		tp_v.add_child(tp_nm)
-		tp_v.add_child(tp_d)
-		tr_p.add_child(tp_v)
+		var tph := HBoxContainer.new()
+		tph.add_theme_constant_override("separation", 12)
+		var ic := UiTheme.make_art_frame(UiTheme.get_painted_icon(str(tp_spec["icon"])), Vector2(58, 58), false, sel_col, "xs")
+		ic.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
+		tph.add_child(ic)
+		var tpv := VBoxContainer.new()
+		tpv.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		tpv.add_theme_constant_override("separation", 3)
+		tpv.add_child(UiTheme.make_label(str(tp_spec["hdr"]), UiTheme.font_display, 12, sel_col.lightened(0.35)))
+		var tnm := UiTheme.make_label(str(tp_spec["name"]), UiTheme.font_display, 16, Color("#FFF1CC"))
+		tnm.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		tpv.add_child(tnm)
+		var tds := UiTheme.make_label(str(tp_spec["desc"]), UiTheme.font_body, 13, Color("#B8C2D4"))
+		tds.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		tpv.add_child(tds)
+		tph.add_child(tpv)
+		tr_p.add_child(tph)
 		tp_row.add_child(tr_p)
-	dv.add_child(tp_row)
-
-	var c_lbl := Label.new()
-	c_lbl.text = "COUNTERS: %s" % str(sel_r["counter_summary"])
+	hv.add_child(tp_row)
+	var c_lbl := UiTheme.make_label("Counters:  %s" % str(sel_r["counter_summary"]), UiTheme.font_semibold, 13, UiTheme.EMERALD.lightened(0.15))
 	c_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	c_lbl.add_theme_font_size_override("font_size", 10)
-	c_lbl.add_theme_color_override("font_color", UiTheme.EMERALD)
-	dv.add_child(c_lbl)
+	hv.add_child(c_lbl)
 
-	dv.add_child(_section_label("4-UNIT ROCK-PAPER-SCISSORS ROSTER"))
-	var ugrid := GridContainer.new()
-	ugrid.columns = 4
-	ugrid.add_theme_constant_override("h_separation", 8)
-	ugrid.add_theme_constant_override("v_separation", 6)
-	for us in sel_r["units"]:
-		var up := PanelContainer.new()
-		up.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		UiTheme.apply_panel(up, sel_col.darkened(0.15), 7, 7, 1, UiTheme.BG_RECESSED)
-		var uv := VBoxContainer.new()
-		uv.add_theme_constant_override("separation", 4)
-		var pt_c := CenterContainer.new()
-		pt_c.add_child(UiTheme.make_portrait_frame(UiTheme.get_unit_portrait(_codex_selected_race, str(us["slot"])), Vector2(68, 68), sel_col, 6))
-		uv.add_child(pt_c)
-		var ul1 := Label.new()
-		ul1.text = "[%s] %s" % [str(us["hotkey"]), str(us["short"])]
-		ul1.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-		ul1.clip_text = true
-		ul1.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
-		ul1.add_theme_font_override("font", UiTheme.font_display)
-		ul1.add_theme_font_size_override("font_size", 11)
-		ul1.add_theme_color_override("font_color", UiTheme.TEXT_PRIMARY)
-		var ul2 := Label.new()
-		ul2.text = str(us["role"]).capitalize()
-		ul2.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-		ul2.clip_text = true
-		ul2.add_theme_font_size_override("font_size", 9)
-		ul2.add_theme_color_override("font_color", sel_col.lightened(0.25))
-		uv.add_child(ul1)
-		uv.add_child(ul2)
-		up.add_child(uv)
-		ugrid.add_child(up)
+	# Unit roster: 4 painted art cards
+	var ugrid := HBoxContainer.new()
+	ugrid.add_theme_constant_override("separation", 16)
+	ugrid.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	dv.add_child(ugrid)
+	for us in sel_r["units"]:
+		var slot := str(us["slot"])
+		var card := UiTheme.make_art_frame(UiTheme.get_card_art(_codex_selected_race, slot), Vector2(150, 200), false, sel_col, "sm")
+		card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		card.size_flags_vertical = Control.SIZE_EXPAND_FILL
+		if not is_un:
+			(card.get_node("Art") as TextureRect).modulate = Color(0.45, 0.45, 0.5)
+		card.add_child(UiTheme.make_caption_shade(0.34))
+		var cap := VBoxContainer.new()
+		cap.anchor_left = 0.0
+		cap.anchor_right = 1.0
+		cap.anchor_top = 1.0
+		cap.anchor_bottom = 1.0
+		cap.offset_top = -64
+		cap.offset_bottom = -16
+		cap.add_theme_constant_override("separation", 0)
+		cap.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		var cn := UiTheme.make_label("[%s]  %s" % [str(us["hotkey"]), str(us["name"])], UiTheme.font_display, 15, Color("#FFF4D8"), 4)
+		cn.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		cn.clip_text = true
+		cn.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+		cap.add_child(cn)
+		var cr := UiTheme.make_label(str(us["role"]).capitalize() + "  •  " + str(us["hint"]).split("•")[-1].strip_edges(), UiTheme.font_semibold, 12, sel_col.lightened(0.4), 3)
+		cr.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		cr.clip_text = true
+		cap.add_child(cr)
+		card.add_child(cap)
+		ugrid.add_child(card)
 
-	dv.add_child(_section_label("FACTION CITADEL ARCHITECTURE"))
-	var s_row := HBoxContainer.new()
-	s_row.add_theme_constant_override("separation", 8)
+	# Footer: citadel structures + actions
+	var foot := HBoxContainer.new()
+	foot.add_theme_constant_override("separation", 18)
+	dv.add_child(foot)
 	for kind in ["core", "pylon", "mini_factory"]:
 		var sp_spec := RaceRegistry.get_structure_spec(_codex_selected_race, kind)
-		var sc := PanelContainer.new()
-		sc.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		UiTheme.apply_panel(sc, UiTheme.BORDER_SUBTLE, 7, 6, 0, UiTheme.BG_RECESSED)
-		var sch := HBoxContainer.new()
-		sch.add_theme_constant_override("separation", 6)
-		sch.add_child(UiTheme.make_portrait_frame(UiTheme.get_structure_portrait(_codex_selected_race, kind), Vector2(34, 34), sel_col, 5))
-		var slb := Label.new()
-		slb.text = str(sp_spec["name"])
-		slb.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-		slb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		slb.add_theme_font_size_override("font_size", 11)
-		sch.add_child(slb)
-		sc.add_child(sch)
-		s_row.add_child(sc)
-	dv.add_child(s_row)
+		var sv := VBoxContainer.new()
+		sv.add_theme_constant_override("separation", 2)
+		var med := CenterContainer.new()
+		med.add_child(UiTheme.make_portrait_frame(UiTheme.get_structure_portrait(_codex_selected_race, kind), Vector2(60, 60), sel_col, 8, true))
+		sv.add_child(med)
+		var sl := UiTheme.make_label(str(sp_spec["name"]), UiTheme.font_semibold, 12, Color("#D7DEEA"))
+		sl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		sl.custom_minimum_size = Vector2(96, 0)
+		sv.add_child(sl)
+		foot.add_child(sv)
+	var sp := Control.new()
+	sp.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	foot.add_child(sp)
 
-	var act_row := HBoxContainer.new()
-	act_row.add_theme_constant_override("separation", 8)
+	var act_v := HBoxContainer.new()
+	act_v.add_theme_constant_override("separation", 12)
+	act_v.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	foot.add_child(act_v)
 	if is_un:
-		var act_btn := Button.new()
-		act_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		act_btn.custom_minimum_size = Vector2(0, 42)
 		var is_cur := profile.selected_race == _codex_selected_race
-		act_btn.text = "✓ EQUIPPED FACTION" if is_cur else "EQUIP FOR ARENA"
-		act_btn.disabled = is_cur
-		UiTheme.apply_button(act_btn, "pill_active" if is_cur else "cyan", UiTheme.EMERALD if is_cur else UiTheme.CYAN)
+		var act_btn := Button.new()
+		act_btn.custom_minimum_size = Vector2(220, 52)
+		act_btn.text = "✓  EQUIPPED FACTION" if is_cur else "EQUIP FACTION"
+		UiTheme.apply_button(act_btn, "cyan", UiTheme.CYAN)
+		act_btn.add_theme_font_size_override("font_size", 15)
 		act_btn.pressed.connect(func():
+			if profile.selected_race == _codex_selected_race:
+				return
 			profile.selected_race = _codex_selected_race
 			profile.selected_map = str(sel_r["map_id"])
 			profile.save_profile(steam_platform)
@@ -1980,39 +1985,38 @@ func _build_codex_tab(parent: Container) -> void:
 			preview_map_requested.emit(profile.selected_map, profile.selected_race)
 			refresh()
 		)
-		act_row.add_child(act_btn)
-
-		var thm_btn := Button.new()
-		thm_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		thm_btn.custom_minimum_size = Vector2(0, 42)
+		act_v.add_child(act_btn)
 		var is_thm := profile.selected_ui_theme == _codex_selected_race
-		thm_btn.text = "✓ ACTIVE UI SKIN" if is_thm else "EQUIP UI THEME"
-		thm_btn.disabled = is_thm
-		UiTheme.apply_button(thm_btn, "pill_active" if is_thm else "gold", UiTheme.GOLD_DYN)
+		var thm_btn := Button.new()
+		thm_btn.custom_minimum_size = Vector2(220, 52)
+		thm_btn.text = "✓  ACTIVE UI SKIN" if is_thm else "EQUIP UI SKIN"
+		UiTheme.apply_button(thm_btn, "gold", UiTheme.GOLD_DYN)
+		thm_btn.add_theme_font_size_override("font_size", 15)
 		thm_btn.pressed.connect(func():
+			if profile.selected_ui_theme == _codex_selected_race:
+				return
 			profile.selected_ui_theme = _codex_selected_race
 			profile.save_profile(steam_platform)
 			_play_click()
 			preview_map_requested.emit(str(sel_r["map_id"]), _codex_selected_race)
 			refresh()
 		)
-		act_row.add_child(thm_btn)
+		act_v.add_child(thm_btn)
 	else:
-		var act_btn := Button.new()
-		act_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		act_btn.custom_minimum_size = Vector2(0, 42)
 		var cost := int(sel_r["cost_vp"])
-		act_btn.text = "UNLOCK FACTION & UI THEME (◈ %d VP)" % cost
-		act_btn.disabled = profile.valor_points < cost
-		UiTheme.apply_button(act_btn, "gold", UiTheme.GOLD_DYN)
-		act_btn.pressed.connect(func():
+		var un_btn := Button.new()
+		un_btn.custom_minimum_size = Vector2(320, 52)
+		un_btn.text = "UNLOCK FACTION  ◈ %d VP" % cost
+		un_btn.disabled = profile.valor_points < cost
+		UiTheme.apply_button(un_btn, "gold", UiTheme.GOLD_DYN)
+		un_btn.add_theme_font_size_override("font_size", 15)
+		un_btn.pressed.connect(func():
 			if profile.unlock_race(_codex_selected_race):
 				_play_click()
 				preview_map_requested.emit(profile.selected_map, profile.selected_race)
 				refresh()
 		)
-		act_row.add_child(act_btn)
-	dv.add_child(act_row)
+		act_v.add_child(un_btn)
 
 func _build_armory_tab(parent: Container) -> void:
 	var v := VBoxContainer.new()
@@ -2041,9 +2045,8 @@ func _build_armory_tab(parent: Container) -> void:
 		sub_h.add_child(sb)
 	v.add_child(sub_h)
 
-	var body_p := PanelContainer.new()
+	var body_p := UiTheme.make_ornate_panel("md", false, 28)
 	body_p.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	UiTheme.apply_panel(body_p, UiTheme.BORDER_SUBTLE, 12, 12, 0, Color(UiTheme.BG_PANEL_DYN.r, UiTheme.BG_PANEL_DYN.g, UiTheme.BG_PANEL_DYN.b, 0.90))
 	v.add_child(body_p)
 	var body_v := VBoxContainer.new()
 	body_v.size_flags_vertical = Control.SIZE_EXPAND_FILL

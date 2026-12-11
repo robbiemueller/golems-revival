@@ -387,7 +387,7 @@ func _refresh_race_visuals() -> void:
 	var human := sim.players[sim.human_slot]
 	var r_spec := RaceRegistry.get_race(human.race_id)
 	if _hero_portrait_tex != null:
-		_hero_portrait_tex.texture = UiTheme.get_unit_portrait(human.race_id, "deity")
+		_hero_portrait_tex.texture = UiTheme.get_bust_texture(UiTheme.get_card_art(human.race_id, "deity"), 1.0)
 	if _mode_map_lbl != null:
 		var m_planet := str(RaceRegistry.get_map(sim.map.map_id)["planet"]).to_upper()
 		if sim.map.map_id == "meridian":
@@ -399,7 +399,7 @@ func _refresh_race_visuals() -> void:
 		var tex := UiTheme.get_unit_portrait(human.race_id, slot)
 		if _spawn_cards.has(slot):
 			var sc: Dictionary = _spawn_cards[slot]
-			(sc["portrait"] as TextureRect).texture = tex
+			(sc["portrait"] as TextureRect).texture = UiTheme.get_card_art(human.race_id, slot)
 			(sc["name"] as Label).text = str(u_spec["short"]).to_upper()
 			(sc["role"] as Label).text = str(u_spec["role"]).capitalize()
 			(sc["hint"] as Label).text = str(u_spec["hint"]).split("•")[-1].strip_edges()
@@ -480,7 +480,7 @@ func ingest_events(events: Array[Dictionary]) -> void:
 
 func _push_feed(text: String, exp_ms: int) -> void:
 	_feed_items.append({"text": text, "exp": exp_ms})
-	if _feed_items.size() > 4:
+	if _feed_items.size() > 2:
 		_feed_items.pop_front()
 	_refresh_feed()
 
@@ -491,13 +491,24 @@ func _refresh_feed() -> void:
 		c.queue_free()
 	for item in _feed_items:
 		var pill := PanelContainer.new()
+		pill.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 		pill.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		UiTheme.apply_panel(pill, UiTheme.BORDER_SUBTLE, 8, 4, 0, Color(0.025, 0.04, 0.08, 0.80))
+		var sb := StyleBoxFlat.new()
+		sb.bg_color = Color(0.02, 0.03, 0.06, 0.78)
+		sb.border_color = Color(UiTheme.GOLD.r, UiTheme.GOLD.g, UiTheme.GOLD.b, 0.35)
+		sb.set_border_width_all(1)
+		sb.set_corner_radius_all(4)
+		sb.content_margin_left = 10
+		sb.content_margin_right = 10
+		sb.content_margin_top = 2
+		sb.content_margin_bottom = 2
+		pill.add_theme_stylebox_override("panel", sb)
 		var l := Label.new()
-		l.text = "  %s  " % item["text"]
+		l.text = str(item["text"])
 		l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-		l.add_theme_font_size_override("font_size", 11)
-		l.add_theme_color_override("font_color", UiTheme.TEXT_PRIMARY)
+		l.add_theme_font_override("font", UiTheme.font_semibold)
+		l.add_theme_font_size_override("font_size", 10)
+		l.add_theme_color_override("font_color", Color("#E2E8F0"))
 		l.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		pill.add_child(l)
 		_feed_vbox.add_child(pill)
@@ -550,7 +561,8 @@ func update_hud(fps: int, dt: float) -> void:
 
 	if sim.center_owner_id >= 0:
 		var owner_p := sim.players[sim.center_owner_id]
-		_citadel_lbl.text = "CITADEL: %s" % owner_p.name.left(10).to_upper()
+		var short_own := "YOU" if owner_p.id == sim.human_slot else owner_p.name.split(" ")[0].to_upper()
+		_citadel_lbl.text = "CITADEL: %s" % short_own
 		_citadel_lbl.add_theme_color_override("font_color", owner_p.color.lightened(0.32))
 	else:
 		_citadel_lbl.text = "CITADEL: NEUTRAL"
@@ -633,8 +645,9 @@ func update_hud(fps: int, dt: float) -> void:
 	# Hero Medallion
 	var hero := sim.get_unit(human.hero_id)
 	var asc_cnt := human.hero_build.drafted_cards.size()
+	var deity_short := str(RaceRegistry.get_race(human.race_id).get("deity_name", "HERO")).split(",")[0].to_upper()
 	if hero != null and hero.alive:
-		_hero_title_lbl.text = "HERO • ★%d" % asc_cnt
+		_hero_title_lbl.text = "%s • ★%d" % [deity_short, asc_cnt]
 		_hero_title_lbl.add_theme_color_override("font_color", UiTheme.GOLD_BRIGHT)
 		_hero_hp_bar.visible = true
 		_hero_hp_bar.value = clampf((hero.hp / maxf(1.0, hero.max_hp)) * 100.0, 0.0, 100.0)
@@ -643,7 +656,7 @@ func update_hud(fps: int, dt: float) -> void:
 			_hero_sh_bar.value = clampf((hero.shield / maxf(1.0, hero.max_shield)) * 100.0, 0.0, 100.0)
 		_hero_stats_lbl.text = "%d/%d HP  •  DMG %d" % [int(hero.hp), int(hero.max_hp), int(hero.damage)]
 	elif human.hero_respawn_timer > 0.0:
-		_hero_title_lbl.text = "RESPAWN • ★%d" % asc_cnt
+		_hero_title_lbl.text = "%s RESPAWN" % deity_short
 		_hero_title_lbl.add_theme_color_override("font_color", UiTheme.CRIMSON)
 		_hero_hp_bar.value = 0.0
 		_hero_sh_bar.value = 0.0
@@ -665,7 +678,10 @@ func update_hud(fps: int, dt: float) -> void:
 		var acol := _line_accent(lid)
 		if active != was_active:
 			sc["active"] = active
-			UiTheme.apply_button(btn, "card_active" if active else "card", acol)
+			if sc.has("glow"):
+				(sc["glow"] as Control).visible = active
+			else:
+				UiTheme.apply_button(btn, "card_active" if active else "card", acol)
 		var prog_bar: ProgressBar = sc["prog"]
 		if active and sim.battle_started and human.alive:
 			var interval := float(_spawn_interval_cache.get(lid, 5.2)) * cadence_mult
@@ -701,6 +717,8 @@ func update_hud(fps: int, dt: float) -> void:
 		var cost := FactionData.get_upgrade_cost(uid, lvl)
 		var can_buy := human.alive and lvl < max_l and human.essence >= float(cost)
 		btn.disabled = not can_buy
+		if uc.has("icon"):
+			(uc["icon"] as Control).modulate = Color.WHITE if (can_buy or lvl >= max_l) else Color(0.55, 0.58, 0.66)
 		(uc["lvl_lbl"] as Label).text = "%d/%d" % [lvl, max_l]
 		(uc["bar"] as ProgressBar).value = clampf((float(lvl) / maxf(1.0, float(max_l))) * 100.0, 0.0, 100.0)
 		var clbl: Label = uc["cost_lbl"]
@@ -1268,21 +1286,23 @@ func _build_hud_top_bars() -> void:
 	kh.add_child(s_col)
 	tc.add_child(keystone_box)
 
-	# Announcer Banner
+	# Announcer Banner (sleek compact ribbon so it never blocks central combat)
 	_banner_panel = PanelContainer.new()
 	_banner_panel.visible = false
+	_banner_panel.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 	_banner_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	UiTheme.apply_panel(_banner_panel, UiTheme.GOLD, 10, 12, 2, UiTheme.BG_PANEL)
+	UiTheme.apply_panel(_banner_panel, UiTheme.GOLD, 8, 8, 1, Color(0.02, 0.035, 0.07, 0.88))
 	var bv := VBoxContainer.new()
+	bv.add_theme_constant_override("separation", 1)
 	bv.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_banner_head = Label.new()
 	_banner_head.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_banner_head.add_theme_font_override("font", UiTheme.font_hero)
-	_banner_head.add_theme_font_size_override("font_size", 22)
+	_banner_head.add_theme_font_size_override("font_size", 16)
 	_banner_head.add_theme_color_override("font_color", UiTheme.GOLD_BRIGHT)
 	_banner_sub = Label.new()
 	_banner_sub.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_banner_sub.add_theme_font_size_override("font_size", 12)
+	_banner_sub.add_theme_font_size_override("font_size", 11)
 	_banner_sub.add_theme_color_override("font_color", UiTheme.TEXT_PRIMARY)
 	bv.add_child(_banner_head)
 	bv.add_child(_banner_sub)
@@ -1394,13 +1414,13 @@ func _build_hud_prep_briefing() -> void:
 
 func _build_hud_scoreboard() -> void:
 	var lb := PanelContainer.new()
-	lb.custom_minimum_size = Vector2(280, 0)
+	lb.custom_minimum_size = Vector2(300, 0)
 	lb.anchor_left = 1.0
 	lb.anchor_right = 1.0
-	lb.offset_left = -292
-	lb.offset_right = -12
-	lb.offset_top = 12
-	UiTheme.apply_panel(lb, UiTheme.GOLD_DIM, 10, 10, 2, UiTheme.BG_PANEL)
+	lb.offset_left = -312
+	lb.offset_right = -8
+	lb.offset_top = 8
+	lb.add_theme_stylebox_override("panel", UiTheme.make_ornate_style("sm", 18))
 
 	var lbv := VBoxContainer.new()
 	lbv.add_theme_constant_override("separation", 5)
@@ -1412,7 +1432,7 @@ func _build_hud_scoreboard() -> void:
 	lbt.text = "COMMANDERS"
 	lbt.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	lbt.add_theme_font_override("font", UiTheme.font_display)
-	lbt.add_theme_font_size_override("font_size", 11)
+	lbt.add_theme_font_size_override("font_size", 14)
 	lbt.add_theme_color_override("font_color", UiTheme.GOLD_BRIGHT)
 	lbh.add_child(lbt)
 
@@ -1488,283 +1508,194 @@ func _build_hud_minimap_dock() -> void:
 	dock.add_child(mhint_p)
 	_hud_root.add_child(dock)
 
+func _flat_art_button(btn: Button) -> void:
+	for st in ["normal", "hover", "pressed", "disabled", "focus"]:
+		btn.add_theme_stylebox_override(st, StyleBoxEmpty.new())
+
 func _build_hud_command_console() -> void:
-	# 3-Layer Sculpted Non-Rectangular Stepped Astral Reliquary Bottom Command Console
+	# Ornate bronze command deck (mockup: hero medallion + painted orders + art unit cards)
 	var console := Control.new()
 	console.anchor_left = 0.5
 	console.anchor_right = 0.5
 	console.anchor_top = 1.0
 	console.anchor_bottom = 1.0
-	console.offset_left = -444
-	console.offset_right = 384
-	console.offset_top = -182
-	console.offset_bottom = -6
+	console.offset_left = -478
+	console.offset_right = 478
+	console.offset_top = -196
+	console.offset_bottom = -4
 	console.mouse_filter = Control.MOUSE_FILTER_IGNORE
 
-	var bg_panel := PanelContainer.new()
+	var bg_panel := Panel.new()
 	bg_panel.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	UiTheme.apply_panel(bg_panel, UiTheme.GOLD_DIM, 10, 0, 2, UiTheme.BG_PANEL)
+	bg_panel.offset_left = 58
+	bg_panel.add_theme_stylebox_override("panel", UiTheme.make_ornate_style("sm", 0))
 	bg_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	UiTheme.attach_gems(bg_panel, "sm", false)
 	console.add_child(bg_panel)
 
 	var pad := MarginContainer.new()
 	pad.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	pad.add_theme_constant_override("margin_left", 14)
-	pad.add_theme_constant_override("margin_right", 14)
-	pad.add_theme_constant_override("margin_top", 10)
-	pad.add_theme_constant_override("margin_bottom", 10)
+	pad.add_theme_constant_override("margin_left", 166)
+	pad.add_theme_constant_override("margin_right", 22)
+	pad.add_theme_constant_override("margin_top", 18)
+	pad.add_theme_constant_override("margin_bottom", 16)
 	pad.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	console.add_child(pad)
 
-	var dv := VBoxContainer.new()
-	dv.add_theme_constant_override("separation", 6)
-	pad.add_child(dv)
-
-	var top_step_pad := MarginContainer.new()
-	top_step_pad.add_theme_constant_override("margin_left", 4)
-	top_step_pad.add_theme_constant_override("margin_right", 4)
-	top_step_pad.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	var top_step_v := VBoxContainer.new()
-	top_step_v.add_theme_constant_override("separation", 4)
-	top_step_pad.add_child(top_step_v)
-
-	# Row 1: Resource & Evolution Ribbon with crisp metallic icons inside the stepped bezel!
-	var res_h := HBoxContainer.new()
-	res_h.add_theme_constant_override("separation", 10)
-	res_h.add_child(UiTheme.make_icon_rect("ico_essence", Vector2(18, 18)))
-	_essence_lbl = Label.new()
-	_essence_lbl.text = "0"
-	_essence_lbl.add_theme_font_override("font", UiTheme.font_mono)
-	_essence_lbl.add_theme_font_size_override("font_size", 15)
-	_essence_lbl.add_theme_color_override("font_color", UiTheme.CYAN_BRIGHT)
-	res_h.add_child(_essence_lbl)
-
-	var sep1 := Control.new()
-	sep1.custom_minimum_size = Vector2(6, 0)
-	res_h.add_child(sep1)
-
-	res_h.add_child(UiTheme.make_icon_rect("ico_kills", Vector2(17, 17)))
-	_kills_lbl = Label.new()
-	_kills_lbl.text = "0 KILLS"
-	_kills_lbl.add_theme_font_override("font", UiTheme.font_mono)
-	_kills_lbl.add_theme_font_size_override("font_size", 13)
-	res_h.add_child(_kills_lbl)
-
-	_sel_lbl = Label.new()
-	_sel_lbl.text = "ARMY 0/110"
-	_sel_lbl.add_theme_font_override("font", UiTheme.font_mono)
-	_sel_lbl.add_theme_font_size_override("font_size", 12)
-	_sel_lbl.add_theme_color_override("font_color", UiTheme.TEXT_SECONDARY)
-	res_h.add_child(_sel_lbl)
-
-	_tier_lbl = Label.new()
-	_tier_lbl.text = "T1: SHARD (0/40)"
-	_tier_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_tier_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-	_tier_lbl.add_theme_font_override("font", UiTheme.font_display)
-	_tier_lbl.add_theme_font_size_override("font_size", 11)
-	_tier_lbl.add_theme_color_override("font_color", UiTheme.GOLD_BRIGHT)
-	res_h.add_child(_tier_lbl)
-	top_step_v.add_child(res_h)
-
-	_tier_bar = ProgressBar.new()
-	_tier_bar.show_percentage = false
-	_tier_bar.custom_minimum_size = Vector2(0, 5)
-	UiTheme.set_progress_fill(_tier_bar, UiTheme.GOLD)
-	top_step_v.add_child(_tier_bar)
-	dv.add_child(top_step_pad)
-
-	# Row 2: Left Hero Octagonal Medallion + Orders | Right 4 Unit Production Cards
 	var main_h := HBoxContainer.new()
-	main_h.add_theme_constant_override("separation", 12)
-	dv.add_child(main_h)
+	main_h.add_theme_constant_override("separation", 16)
+	pad.add_child(main_h)
 
-	var hero_mod := VBoxContainer.new()
-	hero_mod.custom_minimum_size = Vector2(238, 0)
-	hero_mod.add_theme_constant_override("separation", 5)
-	main_h.add_child(hero_mod)
+	# ---- Hero info column ----
+	var hero_v := VBoxContainer.new()
+	hero_v.custom_minimum_size = Vector2(238, 0)
+	hero_v.add_theme_constant_override("separation", 5)
+	main_h.add_child(hero_v)
 
-	_hero_card_btn = Button.new()
-	_hero_card_btn.custom_minimum_size = Vector2(0, 76)
-	UiTheme.apply_button(_hero_card_btn, "card", UiTheme.GOLD)
-
-	var hch := HBoxContainer.new()
-	hch.add_theme_constant_override("separation", 8)
-
-	# Sculpted Octagonal Portrait Medallion
-	var med_holder := Control.new()
-	med_holder.custom_minimum_size = Vector2(66, 66)
-	var inner_pad := 10
-	_hero_portrait_tex = TextureRect.new()
-	_hero_portrait_tex.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-	_hero_portrait_tex.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
-	_hero_portrait_tex.texture = UiTheme.get_portrait("hero_golem")
-	_hero_portrait_tex.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	_hero_portrait_tex.offset_left = inner_pad
-	_hero_portrait_tex.offset_right = -inner_pad
-	_hero_portrait_tex.offset_top = inner_pad
-	_hero_portrait_tex.offset_bottom = -inner_pad
-	_hero_portrait_tex.modulate = Color(1.18, 1.22, 1.28)
-	_hero_portrait_tex.material = UiTheme.make_portrait_mask_material(false)
-	med_holder.add_child(_hero_portrait_tex)
-	var med_tex := UiTheme.get_ui_tex("portrait_medallion_frame.png")
-	if med_tex != null:
-		var med_bezel := TextureRect.new()
-		med_bezel.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-		med_bezel.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
-		med_bezel.texture = med_tex
-		med_bezel.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-		med_holder.add_child(med_bezel)
-	hch.add_child(med_holder)
-
-	var hcv := VBoxContainer.new()
-	hcv.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	hcv.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	hcv.add_theme_constant_override("separation", 3)
-	_hero_title_lbl = Label.new()
-	_hero_title_lbl.text = "HERO • ★0"
-	_hero_title_lbl.add_theme_font_override("font", UiTheme.font_display)
-	_hero_title_lbl.add_theme_font_size_override("font_size", 11)
-	_hero_title_lbl.add_theme_color_override("font_color", UiTheme.GOLD_BRIGHT)
-	hcv.add_child(_hero_title_lbl)
+	_hero_title_lbl = UiTheme.make_label("HERO • ★0", UiTheme.font_display, 17, UiTheme.GOLD_BRIGHT, 2)
+	hero_v.add_child(_hero_title_lbl)
 
 	_hero_hp_bar = ProgressBar.new()
 	_hero_hp_bar.show_percentage = false
-	_hero_hp_bar.custom_minimum_size = Vector2(0, 7)
-	UiTheme.set_progress_fill(_hero_hp_bar, UiTheme.EMERALD)
-	hcv.add_child(_hero_hp_bar)
-
+	_hero_hp_bar.custom_minimum_size = Vector2(0, 11)
+	UiTheme.set_progress_fill(_hero_hp_bar, Color("#3BD16F"), Color(0.02, 0.04, 0.04, 0.95), 3)
+	hero_v.add_child(_hero_hp_bar)
 	_hero_sh_bar = ProgressBar.new()
 	_hero_sh_bar.show_percentage = false
-	_hero_sh_bar.custom_minimum_size = Vector2(0, 5)
-	UiTheme.set_progress_fill(_hero_sh_bar, UiTheme.CYAN)
-	hcv.add_child(_hero_sh_bar)
+	_hero_sh_bar.custom_minimum_size = Vector2(0, 7)
+	UiTheme.set_progress_fill(_hero_sh_bar, Color("#38BDF8"), Color(0.02, 0.03, 0.06, 0.95), 3)
+	hero_v.add_child(_hero_sh_bar)
 
-	_hero_stats_lbl = Label.new()
-	_hero_stats_lbl.text = "720/720 HP"
-	_hero_stats_lbl.add_theme_font_override("font", UiTheme.font_mono)
-	_hero_stats_lbl.add_theme_font_size_override("font_size", 10)
-	_hero_stats_lbl.add_theme_color_override("font_color", UiTheme.TEXT_SECONDARY)
-	hcv.add_child(_hero_stats_lbl)
-	hch.add_child(hcv)
-	UiTheme.attach_card_content(_hero_card_btn, hch, 6, 4)
-	_hero_card_btn.pressed.connect(func():
-		if cam_ctrl != null:
-			cam_ctrl.select_hero(true)
-	)
-	hero_mod.add_child(_hero_card_btn)
+	var stat_row := HBoxContainer.new()
+	stat_row.add_theme_constant_override("separation", 10)
+	_hero_stats_lbl = UiTheme.make_label("720/720 HP", UiTheme.font_semibold, 12, Color("#C9D3E2"))
+	_hero_stats_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	stat_row.add_child(_hero_stats_lbl)
+	stat_row.add_child(UiTheme.make_icon_rect("ico_essence", Vector2(15, 15)))
+	_essence_lbl = UiTheme.make_label("0", UiTheme.font_semibold, 15, UiTheme.CYAN_BRIGHT, 2)
+	stat_row.add_child(_essence_lbl)
+	hero_v.add_child(stat_row)
 
 	var ord_h := HBoxContainer.new()
-	ord_h.add_theme_constant_override("separation", 3)
+	ord_h.add_theme_constant_override("separation", 4)
 	for o_spec in [
-		{"txt": "F1", "tip": "Select Hero [F1 / 2x Snap / Hold Follow]", "fn": func(): if cam_ctrl: cam_ctrl.select_hero(true)},
-		{"txt": "F2", "tip": "Select All Army [F2 / Alt+F2 No Hero]", "fn": func(): if cam_ctrl: cam_ctrl.select_all_army(false)},
-		{"txt": "Atk A", "tip": "Attack-Move on Ground/Minimap [A]", "fn": func(): if cam_ctrl: cam_ctrl.begin_attack_mode(false)},
-		{"txt": "Pat P", "tip": "Patrol on Ground/Minimap [P]", "fn": func(): if cam_ctrl: cam_ctrl.begin_patrol_mode(false)},
-		{"txt": "Rly R", "tip": "Set Spawn Rally on Ground/Minimap [R]", "fn": func(): if cam_ctrl: cam_ctrl.begin_rally_mode(false)},
-		{"txt": "Alert", "tip": "Jump Alert / Base [Space / Backspace]", "fn": func(): if cam_ctrl: cam_ctrl.jump_to_alert_or_base()},
+		{"txt": "F1", "icon": "ab_deity_strike", "tip": "Select Hero [F1 / 2x Snap / Hold Follow]", "fn": func(): if cam_ctrl: cam_ctrl.select_hero(true)},
+		{"txt": "F2", "icon": "ab_deity_aegis", "tip": "Select All Army [F2 / Alt+F2 No Hero]", "fn": func(): if cam_ctrl: cam_ctrl.select_all_army(false)},
+		{"txt": "Atk", "icon": "cmd_attack", "tip": "Attack-Move on Ground/Minimap [A]", "fn": func(): if cam_ctrl: cam_ctrl.begin_attack_mode(false)},
+		{"txt": "Pat", "icon": "cmd_patrol", "tip": "Patrol on Ground/Minimap [P]", "fn": func(): if cam_ctrl: cam_ctrl.begin_patrol_mode(false)},
+		{"txt": "Rly", "icon": "cmd_rally", "tip": "Set Spawn Rally on Ground/Minimap [R]", "fn": func(): if cam_ctrl: cam_ctrl.begin_rally_mode(false)},
+		{"txt": "Alert", "icon": "cmd_alert", "tip": "Jump Alert / Base [Space / Backspace]", "fn": func(): if cam_ctrl: cam_ctrl.jump_to_alert_or_base()},
 	]:
 		var ob := Button.new()
-		ob.text = o_spec["txt"]
 		ob.tooltip_text = o_spec["tip"]
-		ob.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		ob.custom_minimum_size = Vector2(0, 24)
-		ob.add_theme_font_size_override("font_size", 9)
-		UiTheme.apply_button(ob, "pill", UiTheme.CYAN_DIM)
+		ob.custom_minimum_size = Vector2(38, 56)
+		_flat_art_button(ob)
+		var obv := VBoxContainer.new()
+		obv.add_theme_constant_override("separation", 1)
+		var ic := UiTheme.make_art_frame(UiTheme.get_painted_icon(str(o_spec["icon"])), Vector2(38, 38), false, UiTheme.CYAN, "xs")
+		obv.add_child(ic)
+		var ol := UiTheme.make_label(str(o_spec["txt"]), UiTheme.font_semibold, 11, Color("#D8DEE9"))
+		ol.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		obv.add_child(ol)
+		UiTheme.attach_card_content(ob, obv, 0, 0)
+		UiTheme.bind_hover_juice(ob, sound, 1.08)
 		ob.pressed.connect(o_spec["fn"])
 		ord_h.add_child(ob)
-	hero_mod.add_child(ord_h)
+	hero_v.add_child(ord_h)
 
-	# 4 Vertical AAA Portrait Unit Production Cards [Z/X/C/V]
+	# Hidden-but-kept stat labels (still updated each frame; shown in the ribbon)
+	var ribbon := HBoxContainer.new()
+	ribbon.add_theme_constant_override("separation", 8)
+	_kills_lbl = UiTheme.make_label("0 KILLS", UiTheme.font_semibold, 11, Color("#C9D3E2"))
+	_sel_lbl = UiTheme.make_label("ARMY 0/110", UiTheme.font_semibold, 11, UiTheme.TEXT_SECONDARY)
+	ribbon.add_child(_kills_lbl)
+	ribbon.add_child(_sel_lbl)
+
+	# ---- 4 painted unit cards ----
+	var cards_v := VBoxContainer.new()
+	cards_v.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	cards_v.add_theme_constant_override("separation", 5)
+	main_h.add_child(cards_v)
+
+	var tier_row := HBoxContainer.new()
+	tier_row.add_theme_constant_override("separation", 8)
+	tier_row.add_child(ribbon)
+	_tier_lbl = UiTheme.make_label("T1: SHARD (0/40)", UiTheme.font_display, 12, UiTheme.GOLD_BRIGHT)
+	_tier_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_tier_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	tier_row.add_child(_tier_lbl)
+	cards_v.add_child(tier_row)
+	_tier_bar = ProgressBar.new()
+	_tier_bar.show_percentage = false
+	_tier_bar.custom_minimum_size = Vector2(0, 4)
+	UiTheme.set_progress_fill(_tier_bar, UiTheme.GOLD)
+	cards_v.add_child(_tier_bar)
+
 	var sp_h := HBoxContainer.new()
-	sp_h.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	sp_h.add_theme_constant_override("separation", 7)
+	sp_h.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	sp_h.add_theme_constant_override("separation", 8)
+	cards_v.add_child(sp_h)
 	for sl in FactionData.SPAWN_LINES:
 		var lid: String = sl["id"]
 		var acol: Color = sl["color"]
 		var btn := Button.new()
 		btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		btn.custom_minimum_size = Vector2(132, 108)
+		btn.size_flags_vertical = Control.SIZE_EXPAND_FILL
+		btn.custom_minimum_size = Vector2(86, 112)
 		btn.tooltip_text = "%s (%s) — %s" % [sl["label"], sl["rps"], sl["hint"]]
-		UiTheme.apply_button(btn, "card", acol)
+		_flat_art_button(btn)
 
-		var cv := VBoxContainer.new()
-		cv.add_theme_constant_override("separation", 2)
+		var holder := UiTheme.make_art_frame(UiTheme.get_portrait(lid), Vector2(86, 112), false, acol, "xs")
+		holder.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+		var ptex := holder.get_node("Art") as TextureRect
+		holder.add_child(UiTheme.make_caption_shade(0.46))
+		var glow := UiTheme.make_select_glow(UiTheme.CYAN_BRIGHT)
+		glow.visible = false
+		holder.add_child(glow)
 
-		var art_box := Control.new()
-		art_box.custom_minimum_size = Vector2(0, 50)
-		art_box.clip_contents = true
-		art_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		var key := UiTheme.make_keycap(sl["hotkey"], acol)
+		key.position = Vector2(6, 6)
+		holder.add_child(key)
+		var role_l := UiTheme.make_label(str(sl["rps"]), UiTheme.font_semibold, 10, acol.lightened(0.35), 3)
+		role_l.anchor_left = 1.0
+		role_l.anchor_right = 1.0
+		role_l.offset_left = -80
+		role_l.offset_right = -7
+		role_l.offset_top = 6
+		role_l.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+		holder.add_child(role_l)
 
-		var pframe := PanelContainer.new()
-		pframe.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-		UiTheme.apply_panel(pframe, Color(acol.r, acol.g, acol.b, 0.55), 4, 1, 0, Color(0.02, 0.03, 0.06, 0.96))
-		pframe.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		var ptex := TextureRect.new()
-		ptex.texture = UiTheme.get_portrait(lid)
-		ptex.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-		ptex.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
-		ptex.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-		ptex.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		pframe.add_child(ptex)
-		art_box.add_child(pframe)
-
-		var badge_pad := MarginContainer.new()
-		badge_pad.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-		badge_pad.add_theme_constant_override("margin_left", 3)
-		badge_pad.add_theme_constant_override("margin_right", 3)
-		badge_pad.add_theme_constant_override("margin_top", 3)
-		badge_pad.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		var top_r := HBoxContainer.new()
-		top_r.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
-		top_r.add_theme_constant_override("separation", 3)
-		top_r.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		top_r.add_child(UiTheme.make_keycap(sl["hotkey"], acol))
-		var top_sp := Control.new()
-		top_sp.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		top_sp.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		top_r.add_child(top_sp)
-		var role_tag := PanelContainer.new()
-		role_tag.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		UiTheme.apply_panel(role_tag, Color(acol.r, acol.g, acol.b, 0.45), 3, 2, 0, Color(0.015, 0.024, 0.052, 0.86))
-		var role_l := Label.new()
-		role_l.text = str(sl["rps"])
-		role_l.add_theme_font_size_override("font_size", 8)
-		role_l.add_theme_color_override("font_color", acol.lightened(0.32))
-		role_l.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		role_tag.add_child(role_l)
-		top_r.add_child(role_tag)
-		badge_pad.add_child(top_r)
-		art_box.add_child(badge_pad)
-		cv.add_child(art_box)
-
-		var nm_l := Label.new()
-		nm_l.text = str(sl["label"]).to_upper()
+		var cap := VBoxContainer.new()
+		cap.anchor_left = 0.0
+		cap.anchor_right = 1.0
+		cap.anchor_top = 1.0
+		cap.anchor_bottom = 1.0
+		cap.offset_left = 4
+		cap.offset_right = -4
+		cap.offset_top = -46
+		cap.offset_bottom = -7
+		cap.add_theme_constant_override("separation", 1)
+		cap.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		var nm_l := UiTheme.make_label(str(sl["label"]).to_upper(), UiTheme.font_display, 13, Color("#FFF4DA"), 3)
 		nm_l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		nm_l.clip_text = true
 		nm_l.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
-		nm_l.add_theme_font_override("font", UiTheme.font_display)
-		nm_l.add_theme_font_size_override("font_size", 11)
-		nm_l.add_theme_color_override("font_color", Color("#F5EFE0"))
-		cv.add_child(nm_l)
-
-		var h_l := Label.new()
-		h_l.text = str(sl["hint"]).split("•")[-1].strip_edges()
+		cap.add_child(nm_l)
+		var h_l := UiTheme.make_label(str(sl["hint"]).split("•")[-1].strip_edges(), UiTheme.font_semibold, 9, Color("#C3CCDA"), 2)
 		h_l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		h_l.clip_text = true
 		h_l.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
-		h_l.add_theme_font_size_override("font_size", 9)
-		h_l.add_theme_color_override("font_color", UiTheme.TEXT_SECONDARY)
-		cv.add_child(h_l)
-
+		cap.add_child(h_l)
 		var wave_bar := ProgressBar.new()
 		wave_bar.show_percentage = false
 		wave_bar.custom_minimum_size = Vector2(0, 4)
-		UiTheme.set_progress_fill(wave_bar, acol)
-		cv.add_child(wave_bar)
+		UiTheme.set_progress_fill(wave_bar, acol.lightened(0.15))
+		cap.add_child(wave_bar)
+		holder.add_child(cap)
 
-		UiTheme.attach_card_content(btn, cv, 5, 4)
-		UiTheme.bind_hover_juice(btn, sound, 1.02)
+		btn.add_child(holder)
+		UiTheme.ignore_mouse_recursive(btn, true)
+		UiTheme.bind_hover_juice(btn, sound, 1.04)
 		btn.pressed.connect(func():
 			if sim != null:
 				sim.enqueue_command({"type": "set_spawn_line", "player_id": sim.human_slot, "line": lid})
@@ -1774,116 +1705,116 @@ func _build_hud_command_console() -> void:
 		sp_h.add_child(btn)
 		_spawn_cards[lid] = {
 			"btn": btn, "portrait": ptex, "name": nm_l, "role": role_l,
-			"hint": h_l, "prog": wave_bar, "active": false,
+			"hint": h_l, "prog": wave_bar, "active": false, "glow": glow,
 		}
-	main_h.add_child(sp_h)
+
+	# ---- Hero medallion (overlaps the deck's left edge, like the mockup) ----
+	_hero_card_btn = Button.new()
+	_hero_card_btn.position = Vector2(0, 22)
+	_hero_card_btn.size = Vector2(150, 150)
+	_hero_card_btn.tooltip_text = "Select Hero [F1]"
+	_flat_art_button(_hero_card_btn)
+	var med_holder := Control.new()
+	med_holder.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	med_holder.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var inner_pad := 22
+	_hero_portrait_tex = TextureRect.new()
+	_hero_portrait_tex.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	_hero_portrait_tex.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
+	_hero_portrait_tex.texture = UiTheme.get_portrait("hero_golem")
+	_hero_portrait_tex.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_hero_portrait_tex.offset_left = inner_pad
+	_hero_portrait_tex.offset_right = -inner_pad
+	_hero_portrait_tex.offset_top = inner_pad
+	_hero_portrait_tex.offset_bottom = -inner_pad
+	_hero_portrait_tex.material = UiTheme.make_portrait_mask_material(true)
+	_hero_portrait_tex.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	med_holder.add_child(_hero_portrait_tex)
+	var med_tex := UiTheme.get_ui_tex("portrait_medallion_frame.png")
+	if med_tex != null:
+		var med_bezel := TextureRect.new()
+		med_bezel.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		med_bezel.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+		med_bezel.texture = med_tex
+		med_bezel.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+		med_bezel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		med_holder.add_child(med_bezel)
+	_hero_card_btn.add_child(med_holder)
+	UiTheme.bind_hover_juice(_hero_card_btn, sound, 1.04)
+	_hero_card_btn.pressed.connect(func():
+		if cam_ctrl != null:
+			cam_ctrl.select_hero(true)
+	)
+	console.add_child(_hero_card_btn)
 	_hud_root.add_child(console)
 
 func _build_hud_forge_dock() -> void:
-	# Bottom-Right Angled Monolith Forge Console (hud_forge_dock.png)
 	var forge := Control.new()
 	forge.anchor_left = 1.0
 	forge.anchor_right = 1.0
 	forge.anchor_top = 1.0
 	forge.anchor_bottom = 1.0
-	forge.offset_left = -332
-	forge.offset_right = -10
-	forge.offset_top = -182
-	forge.offset_bottom = -6
+	forge.offset_left = -318
+	forge.offset_right = -8
+	forge.offset_top = -214
+	forge.offset_bottom = -4
 	forge.mouse_filter = Control.MOUSE_FILTER_IGNORE
 
-	var fd_tex := UiTheme.get_ui_tex("hud_forge_dock.png")
-	if fd_tex != null:
-		var bg := TextureRect.new()
-		bg.texture = fd_tex
-		bg.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-		bg.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-		bg.stretch_mode = TextureRect.STRETCH_SCALE
-		bg.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		forge.add_child(bg)
-
-	var pad := MarginContainer.new()
-	pad.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	pad.add_theme_constant_override("margin_left", 18)
-	pad.add_theme_constant_override("margin_right", 14)
-	pad.add_theme_constant_override("margin_top", 14)
-	pad.add_theme_constant_override("margin_bottom", 12)
-	pad.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	forge.add_child(pad)
+	var panel := PanelContainer.new()
+	panel.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	panel.add_theme_stylebox_override("panel", UiTheme.make_ornate_style("sm", 16))
+	panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	forge.add_child(panel)
 
 	var uv := VBoxContainer.new()
 	uv.add_theme_constant_override("separation", 6)
-	pad.add_child(uv)
-
-	var utitle := Label.new()
-	utitle.text = "MONOLITH FORGE"
-	utitle.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-	utitle.add_theme_font_override("font", UiTheme.font_display)
-	utitle.add_theme_font_size_override("font_size", 12)
-	utitle.add_theme_color_override("font_color", Color("#FFE89A"))
+	panel.add_child(uv)
+	var utitle := UiTheme.make_label("MONOLITH FORGE", UiTheme.font_display, 16, Color("#FFE9A8"), 2)
+	utitle.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	uv.add_child(utitle)
 
-	var ico_map := {"weapons": "ico_weapon", "plating": "ico_shield", "cadence": "ico_cadence", "outpost": "ico_outpost"}
-	var short_hints := {"weapons": "+14% DMG", "plating": "+1 Armor/+12% HP", "cadence": "+10% Spawn", "outpost": "Mini-Factory"}
-
+	var ico_map := {"weapons": "forge_weapon", "plating": "forge_monolith", "cadence": "forge_warp", "outpost": "forge_outpost"}
 	var ugrid := GridContainer.new()
 	ugrid.columns = 2
-	ugrid.add_theme_constant_override("h_separation", 6)
+	ugrid.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	ugrid.add_theme_constant_override("h_separation", 8)
 	ugrid.add_theme_constant_override("v_separation", 6)
 	for u_spec in FactionData.UPGRADES:
 		var uid: String = u_spec["id"]
 		var btn := Button.new()
 		btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		btn.custom_minimum_size = Vector2(0, 58)
-		btn.tooltip_text = u_spec["desc"]
+		btn.custom_minimum_size = Vector2(0, 70)
+		btn.tooltip_text = "%s — %s" % [str(u_spec["name"]), str(u_spec["desc"])]
 		UiTheme.apply_button(btn, "card", UiTheme.GOLD)
-
+		var bh := HBoxContainer.new()
+		bh.add_theme_constant_override("separation", 8)
+		var ic := UiTheme.make_art_frame(UiTheme.get_painted_icon(str(ico_map.get(uid, "forge_weapon"))), Vector2(46, 46), false, UiTheme.GOLD, "xs")
+		ic.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		bh.add_child(ic)
 		var bv := VBoxContainer.new()
-		bv.add_theme_constant_override("separation", 2)
-
-		var top_r := HBoxContainer.new()
-		top_r.add_theme_constant_override("separation", 4)
-		top_r.add_child(UiTheme.make_icon_rect(ico_map.get(uid, "ico_weapon"), Vector2(15, 15)))
-		var nml := Label.new()
-		nml.text = str(u_spec["name"]).split(" ")[0]
-		nml.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		bv.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		bv.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		bv.add_theme_constant_override("separation", 1)
+		var nml := UiTheme.make_label(str(u_spec["name"]).split(" ")[0], UiTheme.font_semibold, 14, Color("#F3EBD6"))
 		nml.clip_text = true
-		nml.add_theme_font_override("font", UiTheme.font_semibold)
-		nml.add_theme_font_size_override("font_size", 11)
-		var lvll := Label.new()
-		lvll.text = "0/%d" % int(u_spec["max_lvl"])
-		lvll.add_theme_font_override("font", UiTheme.font_mono)
-		lvll.add_theme_font_size_override("font_size", 10)
-		lvll.add_theme_color_override("font_color", UiTheme.TEXT_SECONDARY)
-		top_r.add_child(nml)
-		top_r.add_child(lvll)
-		bv.add_child(top_r)
-
-		var mid_r := HBoxContainer.new()
-		mid_r.add_theme_constant_override("separation", 4)
-		var dsc := Label.new()
-		dsc.text = str(short_hints.get(uid, u_spec["desc"]))
-		dsc.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		dsc.clip_text = true
-		dsc.add_theme_font_size_override("font_size", 9)
-		dsc.add_theme_color_override("font_color", UiTheme.TEXT_SECONDARY)
-		mid_r.add_child(dsc)
-		mid_r.add_child(UiTheme.make_icon_rect("ico_essence", Vector2(12, 12)))
-		var cstl := Label.new()
-		cstl.text = "%d" % int(u_spec["base_cost"])
-		cstl.add_theme_font_override("font", UiTheme.font_mono)
-		cstl.add_theme_font_size_override("font_size", 11)
-		cstl.add_theme_color_override("font_color", UiTheme.CYAN_BRIGHT)
-		mid_r.add_child(cstl)
-		bv.add_child(mid_r)
-
+		bv.add_child(nml)
+		var cost_r := HBoxContainer.new()
+		cost_r.add_theme_constant_override("separation", 3)
+		cost_r.add_child(UiTheme.make_icon_rect("ico_essence", Vector2(12, 12)))
+		var cstl := UiTheme.make_label("%d" % int(u_spec["base_cost"]), UiTheme.font_semibold, 13, UiTheme.CYAN_BRIGHT)
+		cost_r.add_child(cstl)
+		var lvll := UiTheme.make_label("0/%d" % int(u_spec["max_lvl"]), UiTheme.font_semibold, 11, UiTheme.TEXT_SECONDARY)
+		lvll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		lvll.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+		cost_r.add_child(lvll)
+		bv.add_child(cost_r)
 		var pbar := ProgressBar.new()
 		pbar.show_percentage = false
 		pbar.custom_minimum_size = Vector2(0, 4)
 		UiTheme.set_progress_fill(pbar, UiTheme.CYAN)
 		bv.add_child(pbar)
-
-		UiTheme.attach_card_content(btn, bv, 8, 6)
+		bh.add_child(bv)
+		UiTheme.attach_card_content(btn, bh, 7, 6)
 		btn.pressed.connect(func():
 			if sim != null:
 				sim.enqueue_command({"type": "buy_upgrade", "player_id": sim.human_slot, "upgrade": uid})
@@ -1891,7 +1822,7 @@ func _build_hud_forge_dock() -> void:
 					sound.play_ui_click()
 		)
 		ugrid.add_child(btn)
-		_upg_cards[uid] = {"btn": btn, "lvl_lbl": lvll, "cost_lbl": cstl, "bar": pbar}
+		_upg_cards[uid] = {"btn": btn, "lvl_lbl": lvll, "cost_lbl": cstl, "bar": pbar, "icon": ic}
 	uv.add_child(ugrid)
 	_hud_root.add_child(forge)
 

@@ -5,6 +5,7 @@ extends Node3D
 var _custom_scenes: Dictionary = {}
 var _unit_nodes: Dictionary = {} # id -> {root, body, sel_ring, core_crystal, owner_mat}
 var _barricade_nodes: Dictionary = {} # id -> {root, body, pos, radius, smoke_cd, fire_cd}
+var _barricade_aabb_cache: Dictionary = {} # model_key -> {size: Vector3, min_y: float}
 var _proj_nodes: Dictionary = {} # id -> MeshInstance3D
 var _vfx_rings: Array[Dictionary] = []
 var _vfx_beams: Array[Dictionary] = []
@@ -38,6 +39,7 @@ var _proj_orb_mesh: PrismMesh
 var _shard_mesh: BoxMesh
 var _beam_mesh: BoxMesh
 var _ring_mesh: TorusMesh
+var _vfx_ring_mesh: TorusMesh
 var _base_ring_mesh: TorusMesh
 var _slash_mesh: ArrayMesh
 var _puff_mesh: SphereMesh
@@ -260,6 +262,12 @@ func _init_shared_resources() -> void:
 	_ring_mesh.rings = 24
 	_ring_mesh.ring_segments = 8
 
+	_vfx_ring_mesh = TorusMesh.new()
+	_vfx_ring_mesh.inner_radius = 0.972
+	_vfx_ring_mesh.outer_radius = 1.00
+	_vfx_ring_mesh.rings = 32
+	_vfx_ring_mesh.ring_segments = 6
+
 	_base_ring_mesh = TorusMesh.new()
 	_base_ring_mesh.inner_radius = 0.93
 	_base_ring_mesh.outer_radius = 0.99
@@ -327,9 +335,32 @@ func _create_barricade_node(b: GolemSim.BarricadeData) -> Dictionary:
 
 	var scn: PackedScene = _custom_scenes.get(b.model_key, null)
 	if scn != null:
+		if not _barricade_aabb_cache.has(b.model_key):
+			var probe := scn.instantiate() as Node3D
+			var mn := Vector3(1e9, 1e9, 1e9)
+			var mx := Vector3(-1e9, -1e9, -1e9)
+			var found := false
+			if probe != null:
+				for ch in probe.find_children("*", "MeshInstance3D", true, false):
+					var mi := ch as MeshInstance3D
+					if mi != null and mi.mesh != null:
+						var ab := mi.mesh.get_aabb()
+						mn = mn.min(ab.position)
+						mx = mx.max(ab.position + ab.size)
+						found = true
+				probe.free()
+			_barricade_aabb_cache[b.model_key] = {"size": (mx - mn) if found else Vector3(2.0, 2.0, 2.0), "min_y": mn.y if found else 0.0}
+		var binfo: Dictionary = _barricade_aabb_cache[b.model_key]
+		var bsz: Vector3 = binfo["size"]
+		var bmin_y: float = float(binfo["min_y"])
+		var xz_span := maxf(0.4, maxf(bsz.x, bsz.z))
+		var bsc := clampf((b.radius * 2.05) / xz_span, 0.8, 8.5)
 		var inst := scn.instantiate() as Node3D
 		if inst != null:
-			inst.scale = Vector3(1.38, 1.05, 1.20)
+			inst.scale = Vector3(bsc, bsc * 0.92, bsc)
+			inst.position.y = -bmin_y * (bsc * 0.92) - 0.12
+			if bsz.z > bsz.x * 1.08:
+				inst.rotation.y = PI * 0.5
 			body.add_child(inst)
 	else:
 		var brng := RandomNumberGenerator.new()
@@ -630,18 +661,18 @@ func _spawn_ring(pos: Vector2, col: Color, start_r: float, end_r: float, dur: fl
 	if _vfx_rings.size() > 48:
 		return
 	var mat := StandardMaterial3D.new()
-	mat.albedo_color = Color(col.r, col.g, col.b, 0.65)
+	mat.albedo_color = Color(col.r, col.g, col.b, 0.40)
 	mat.emission_enabled = true
 	mat.emission = col
-	mat.emission_energy_multiplier = 1.45
+	mat.emission_energy_multiplier = 0.92
 	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 
 	var m := MeshInstance3D.new()
-	m.mesh = _ring_mesh
+	m.mesh = _vfx_ring_mesh if _vfx_ring_mesh != null else _ring_mesh
 	m.material_override = mat
 	m.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	m.position = Vector3(pos.x, ArenaMap.get_terrain_height(pos, _cur_map_id) + 0.14, pos.y)
-	m.scale = Vector3(start_r, 0.25, start_r)
+	m.scale = Vector3(start_r, 0.18, start_r)
 	add_child(m)
 
 	_vfx_rings.append({

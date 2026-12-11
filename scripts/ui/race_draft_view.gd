@@ -52,9 +52,7 @@ func _build_shell() -> void:
 	margin.add_theme_constant_override("margin_bottom", 20)
 	add_child(margin)
 
-	var frame := PanelContainer.new()
-	frame.clip_contents = true
-	UiTheme.apply_panel(frame, UiTheme.GOLD, 12, 18, 2, UiTheme.BG_PANEL)
+	var frame := UiTheme.make_ornate_panel("md", true, 34)
 	margin.add_child(frame)
 
 	_root_v = VBoxContainer.new()
@@ -68,9 +66,9 @@ func _build_shell() -> void:
 	title_v.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	title_v.add_theme_constant_override("separation", 2)
 	var title_l := Label.new()
-	title_l.text = "PANTHEON RACE DRAFT  •  SEQUENTIAL UNIQUE LOCK-IN"
+	title_l.text = "8-PLAYER SNAKE SPECIES DRAFT"
 	title_l.add_theme_font_override("font", UiTheme.font_hero)
-	title_l.add_theme_font_size_override("font_size", 22)
+	title_l.add_theme_font_size_override("font_size", 28)
 	title_l.add_theme_color_override("font_color", UiTheme.GOLD_BRIGHT)
 	_status_lbl = Label.new()
 	_status_lbl.text = "Randomized 1→8 Pick Order • Watch opponents & counter-pick"
@@ -126,10 +124,8 @@ func _build_shell() -> void:
 	_race_grid.add_theme_constant_override("v_separation", 10)
 	left_scroll.add_child(_race_grid)
 
-	_detail_panel = PanelContainer.new()
-	_detail_panel.custom_minimum_size = Vector2(432, 0)
-	_detail_panel.clip_contents = true
-	UiTheme.apply_panel(_detail_panel, UiTheme.CYAN_DIM, 10, 14, 2, UiTheme.BG_RECESSED)
+	_detail_panel = UiTheme.make_ornate_panel("sm", false, 22)
+	_detail_panel.custom_minimum_size = Vector2(440, 0)
 	body.add_child(_detail_panel)
 
 func open_solo_draft(base_cfg: Dictionary, p_profile: PlayerProfile, p_sound: SoundManager) -> void:
@@ -382,9 +378,32 @@ func _rebuild_order_timeline() -> void:
 		var card := PanelContainer.new()
 		card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		var rim_col := UiTheme.GOLD_BRIGHT if is_cur else (UiTheme.CYAN if is_me else (pcol if picked_r != "" else UiTheme.BORDER_SUBTLE))
-		UiTheme.apply_panel(card, rim_col, 8, 7, 2 if is_cur else 1, UiTheme.BG_ELEVATED if is_cur else UiTheme.BG_RECESSED)
+		var csb := StyleBoxFlat.new()
+		csb.bg_color = Color(0.08, 0.14, 0.24, 0.96) if is_cur else Color(0.025, 0.038, 0.075, 0.92)
+		csb.border_color = rim_col
+		csb.set_border_width_all(2 if (is_cur or is_me) else 1)
+		csb.set_corner_radius_all(5)
+		csb.content_margin_left = 8
+		csb.content_margin_right = 8
+		csb.content_margin_top = 6
+		csb.content_margin_bottom = 6
+		if is_cur:
+			csb.shadow_color = Color(UiTheme.CYAN.r, UiTheme.CYAN.g, UiTheme.CYAN.b, 0.45)
+			csb.shadow_size = 8
+		card.add_theme_stylebox_override("panel", csb)
 
+		var ch := HBoxContainer.new()
+		ch.add_theme_constant_override("separation", 6)
+		if picked_r != "":
+			var pcrest := TextureRect.new()
+			pcrest.texture = UiTheme.get_race_crest(picked_r)
+			pcrest.custom_minimum_size = Vector2(26, 26)
+			pcrest.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+			pcrest.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+			pcrest.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+			ch.add_child(pcrest)
 		var cv := VBoxContainer.new()
+		cv.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		cv.add_theme_constant_override("separation", 2)
 		var top := HBoxContainer.new()
 		top.add_theme_constant_override("separation", 4)
@@ -397,7 +416,7 @@ func _rebuild_order_timeline() -> void:
 		nl.clip_text = true
 		nl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		nl.add_theme_font_override("font", UiTheme.font_semibold)
-		nl.add_theme_font_size_override("font_size", 10)
+		nl.add_theme_font_size_override("font_size", 11)
 		nl.add_theme_color_override("font_color", UiTheme.GOLD_BRIGHT if is_me else UiTheme.TEXT_PRIMARY)
 		top.add_child(nl)
 		cv.add_child(top)
@@ -413,14 +432,16 @@ func _rebuild_order_timeline() -> void:
 			pick_l.text = "WAITING"
 			pick_l.add_theme_color_override("font_color", UiTheme.TEXT_MUTED)
 		pick_l.add_theme_font_override("font", UiTheme.font_display)
-		pick_l.add_theme_font_size_override("font_size", 10)
+		pick_l.add_theme_font_size_override("font_size", 11)
 		cv.add_child(pick_l)
-		card.add_child(cv)
+		ch.add_child(cv)
+		card.add_child(ch)
 		_order_row.add_child(card)
 
 func _rebuild_race_grid() -> void:
 	for c in _race_grid.get_children():
 		c.queue_free()
+	_race_grid.columns = 5
 	var my_turn := _is_my_turn()
 	for r_spec in RaceRegistry.RACES:
 		var rid := str(r_spec["id"])
@@ -437,42 +458,64 @@ func _rebuild_race_grid() -> void:
 
 		var btn := Button.new()
 		btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		btn.custom_minimum_size = Vector2(0, 74)
-		btn.disabled = is_taken
-		var variant := "card_active" if (selected and not is_taken) else "card"
-		UiTheme.apply_button(btn, variant, rac if unlocked else UiTheme.TEXT_MUTED)
+		btn.custom_minimum_size = Vector2(150, 272)
+		btn.tooltip_text = "%s — %s" % [str(r_spec["name"]), str(r_spec["archetype"])]
+		for st in ["normal", "hover", "pressed", "disabled", "focus"]:
+			btn.add_theme_stylebox_override(st, StyleBoxEmpty.new())
+		var card := UiTheme.make_art_frame(UiTheme.get_card_art(rid, "deity"), Vector2(150, 272), selected and not is_taken, UiTheme.CYAN_BRIGHT, "sm")
+		card.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+		if is_taken or not unlocked:
+			(card.get_node("Art") as TextureRect).modulate = Color(0.38, 0.38, 0.44)
+		card.add_child(UiTheme.make_caption_shade(0.36))
 
-		var row := HBoxContainer.new()
-		row.add_theme_constant_override("separation", 8)
-		var dtex := UiTheme.get_unit_portrait(rid, "deity")
-		row.add_child(UiTheme.make_portrait_frame(dtex, Vector2(54, 54), rac if (unlocked and not is_taken) else UiTheme.TEXT_MUTED, 7))
+		var crest := TextureRect.new()
+		crest.texture = UiTheme.get_race_crest(rid)
+		crest.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		crest.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+		crest.anchor_left = 0.5
+		crest.anchor_right = 0.5
+		crest.anchor_top = 1.0
+		crest.anchor_bottom = 1.0
+		crest.offset_left = -22
+		crest.offset_right = 22
+		crest.offset_top = -88
+		crest.offset_bottom = -44
+		crest.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		card.add_child(crest)
 
-		var info := VBoxContainer.new()
-		info.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		info.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-		info.add_theme_constant_override("separation", 2)
+		var nm := UiTheme.make_label(str(r_spec["short"]).to_upper(), UiTheme.font_hero, 16, UiTheme.TEXT_MUTED if is_taken else Color("#FFF1CC"), 3)
+		nm.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		nm.anchor_left = 0.0
+		nm.anchor_right = 1.0
+		nm.anchor_top = 1.0
+		nm.anchor_bottom = 1.0
+		nm.offset_top = -42
+		nm.offset_bottom = -16
+		card.add_child(nm)
 
-		var nm := Label.new()
-		nm.text = str(r_spec["name"]).to_upper()
-		nm.clip_text = true
-		nm.add_theme_font_override("font", UiTheme.font_display)
-		nm.add_theme_font_size_override("font_size", 11)
-		nm.add_theme_color_override("font_color", UiTheme.TEXT_MUTED if is_taken else (rac.lightened(0.28) if selected else UiTheme.TEXT_PRIMARY))
-		info.add_child(nm)
-
-		var sub := Label.new()
-		sub.text = "%s  •  Deity: %s" % [str(r_spec["archetype"]), str(r_spec["deity_name"]).split(",")[0]]
-		sub.clip_text = true
-		sub.add_theme_font_size_override("font_size", 10)
-		sub.add_theme_color_override("font_color", UiTheme.TEXT_SECONDARY)
-		info.add_child(sub)
-
-		var badge_row := HBoxContainer.new()
-		badge_row.add_theme_constant_override("separation", 4)
+		var badge: Control = null
 		if is_taken:
-			badge_row.add_child(UiTheme.make_tag("PICKED • %s" % taken_by.left(12).to_upper(), UiTheme.CRIMSON, Color(0.10, 0.02, 0.04, 0.94)))
+			# Bold centered crimson PICKED stamp across darkened card + player chip
+			var stamp := PanelContainer.new()
+			stamp.anchor_left = 0.08
+			stamp.anchor_right = 0.92
+			stamp.anchor_top = 0.36
+			stamp.anchor_bottom = 0.50
+			stamp.mouse_filter = Control.MOUSE_FILTER_IGNORE
+			var ssb := StyleBoxFlat.new()
+			ssb.bg_color = Color(0.45, 0.05, 0.10, 0.94)
+			ssb.border_color = Color("#FB7185")
+			ssb.set_border_width_all(2)
+			ssb.set_corner_radius_all(4)
+			stamp.add_theme_stylebox_override("panel", ssb)
+			var sl := UiTheme.make_label("PICKED", UiTheme.font_hero, 15, Color("#FFE4E6"), 2)
+			sl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+			sl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+			stamp.add_child(sl)
+			card.add_child(stamp)
+			badge = UiTheme.make_tag(taken_by.split(" ")[0].to_upper(), Color("#FFE4E6"), Color(0.42, 0.06, 0.12, 0.92))
 		elif not unlocked:
-			badge_row.add_child(UiTheme.make_tag("LOCKED IN CODEX • %d VP" % int(r_spec["cost_vp"]), UiTheme.AMBER, Color(0.05, 0.04, 0.02, 0.9)))
+			badge = UiTheme.make_tag("LOCKED • %d VP" % int(r_spec["cost_vp"]), UiTheme.AMBER, Color(0.06, 0.04, 0.02, 0.92))
 		else:
 			var strong_hits := 0
 			var weak_hits := 0
@@ -483,15 +526,17 @@ func _rebuild_race_grid() -> void:
 					strong_hits += 1
 				if w_arr.has(tk):
 					weak_hits += 1
-			if strong_hits > 0:
-				badge_row.add_child(UiTheme.make_tag("▲ COUNTERS %d" % strong_hits, UiTheme.EMERALD, Color(0.02, 0.08, 0.05, 0.92)))
-			if weak_hits > 0:
-				badge_row.add_child(UiTheme.make_tag("▼ RISK VS %d" % weak_hits, UiTheme.CRIMSON, Color(0.10, 0.02, 0.04, 0.92)))
-			if strong_hits == 0 and weak_hits == 0:
-				badge_row.add_child(UiTheme.make_tag("READY TO LOCK" if my_turn else "AVAILABLE", rac, Color(0.03, 0.05, 0.09, 0.9)))
-		info.add_child(badge_row)
-		row.add_child(info)
-		UiTheme.attach_card_content(btn, row, 8, 6)
+			if strong_hits > 0 and strong_hits >= weak_hits:
+				badge = UiTheme.make_tag("▲ COUNTERS %d" % strong_hits, UiTheme.EMERALD, Color(0.02, 0.08, 0.05, 0.92))
+			elif weak_hits > 0:
+				badge = UiTheme.make_tag("▼ RISK %d" % weak_hits, Color("#FDA4AF"), Color(0.12, 0.02, 0.05, 0.92))
+		if badge != null:
+			badge.position = Vector2(12, 12)
+			card.add_child(badge)
+
+		btn.add_child(card)
+		UiTheme.ignore_mouse_recursive(btn, true)
+		UiTheme.bind_hover_juice(btn, sound, 1.03)
 		btn.pressed.connect(func():
 			_hover_race = rid
 			if sound != null:
@@ -511,101 +556,69 @@ func _rebuild_detail_inspector() -> void:
 	var can_lock := _is_my_turn() and unlocked and not is_taken
 
 	var v := VBoxContainer.new()
-	v.add_theme_constant_override("separation", 8)
+	v.add_theme_constant_override("separation", 10)
 	_detail_panel.add_child(v)
 
-	var hero_h := HBoxContainer.new()
-	hero_h.add_theme_constant_override("separation", 10)
-	hero_h.add_child(UiTheme.make_portrait_frame(UiTheme.get_unit_portrait(_hover_race, "deity"), Vector2(76, 76), rac, 10, true))
-	var hv := VBoxContainer.new()
-	hv.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	hv.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	var rn := Label.new()
-	rn.text = str(r["name"]).to_upper()
-	rn.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	rn.add_theme_font_override("font", UiTheme.font_display)
-	rn.add_theme_font_size_override("font_size", 15)
-	rn.add_theme_color_override("font_color", rac.lightened(0.25))
-	var dn := Label.new()
-	dn.text = "Deity: %s\nWorld: %s" % [str(r["deity_name"]), str(r["homeworld"])]
-	dn.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	dn.add_theme_font_size_override("font_size", 11)
-	dn.add_theme_color_override("font_color", UiTheme.TEXT_SECONDARY)
-	hv.add_child(rn)
-	hv.add_child(dn)
-	hero_h.add_child(hv)
-	v.add_child(hero_h)
+	var rn := UiTheme.make_label(str(r["deity_name"]).split(",")[0].to_upper(), UiTheme.font_hero, 30, UiTheme.GOLD_BRIGHT_DYN, 3)
+	rn.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	rn.material = UiTheme.make_gold_title_material()
+	v.add_child(rn)
+	var sub := UiTheme.make_label(str(r["name"]).to_upper(), UiTheme.font_display, 14, rac.lightened(0.35))
+	sub.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	v.add_child(sub)
 
-	var dp_box := PanelContainer.new()
-	UiTheme.apply_panel(dp_box, UiTheme.GOLD_DIM, 8, 8, 0, UiTheme.BG_PANEL)
-	var dp_l := Label.new()
-	dp_l.text = "DEITY PASSIVE — %s\n%s" % [str(r["deity_passive_name"]).to_upper(), str(r["deity_passive_desc"])]
-	dp_l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	dp_l.add_theme_font_size_override("font_size", 11)
-	dp_l.add_theme_color_override("font_color", UiTheme.GOLD_BRIGHT)
-	dp_box.add_child(dp_l)
-	v.add_child(dp_box)
+	var banner_tex: Texture2D = UiTheme.get_race_splash(_hover_race) if bool(r.get("starter", false)) else UiTheme.get_bust_texture(UiTheme.get_card_art(_hover_race, "deity"), 1.9)
+	var banner := UiTheme.make_art_frame(banner_tex, Vector2(0, 200), false, rac, "sm")
+	(banner.get_node("Art") as TextureRect).stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
+	v.add_child(banner)
 
-	var tr_box := PanelContainer.new()
-	UiTheme.apply_panel(tr_box, rac, 8, 8, 0, UiTheme.BG_PANEL)
-	var tr_l := Label.new()
-	tr_l.text = "ARMY TRAIT — %s\n%s" % [str(r["trait_name"]).to_upper(), str(r["trait_desc"])]
-	tr_l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	tr_l.add_theme_font_size_override("font_size", 11)
-	tr_l.add_theme_color_override("font_color", UiTheme.TEXT_PRIMARY)
-	tr_box.add_child(tr_l)
-	v.add_child(tr_box)
+	for tp in [
+		["DEITY PASSIVE", str(r["deity_passive_name"]), str(r["deity_passive_desc"]), "ab_deity_aegis"],
+		["ARMY TRAIT", str(r["trait_name"]), str(r["trait_desc"]), "ab_deity_strike"],
+	]:
+		var row := HBoxContainer.new()
+		row.add_theme_constant_override("separation", 10)
+		var ic := UiTheme.make_art_frame(UiTheme.get_painted_icon(str(tp[3])), Vector2(44, 44), false, rac, "xs")
+		ic.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
+		row.add_child(ic)
+		var tv := VBoxContainer.new()
+		tv.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		tv.add_theme_constant_override("separation", 1)
+		tv.add_child(UiTheme.make_label("%s — %s" % [str(tp[0]), str(tp[1]).to_upper()], UiTheme.font_display, 12, Color("#FFE9B0")))
+		var d := UiTheme.make_label(str(tp[2]), UiTheme.font_body, 12, Color("#B8C2D4"))
+		d.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		tv.add_child(d)
+		row.add_child(tv)
+		v.add_child(row)
 
-	var c_lbl := Label.new()
-	c_lbl.text = "MATCHUP INTEL: %s" % str(r["counter_summary"])
+	var c_lbl := UiTheme.make_label("Matchup: %s" % str(r["counter_summary"]), UiTheme.font_semibold, 12, UiTheme.EMERALD.lightened(0.15))
 	c_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	c_lbl.add_theme_font_size_override("font_size", 11)
-	c_lbl.add_theme_color_override("font_color", UiTheme.EMERALD)
 	v.add_child(c_lbl)
 
-	var u_hdr := Label.new()
-	u_hdr.text = "RACIAL UNIT LINEUP  •  HOTKEYS [Z] [X] [C] [V]"
-	u_hdr.add_theme_font_override("font", UiTheme.font_semibold)
-	u_hdr.add_theme_font_size_override("font_size", 11)
-	u_hdr.add_theme_color_override("font_color", UiTheme.TEXT_SECONDARY)
+	var u_hdr := UiTheme.make_label("UNIT ROSTER", UiTheme.font_display, 13, UiTheme.GOLD_BRIGHT)
+	u_hdr.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	v.add_child(u_hdr)
-
-	var ugrid := GridContainer.new()
-	ugrid.columns = 2
-	ugrid.add_theme_constant_override("h_separation", 6)
-	ugrid.add_theme_constant_override("v_separation", 6)
+	var urow := HBoxContainer.new()
+	urow.add_theme_constant_override("separation", 8)
 	for us in r["units"]:
-		var ucard := PanelContainer.new()
-		ucard.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		UiTheme.apply_panel(ucard, UiTheme.BORDER_SUBTLE, 6, 6, 0, UiTheme.BG_PANEL)
-		var uh := HBoxContainer.new()
-		uh.add_theme_constant_override("separation", 7)
-		uh.add_child(UiTheme.make_portrait_frame(UiTheme.get_unit_portrait(_hover_race, str(us["slot"])), Vector2(36, 36), rac, 5))
 		var uv := VBoxContainer.new()
 		uv.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		uv.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-		var ul := Label.new()
-		ul.text = "[%s] %s" % [str(us["hotkey"]), str(us["short"])]
+		uv.add_theme_constant_override("separation", 2)
+		var art := UiTheme.make_art_frame(UiTheme.get_card_art(_hover_race, str(us["slot"])), Vector2(0, 92), false, rac, "xs")
+		uv.add_child(art)
+		var ul := UiTheme.make_label("[%s] %s" % [str(us["hotkey"]), str(us["short"])], UiTheme.font_semibold, 12, Color("#E8EDF5"))
+		ul.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		ul.clip_text = true
-		ul.add_theme_font_override("font", UiTheme.font_semibold)
-		ul.add_theme_font_size_override("font_size", 11)
-		var ur := Label.new()
-		ur.text = str(us["role"]).capitalize()
-		ur.add_theme_font_size_override("font_size", 9)
-		ur.add_theme_color_override("font_color", UiTheme.TEXT_SECONDARY)
 		uv.add_child(ul)
-		uv.add_child(ur)
-		uh.add_child(uv)
-		ucard.add_child(uh)
-		ugrid.add_child(ucard)
-	v.add_child(ugrid)
+		urow.add_child(uv)
+	v.add_child(urow)
 
 	var sp := Control.new()
 	sp.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	v.add_child(sp)
 
 	_lock_btn = Button.new()
-	_lock_btn.custom_minimum_size = Vector2(0, 50)
+	_lock_btn.custom_minimum_size = Vector2(0, 56)
 	_lock_btn.disabled = not can_lock
 	if is_taken:
 		_lock_btn.text = "ALREADY TAKEN"
@@ -615,6 +628,8 @@ func _rebuild_detail_inspector() -> void:
 		_lock_btn.text = "LOCK IN %s" % str(r["short"]).to_upper()
 	else:
 		_lock_btn.text = "WAIT FOR YOUR TURN..."
-	UiTheme.apply_button(_lock_btn, "gold" if can_lock else "pill", UiTheme.GOLD if can_lock else UiTheme.CYAN_DIM)
+	UiTheme.apply_button(_lock_btn, "cyan" if can_lock else "pill", UiTheme.CYAN if can_lock else UiTheme.CYAN_DIM)
+	_lock_btn.add_theme_font_override("font", UiTheme.font_hero)
+	_lock_btn.add_theme_font_size_override("font_size", 18)
 	_lock_btn.pressed.connect(func(): lock_in_race(_hover_race))
 	v.add_child(_lock_btn)
