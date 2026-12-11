@@ -833,6 +833,7 @@ func _launch_current_config() -> void:
 		"sudden_death_seconds": float(_sel_sd_id),
 		"prep_seconds": 10.0,
 		"draft_schedule": sched,
+		"manual_map_override": false,
 	}
 	_play_click()
 	start_match_requested.emit(cfg)

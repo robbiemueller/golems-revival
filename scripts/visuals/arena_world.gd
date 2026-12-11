@@ -3,6 +3,8 @@ extends Node3D
 
 var _center_ring: MeshInstance3D
 var _center_ring_mat: StandardMaterial3D
+var _center_seal_ring: MeshInstance3D
+var _center_seal_mat: StandardMaterial3D
 var _center_prog_ring: MeshInstance3D
 var _center_crystal: MeshInstance3D
 var _center_crystal_mat: StandardMaterial3D
@@ -10,6 +12,20 @@ var _center_outer_halo: MeshInstance3D
 var _citadel_light: OmniLight3D
 var _crystal_base_y: float = 6.2
 var _halo_base_y: float = 5.4
+var _victory_stage: Node3D
+var _victory_t: float = 0.0
+var _victory_lair: Node3D
+var _victory_lair_target_y: float = 0.0
+var _victory_lair_start_y: float = -10.0
+var _victory_lair_mats: Array[Dictionary] = []
+var _victory_deity: Node3D
+var _victory_deity_anim: AnimationPlayer
+var _victory_rings: Array[MeshInstance3D] = []
+var _victory_beams: Array[MeshInstance3D] = []
+var _victory_shockwave: MeshInstance3D
+var _victory_shock_mat: StandardMaterial3D
+var _victory_shock_done: bool = false
+var _victory_col: Color = Color("#facc15")
 var _floating_spires: Array[Dictionary] = []
 var _rally_beacon: Node3D
 var _rally_mat: StandardMaterial3D
@@ -39,6 +55,11 @@ func _terrain_height(pos2: Vector2) -> float:
 	return ArenaMap.get_terrain_height(pos2, _map_id)
 
 func build_arena(sim: GolemSim) -> void:
+	clear_victory_cinematic()
+	_center_seal_ring = null
+	_center_seal_mat = null
+	_stair_mat = null
+	_stair_cap_mat = null
 	for c in get_children():
 		c.queue_free()
 	_floating_spires.clear()
@@ -533,7 +554,8 @@ func _build_island_and_parapet(_sim: GolemSim) -> void:
 
 func _build_center_citadel() -> void:
 	var cy := 2.10
-	# Multi-tiered monumental Citadel dais sitting cleanly atop the +2.10m terrain terrace
+	# Open Flat Contested Rune Dais sitting cleanly atop the +2.10m terrain terrace
+	# (zero blocking central spire during play — reserved for the winner's Lair cinematic!)
 	var tier1 := CylinderMesh.new()
 	tier1.top_radius = ArenaMap.CENTER_RADIUS - 1.2
 	tier1.bottom_radius = ArenaMap.CENTER_RADIUS + 0.6
@@ -545,97 +567,56 @@ func _build_center_citadel() -> void:
 	d1.position = Vector3(0.0, cy + 0.16, 0.0)
 	add_child(d1)
 
-	var tier2 := CylinderMesh.new()
-	tier2.top_radius = 9.5
-	tier2.bottom_radius = 11.2
-	tier2.height = 1.05
-	tier2.radial_segments = 24
-	var d2 := MeshInstance3D.new()
-	d2.mesh = tier2
-	d2.material_override = _stone_dark_mat
-	d2.position = Vector3(0.0, cy + 0.92, 0.0)
-	add_child(d2)
+	# Flush carved bronze compass inlay & rune seal over the open flagstones (completely walkable, zero clipping)
+	var outer_inlay := TorusMesh.new()
+	outer_inlay.inner_radius = 8.28
+	outer_inlay.outer_radius = 8.68
+	outer_inlay.rings = 44
+	outer_inlay.ring_segments = 6
+	var oi_mi := MeshInstance3D.new()
+	oi_mi.mesh = outer_inlay
+	oi_mi.material_override = _bronze_mat
+	oi_mi.scale = Vector3(1.0, 0.07, 1.0)
+	oi_mi.position = Vector3(0.0, cy + 0.425, 0.0)
+	oi_mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(oi_mi)
 
-	# Bronze trim crown around inner altar
-	var altar_trim := TorusMesh.new()
-	altar_trim.inner_radius = 9.1
-	altar_trim.outer_radius = 9.8
-	altar_trim.rings = 32
-	altar_trim.ring_segments = 8
-	var at := MeshInstance3D.new()
-	at.mesh = altar_trim
-	at.material_override = _bronze_mat
-	at.scale = Vector3(1.0, 0.35, 1.0)
-	at.position = Vector3(0.0, cy + 1.46, 0.0)
-	add_child(at)
+	var tick_m := BoxMesh.new()
+	tick_m.size = Vector3(0.32, 0.035, 2.55)
+	for i in range(8):
+		var a := float(i) * (TAU / 8.0)
+		var tk := MeshInstance3D.new()
+		tk.mesh = tick_m
+		tk.material_override = _bronze_mat
+		tk.position = Vector3(cos(a) * 6.95, cy + 0.43, sin(a) * 6.95)
+		tk.rotation.y = atan2(cos(a), sin(a))
+		tk.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		add_child(tk)
 
-	var custom_cit_path := "res://assets/models/citadel_%s.glb" % _map_id
-	var has_custom_citadel := ResourceLoader.exists(custom_cit_path)
-	if has_custom_citadel:
-		var cscn := load(custom_cit_path)
-		if cscn is PackedScene:
-			var cinst := (cscn as PackedScene).instantiate() as Node3D
-			if cinst != null:
-				cinst.position = Vector3(0.0, cy + 1.40, 0.0)
-				cinst.scale = Vector3(1.65, 1.65, 1.65)
-				add_child(cinst)
-				_crystal_base_y = cy + 18.8
-				_halo_base_y = cy + 17.0
-	if not has_custom_citadel:
-		var prong_mesh := BoxMesh.new()
-		prong_mesh.size = Vector3(1.4, 8.2, 1.6)
-		var rib_cap := BoxMesh.new()
-		rib_cap.size = Vector3(0.8, 2.0, 3.2)
-		for i in range(8):
-			var a := float(i) * (TAU / 8.0) + PI * 0.125
-			var pnode := MeshInstance3D.new()
-			pnode.mesh = prong_mesh
-			pnode.material_override = _bronze_mat
-			pnode.position = Vector3(cos(a) * 7.2, cy + 5.2, sin(a) * 7.2)
-			pnode.rotation.y = -a + PI * 0.5
-			pnode.rotation.x = 0.30
-			add_child(pnode)
-			if i % 2 == 0:
-				var rcap := MeshInstance3D.new()
-				rcap.mesh = rib_cap
-				rcap.material_override = _gold_rune_mat
-				rcap.position = Vector3(cos(a) * 5.8, cy + 8.5, sin(a) * 5.8)
-				rcap.rotation.y = -a + PI * 0.5
-				add_child(rcap)
-		_crystal_base_y = cy + 9.2
-		_halo_base_y = cy + 8.0
+	# Flush inner rune seal ring that shifts cleanly to the controlling commander's color
+	var seal_m := TorusMesh.new()
+	seal_m.inner_radius = 5.30
+	seal_m.outer_radius = 5.62
+	seal_m.rings = 40
+	seal_m.ring_segments = 6
+	_center_seal_mat = StandardMaterial3D.new()
+	_center_seal_mat.albedo_color = Color("#9a7842")
+	_center_seal_mat.metallic = 0.62
+	_center_seal_mat.roughness = 0.36
+	_center_seal_mat.emission_enabled = true
+	_center_seal_mat.emission = Color("#facc15")
+	_center_seal_mat.emission_energy_multiplier = 0.12
+	_center_seal_ring = MeshInstance3D.new()
+	_center_seal_ring.mesh = seal_m
+	_center_seal_ring.material_override = _center_seal_mat
+	_center_seal_ring.scale = Vector3(1.0, 0.08, 1.0)
+	_center_seal_ring.position = Vector3(0.0, cy + 0.44, 0.0)
+	_center_seal_ring.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(_center_seal_ring)
 
-	# Refined Faceted Arcane Keystone Crystal crowning the Center Citadel
-	var cm := SphereMesh.new()
-	cm.radius = 1.05
-	cm.height = 2.45
-	cm.radial_segments = 4
-	cm.rings = 1
-	_center_crystal_mat = StandardMaterial3D.new()
-	_center_crystal_mat.albedo_color = Color("#fde047")
-	_center_crystal_mat.emission_enabled = true
-	_center_crystal_mat.emission = Color("#f59e0b")
-	_center_crystal_mat.emission_energy_multiplier = 0.85
-	_center_crystal_mat.roughness = 0.12
-	_center_crystal_mat.metallic = 0.35
-	_center_crystal = MeshInstance3D.new()
-	_center_crystal.mesh = cm
-	_center_crystal.material_override = _center_crystal_mat
-	_center_crystal.position = Vector3(0.0, _crystal_base_y, 0.0)
-	add_child(_center_crystal)
-
-	# Slim brushed-bronze astrolabe ring orbiting the Citadel crown (never blows out to white!)
-	var halo_m := TorusMesh.new()
-	halo_m.inner_radius = 6.32
-	halo_m.outer_radius = 6.54
-	halo_m.rings = 40
-	halo_m.ring_segments = 8
-	_center_outer_halo = MeshInstance3D.new()
-	_center_outer_halo.mesh = halo_m
-	_center_outer_halo.material_override = _bronze_mat
-	_center_outer_halo.scale = Vector3(1.0, 0.25, 1.0)
-	_center_outer_halo.position = Vector3(0.0, _halo_base_y, 0.0)
-	add_child(_center_outer_halo)
+	_center_crystal = null
+	_center_crystal_mat = null
+	_center_outer_halo = null
 
 	# Dynamic Center Citadel Capture Ring (subtle brushed bronze curb while neutral; soft trim glow when captured)
 	var cring_mesh := TorusMesh.new()
@@ -1868,18 +1849,39 @@ func update_visuals(sim: GolemSim, dt: float) -> void:
 
 	# Animate Center Citadel crystal, arcane halo, and ownership glow
 	var ccol := Color("#facc15")
-	if sim.center_owner_id >= 0:
+	if _victory_stage != null:
+		ccol = _victory_col
+		_center_ring_mat.albedo_color = ccol.darkened(0.12)
+		_center_ring_mat.emission = ccol
+		_center_ring_mat.emission_energy_multiplier = 0.85 + sin(_clock * 3.0) * 0.20
+		if _center_seal_mat != null:
+			_center_seal_mat.albedo_color = ccol.lightened(0.15)
+			_center_seal_mat.emission = ccol
+			_center_seal_mat.emission_energy_multiplier = 1.05 + sin(_clock * 2.8) * 0.24
+	elif sim.center_owner_id >= 0:
 		ccol = sim.players[sim.center_owner_id].color
 		_center_ring_mat.albedo_color = ccol.darkened(0.18)
 		_center_ring_mat.emission = ccol
 		_center_ring_mat.emission_energy_multiplier = 0.68 + sin(_clock * 3.0) * 0.18
+		if _center_seal_mat != null:
+			_center_seal_mat.albedo_color = ccol.lightened(0.12)
+			_center_seal_mat.emission = ccol
+			_center_seal_mat.emission_energy_multiplier = 0.85 + sin(_clock * 2.8) * 0.22
 	elif sim.center_capture_progress > 0.02:
 		_center_ring_mat.albedo_color = ccol
 		_center_ring_mat.emission = ccol
 		_center_ring_mat.emission_energy_multiplier = 0.55 + sin(_clock * 3.5) * 0.20
+		if _center_seal_mat != null:
+			_center_seal_mat.albedo_color = ccol
+			_center_seal_mat.emission = ccol
+			_center_seal_mat.emission_energy_multiplier = 0.45 + sin(_clock * 3.5) * 0.20
 	else:
 		_center_ring_mat.albedo_color = Color("#8f6f3b")
 		_center_ring_mat.emission_energy_multiplier = 0.0
+		if _center_seal_mat != null:
+			_center_seal_mat.albedo_color = Color("#9a7842")
+			_center_seal_mat.emission = Color("#facc15")
+			_center_seal_mat.emission_energy_multiplier = 0.12
 
 	if _center_crystal != null:
 		_center_crystal.rotation.y = _clock * 0.75
@@ -1971,6 +1973,250 @@ func update_visuals(sim: GolemSim, dt: float) -> void:
 
 	# Human rally beacon
 	var human := sim.players[sim.human_slot]
-	_rally_beacon.visible = human.alive
+	_rally_beacon.visible = human.alive and _victory_stage == null
 	_rally_beacon.position = Vector3(human.rally_pos.x, _terrain_height(human.rally_pos), human.rally_pos.y)
 	_rally_beacon.rotation.y = _clock * 1.4
+
+func clear_victory_cinematic() -> void:
+	if _victory_stage != null and is_instance_valid(_victory_stage):
+		_victory_stage.queue_free()
+	_victory_stage = null
+	_victory_lair = null
+	_victory_lair_mats.clear()
+	_victory_deity = null
+	_victory_deity_anim = null
+	_victory_rings.clear()
+	_victory_beams.clear()
+	_victory_shockwave = null
+	_victory_shock_mat = null
+	_victory_t = 0.0
+	_victory_shock_done = false
+
+func start_victory_cinematic(winner_race_id: String, winner_color: Color) -> void:
+	clear_victory_cinematic()
+	_victory_col = winner_color
+	_victory_t = 0.0
+	_victory_shock_done = false
+	var cy := 2.52
+	_victory_stage = Node3D.new()
+	_victory_stage.position = Vector3(0.0, cy, 0.0)
+	add_child(_victory_stage)
+
+	# Immediately unify the center Rune Dais & perimeter glow with the winning faction's color
+	if _center_seal_mat != null:
+		_center_seal_mat.albedo_color = winner_color.lightened(0.15)
+		_center_seal_mat.emission = winner_color
+		_center_seal_mat.emission_energy_multiplier = 1.05
+	if _center_ring_mat != null:
+		_center_ring_mat.albedo_color = winner_color.darkened(0.12)
+		_center_ring_mat.emission = winner_color
+		_center_ring_mat.emission_energy_multiplier = 0.85
+
+	var lair_pos_xz := Vector2(2.8, -2.2)
+
+	# 1. Winning Race's Lair / Stronghold Core rising on the right-center dais in arcane warp beams
+	var core_spec := RaceRegistry.get_structure_spec(winner_race_id, "core")
+	var core_key := str(core_spec.get("model", "core"))
+	var core_path := "res://assets/models/%s.glb" % core_key
+	if not ResourceLoader.exists(core_path):
+		core_path = "res://assets/models/core.glb"
+	if ResourceLoader.exists(core_path):
+		var cscn := load(core_path) as PackedScene
+		if cscn != null:
+			var ab := _probe_prop_aabb(cscn)
+			var csz: Vector3 = ab["size"]
+			var cmin_y: float = float(ab["min_y"])
+			var span := maxf(0.5, maxf(csz.x, csz.z))
+			var sc := clampf(12.6 / span, 0.8, 14.0)
+			_victory_lair = cscn.instantiate() as Node3D
+			if _victory_lair != null:
+				_victory_lair.scale = Vector3(sc, sc, sc)
+				_victory_lair_target_y = -cmin_y * sc - 0.10
+				_victory_lair_start_y = _victory_lair_target_y - maxf(6.5, csz.y * sc * 0.92)
+				_victory_lair.position = Vector3(lair_pos_xz.x, _victory_lair_start_y, lair_pos_xz.y)
+				_victory_stage.add_child(_victory_lair)
+				for ch in _victory_lair.find_children("*", "MeshInstance3D", true, false):
+					var mi := ch as MeshInstance3D
+					if mi == null or mi.mesh == null:
+						continue
+					for s in range(mi.mesh.get_surface_count()):
+						var orig := mi.get_active_material(s)
+						var dup: StandardMaterial3D = (orig.duplicate() as StandardMaterial3D) if (orig is StandardMaterial3D) else StandardMaterial3D.new()
+						var base_em := dup.emission_energy_multiplier if dup.emission_enabled else 0.0
+						var base_em_col := dup.emission if dup.emission_enabled else Color.BLACK
+						var had_em := dup.emission_enabled
+						dup.emission_enabled = true
+						dup.emission = winner_color.lightened(0.25)
+						dup.emission_energy_multiplier = 2.4
+						mi.set_surface_override_material(s, dup)
+						_victory_lair_mats.append({
+							"mat": dup, "had_em": had_em, "base_em": base_em, "base_em_col": base_em_col
+						})
+
+	# 2. 3 Sleek Arcane Construction Rings & 6 Translucent Warp Pillars around the building Lair
+	var ring_mat := StandardMaterial3D.new()
+	ring_mat.albedo_color = Color(winner_color.r, winner_color.g, winner_color.b, 0.62)
+	ring_mat.emission_enabled = true
+	ring_mat.emission = winner_color.lightened(0.25)
+	ring_mat.emission_energy_multiplier = 1.9
+	ring_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	for r_idx in range(3):
+		var rm := TorusMesh.new()
+		rm.inner_radius = 6.95 - float(r_idx) * 0.72
+		rm.outer_radius = 7.15 - float(r_idx) * 0.72
+		rm.rings = 44
+		rm.ring_segments = 6
+		var rmi := MeshInstance3D.new()
+		rmi.mesh = rm
+		rmi.material_override = ring_mat
+		rmi.scale = Vector3(1.0, 0.22, 1.0)
+		rmi.position = Vector3(lair_pos_xz.x, 0.6 + float(r_idx) * 2.1, lair_pos_xz.y)
+		rmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		_victory_stage.add_child(rmi)
+		_victory_rings.append(rmi)
+
+	var beam_mat := StandardMaterial3D.new()
+	beam_mat.albedo_color = Color(winner_color.r, winner_color.g, winner_color.b, 0.24)
+	beam_mat.emission_enabled = true
+	beam_mat.emission = winner_color.lightened(0.28)
+	beam_mat.emission_energy_multiplier = 1.65
+	beam_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	var bm := CylinderMesh.new()
+	bm.top_radius = 0.08
+	bm.bottom_radius = 0.22
+	bm.height = 15.0
+	for b_idx in range(6):
+		var ba := float(b_idx) * (TAU / 6.0) + 0.26
+		var bmi := MeshInstance3D.new()
+		bmi.mesh = bm
+		bmi.material_override = beam_mat
+		bmi.position = Vector3(lair_pos_xz.x + cos(ba) * 7.2, 7.5, lair_pos_xz.y + sin(ba) * 7.2)
+		bmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		_victory_stage.add_child(bmi)
+		_victory_beams.append(bmi)
+
+	# Expanding Triumph Shockwave Ring
+	var swm := TorusMesh.new()
+	swm.inner_radius = 0.94
+	swm.outer_radius = 1.0
+	swm.rings = 44
+	swm.ring_segments = 6
+	_victory_shock_mat = StandardMaterial3D.new()
+	_victory_shock_mat.albedo_color = Color(winner_color.r, winner_color.g, winner_color.b, 0.78)
+	_victory_shock_mat.emission_enabled = true
+	_victory_shock_mat.emission = winner_color.lightened(0.35)
+	_victory_shock_mat.emission_energy_multiplier = 2.2
+	_victory_shock_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	_victory_shockwave = MeshInstance3D.new()
+	_victory_shockwave.mesh = swm
+	_victory_shockwave.material_override = _victory_shock_mat
+	_victory_shockwave.position = Vector3(lair_pos_xz.x, 0.22, lair_pos_xz.y)
+	_victory_shockwave.scale = Vector3(0.1, 0.15, 0.1)
+	_victory_shockwave.visible = false
+	_victory_shockwave.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_victory_stage.add_child(_victory_shockwave)
+
+	# 3. Winning Hero Golem Deity posed heroically in left-foreground facing the camera (-PI*0.5 aligns Tripo +X -> +Z!)
+	var r_spec := RaceRegistry.get_race(winner_race_id)
+	var dkey := str(r_spec.get("deity_model", "hero_golem"))
+	var emote_path := "res://assets/models/emote_%s.glb" % dkey
+	var hero_path := emote_path if ResourceLoader.exists(emote_path) else ("res://assets/models/%s.glb" % dkey)
+	if not ResourceLoader.exists(hero_path):
+		hero_path = "res://assets/models/hero_golem.glb"
+	if ResourceLoader.exists(hero_path):
+		var hscn := load(hero_path) as PackedScene
+		if hscn != null:
+			var hab := _probe_prop_aabb(hscn)
+			var hsz: Vector3 = hab["size"]
+			var hmin_y: float = float(hab["min_y"])
+			var hsc := clampf(6.4 / maxf(0.5, hsz.y), 0.6, 12.0)
+			_victory_deity = hscn.instantiate() as Node3D
+			if _victory_deity != null:
+				_victory_deity.scale = Vector3(hsc, hsc, hsc)
+				_victory_deity.position = Vector3(-4.2, -hmin_y * hsc, 4.4)
+				_victory_deity.rotation.y = -PI * 0.5 + 0.24
+				_victory_stage.add_child(_victory_deity)
+				for ch in _victory_deity.find_children("*", "AnimationPlayer", true, false):
+					_victory_deity_anim = ch as AnimationPlayer
+					break
+				if _victory_deity_anim != null:
+					var pick_clip := ""
+					var anims := _victory_deity_anim.get_animation_list()
+					for an in anims:
+						var low := str(an).to_lower()
+						if "victory" in low or "cheer" in low or "angry" in low or "cast" in low or "swagger" in low or "emote" in low:
+							pick_clip = str(an)
+							break
+					if pick_clip == "":
+						for an in anims:
+							if "slash" in str(an).to_lower() or "attack" in str(an).to_lower():
+								pick_clip = str(an)
+								break
+					if pick_clip == "" and not anims.is_empty():
+						pick_clip = str(anims[0])
+					if pick_clip != "":
+						var a_res := _victory_deity_anim.get_animation(pick_clip)
+						if a_res != null:
+							a_res.loop_mode = Animation.LOOP_LINEAR
+						_victory_deity_anim.play(pick_clip, 0.15, 0.95)
+
+	# 4. Heroic Golden Key Light on the Deity & Faction Rim Light on the Rising Stronghold
+	var spot_hero := OmniLight3D.new()
+	spot_hero.position = Vector3(-5.8, 9.2, 11.5)
+	spot_hero.light_color = Color("#fff3d1")
+	spot_hero.light_energy = 3.6
+	spot_hero.omni_range = 34.0
+	_victory_stage.add_child(spot_hero)
+
+	var spot_lair := OmniLight3D.new()
+	spot_lair.position = Vector3(3.4, 11.5, -1.8)
+	spot_lair.light_color = winner_color.lightened(0.28)
+	spot_lair.light_energy = 3.8
+	spot_lair.omni_range = 38.0
+	_victory_stage.add_child(spot_lair)
+
+func update_victory_cinematic(dt: float) -> void:
+	if _victory_stage == null:
+		return
+	_victory_t += dt
+	var build_p := clampf(_victory_t / 3.0, 0.0, 1.0)
+	var ease_p := 1.0 - pow(1.0 - build_p, 3.0)
+
+	if _victory_lair != null:
+		_victory_lair.position.y = lerpf(_victory_lair_start_y, _victory_lair_target_y, ease_p)
+		_victory_lair.rotation.y = (1.0 - ease_p) * 0.45
+		var glow_fade := clampf((_victory_t - 2.2) / 1.4, 0.0, 1.0)
+		for mrec in _victory_lair_mats:
+			var m: StandardMaterial3D = mrec["mat"]
+			if glow_fade >= 1.0 and not bool(mrec["had_em"]):
+				m.emission_enabled = false
+			else:
+				m.emission = (_victory_col.lightened(0.25)).lerp(mrec["base_em_col"] as Color, glow_fade)
+				m.emission_energy_multiplier = lerpf(2.4, float(mrec["base_em"]), glow_fade)
+
+	for i in range(_victory_rings.size()):
+		var rm: MeshInstance3D = _victory_rings[i]
+		rm.rotation.y += dt * (1.8 if i % 2 == 0 else -1.5)
+		var ring_y := 0.5 + fposmod(_victory_t * 2.4 + float(i) * 2.4, 9.2)
+		rm.position.y = ring_y
+		var fade := clampf(1.0 - maxf(0.0, _victory_t - 2.6) / 1.1, 0.0, 1.0)
+		rm.visible = fade > 0.02
+		var sc_xy := lerpf(1.05, 0.72, ring_y / 9.2)
+		rm.scale = Vector3(sc_xy, 0.22 * fade, sc_xy)
+
+	var beam_fade := clampf(1.0 - maxf(0.0, _victory_t - 2.8) / 1.0, 0.0, 1.0)
+	for b_idx in range(_victory_beams.size()):
+		var bm: MeshInstance3D = _victory_beams[b_idx]
+		bm.visible = beam_fade > 0.02
+		bm.scale = Vector3(beam_fade, 1.0, beam_fade)
+
+	if _victory_shockwave != null:
+		if _victory_t >= 2.75:
+			var st := clampf((_victory_t - 2.75) / 1.35, 0.0, 1.0)
+			_victory_shockwave.visible = st < 1.0
+			var sr := lerpf(4.0, 26.0, 1.0 - pow(1.0 - st, 2.0))
+			_victory_shockwave.scale = Vector3(sr, 0.16, sr)
+			_victory_shock_mat.albedo_color.a = (1.0 - st) * 0.78
+
+	if _victory_deity != null:
+		_victory_deity.rotation.y = (-PI * 0.5 + 0.24) + sin(_victory_t * 0.65) * 0.12

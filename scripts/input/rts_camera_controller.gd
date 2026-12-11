@@ -40,7 +40,11 @@ var is_middle_panning: bool = false
 var mouse_confined: bool = false
 var modal_open: bool = true
 var menu_orbit_active: bool = true
+var victory_cinematic_active: bool = false
 var _orbit_angle: float = 0.35
+var _cin_time: float = 0.0
+var _cin_start_pos: Vector3 = Vector3(0, 38, 30)
+var _cin_start_look: Vector3 = Vector3.ZERO
 
 var _last_click_uid: int = -1
 var _last_click_time: int = 0
@@ -107,11 +111,36 @@ func set_modal_open(open: bool) -> void:
 
 func set_menu_orbit(active: bool) -> void:
 	menu_orbit_active = active
+	if active:
+		victory_cinematic_active = false
 	if not active:
 		zoom_height = 38.0
 		_target_zoom_height = 38.0
 		focus_own_base()
 		_apply_camera_transform()
+
+func start_victory_cinematic() -> void:
+	victory_cinematic_active = true
+	menu_orbit_active = false
+	modal_open = true
+	set_mouse_confined(false)
+	_cin_time = 0.0
+	if camera != null:
+		_cin_start_pos = camera.position
+		_cin_start_look = Vector3(focus_pos.x, 2.5, focus_pos.y)
+
+func stop_victory_cinematic() -> void:
+	victory_cinematic_active = false
+
+func focus_player(pid: int) -> void:
+	if _sim == null or pid < 0 or pid >= _sim.players.size():
+		return
+	var p := _sim.players[pid]
+	var hero := _sim.get_unit(p.hero_id)
+	if hero != null and hero.alive:
+		focus_world(hero.pos)
+	elif pid < _sim.map.bases.size():
+		focus_world(_sim.map.bases[pid]["core_pos"])
 
 func set_mouse_confined(confined: bool) -> void:
 	mouse_confined = confined
@@ -232,6 +261,17 @@ func mass_attack(pos: Vector2) -> void:
 	command_click.emit(true)
 
 func _process(delta: float) -> void:
+	if victory_cinematic_active and camera != null:
+		_cin_time += delta
+		var swoop := clampf(_cin_time / 1.55, 0.0, 1.0)
+		var ease_s := 1.0 - pow(1.0 - swoop, 3.0)
+		var orbit_a := lerpf(-0.24, 0.22, clampf(_cin_time / 6.2, 0.0, 1.0))
+		var dist := lerpf(28.5, 24.5, ease_s)
+		var desired_pos := Vector3(sin(orbit_a) * dist, lerpf(11.6, 8.6, ease_s), 2.5 + cos(orbit_a) * dist)
+		var desired_look := Vector3(-0.3, 4.9, 0.6)
+		camera.position = _cin_start_pos.lerp(desired_pos, ease_s)
+		camera.look_at(_cin_start_look.lerp(desired_look, ease_s), Vector3.UP)
+		return
 	if _sim != null and menu_orbit_active and modal_open:
 		_orbit_angle += delta * 0.22
 		var hp := _sim.players[_sim.human_slot]

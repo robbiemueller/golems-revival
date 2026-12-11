@@ -347,11 +347,18 @@ func host_launch_match(custom_seed: int = -1) -> void:
 
 	var sched := [35.0, 90.0, 165.0, 260.0, 380.0, 520.0] if int(lobby_settings.get("draft_pace", 0)) == 1 else AscensionCards.DRAFT_TIMES
 	var match_seed := custom_seed if custom_seed >= 0 else (int(Time.get_unix_time_from_system()) ^ randi())
+	var order: Array = race_draft_state.get("pick_order", [])
+	var home_slot := int(order[0]) if not order.is_empty() else 0
+	var home_race := str(slot_cfgs[home_slot].get("race_id", "aetherian")) if home_slot < slot_cfgs.size() else "aetherian"
+	var use_override := bool(lobby_settings.get("manual_map_override", false))
+	var chosen_map := str(lobby_settings.get("map_id", "vaelora")) if use_override else str(RaceRegistry.get_race(home_race).get("map_id", "vaelora"))
 	var shared_cfg := {
 		"seed": match_seed,
 		"mode": str(lobby_settings.get("mode", "ffa")),
 		"match_queue": str(lobby_settings.get("match_queue", "custom")),
-		"map_id": str(lobby_settings.get("map_id", "vaelora")),
+		"map_id": chosen_map,
+		"home_player_id": home_slot,
+		"home_race_id": home_race,
 		"difficulty": str(lobby_settings.get("difficulty", "standard")),
 		"sudden_death_seconds": float(lobby_settings.get("sudden_death_seconds", 1800.0)),
 		"prep_seconds": float(lobby_settings.get("prep_seconds", 10.0)),

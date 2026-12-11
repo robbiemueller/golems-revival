@@ -20,6 +20,7 @@ var _replay_cmds: Array[Dictionary] = []
 var _replay_cursor: int = 0
 var _replay_speed: float = 1.0
 var _sandbox_speed: float = 1.0
+var _spectate_speed: float = 1.0
 var _replay_saved: bool = false
 var _presence_timer: float = 0.0
 
@@ -77,6 +78,19 @@ func _ready() -> void:
 		unit_visuals.add_ground_ping(wpos, Color("#34d399"))
 	)
 	hud.sandbox_speed_changed.connect(func(mult: float): _sandbox_speed = mult)
+	hud.spectate_speed_changed.connect(func(mult: float): _spectate_speed = mult)
+	hud.victory_cinematic_started.connect(func(summary: Dictionary):
+		if world_overlay != null:
+			world_overlay.visible = false
+		if unit_visuals != null:
+			unit_visuals.visible = false
+		arena_world.start_victory_cinematic(str(summary.get("winner_race_id", "aetherian")), summary.get("winner_color", Color("#38bdf8")) as Color)
+		cam_ctrl.start_victory_cinematic()
+	)
+	hud.victory_cinematic_finished.connect(func():
+		if world_overlay != null:
+			world_overlay.visible = true
+	)
 	hud.sandbox_map_switch_requested.connect(func(mid: String, rid: String):
 		_start_match({
 			"seed": int(Time.get_unix_time_from_system()) ^ randi(),
@@ -114,7 +128,14 @@ func _ready() -> void:
 		_replay_cmds.clear()
 		_replay_cursor = 0
 		_replay_speed = 1.0
+		_spectate_speed = 1.0
 		_paused = true
+		cam_ctrl.stop_victory_cinematic()
+		arena_world.clear_victory_cinematic()
+		if world_overlay != null:
+			world_overlay.visible = true
+		if unit_visuals != null:
+			unit_visuals.visible = true
 		_preview_map(profile.selected_map, profile.selected_race)
 		hud.show_launch_modal()
 	)
@@ -132,7 +153,14 @@ func _ready() -> void:
 		_replay_cmds.clear()
 		_replay_cursor = 0
 		_replay_speed = 1.0
+		_spectate_speed = 1.0
 		_paused = true
+		cam_ctrl.stop_victory_cinematic()
+		arena_world.clear_victory_cinematic()
+		if world_overlay != null:
+			world_overlay.visible = true
+		if unit_visuals != null:
+			unit_visuals.visible = true
 		_preview_map(profile.selected_map, profile.selected_race)
 		hud.show_launch_modal()
 	)
@@ -182,7 +210,13 @@ func _init_sim(cfg: Dictionary) -> void:
 	hud.bind(sim, cam_ctrl, sound, profile, net_session, steam_platform, leaderboard)
 	_accumulator = 0.0
 	_sandbox_speed = 1.0
+	_spectate_speed = 1.0
 	_replay_saved = false
+	cam_ctrl.stop_victory_cinematic()
+	if world_overlay != null:
+		world_overlay.visible = true
+	if unit_visuals != null:
+		unit_visuals.visible = true
 
 func _start_match(cfg: Dictionary) -> void:
 	if net_session.in_lobby or net_session.in_match:
@@ -250,7 +284,7 @@ func _process(delta: float) -> void:
 		if sim.is_networked:
 			net_session.pump_lockstep(sim, clamped_dt)
 		else:
-			var sim_dt_scale := _replay_speed if sim.is_replay else _sandbox_speed
+			var sim_dt_scale := _replay_speed if sim.is_replay else (_sandbox_speed if sim.is_sandbox else _spectate_speed)
 			if sim.draft_active:
 				if sim.is_replay:
 					_feed_replay_commands(sim.tick, true)
@@ -303,6 +337,8 @@ func _process(delta: float) -> void:
 	var alpha := 1.0 if (_paused or sim.draft_active or sim.is_networked) else clampf(_accumulator / GolemSim.SIM_DT, 0.0, 1.0)
 	world_overlay.render_alpha = alpha
 	arena_world.update_visuals(sim, clamped_dt)
+	arena_world.update_victory_cinematic(clamped_dt)
+	hud.tick_cinematic(clamped_dt)
 	var target_uids := cam_ctrl.get_selected_target_ids()
 	unit_visuals.sync_visuals(sim, alpha, clamped_dt, cam_ctrl.selected_ids, cam_ctrl.camera, cam_ctrl.hovered_unit_id, target_uids, cam_ctrl.target_flash_unit_id, cam_ctrl.target_flash_timer)
 

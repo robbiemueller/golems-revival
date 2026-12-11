@@ -249,6 +249,8 @@ var battle_started: bool = false
 var sudden_death_active: bool = false
 var match_ended: bool = false
 var winner_team: int = -1
+var home_player_id: int = -1
+var home_race_id: String = ""
 var first_blood_taken: bool = false
 
 # Synchronized Roguelike Draft state
@@ -287,6 +289,10 @@ func _init(config: Dictionary = {}) -> void:
 	mode = str(config.get("mode", "ffa"))
 	match_queue = str(config.get("match_queue", "casual"))
 	map_id = str(config.get("map_id", "vaelora"))
+	home_player_id = int(config.get("home_player_id", -1))
+	home_race_id = str(config.get("home_race_id", ""))
+	if home_race_id == "":
+		home_race_id = str(RaceRegistry.get_map(map_id).get("race_id", "aetherian"))
 	human_race = str(config.get("human_race", "aetherian"))
 	human_hero_skin = str(config.get("human_hero_skin", "monolith"))
 	difficulty = str(config.get("difficulty", "standard"))
@@ -321,6 +327,8 @@ func _init(config: Dictionary = {}) -> void:
 		"mode": mode,
 		"match_queue": match_queue,
 		"map_id": map_id,
+		"home_player_id": home_player_id,
+		"home_race_id": home_race_id,
 		"human_race": human_race,
 		"human_hero_skin": human_hero_skin,
 		"difficulty": difficulty,
@@ -1852,6 +1860,43 @@ func _check_victory() -> void:
 			"subtext": "Total Golem Domination" if won else "Your Core has fallen",
 			"priority": 100,
 		})
+
+func get_victory_summary() -> Dictionary:
+	var best_p: PlayerData = null
+	for p in players:
+		if p.team == winner_team:
+			if best_p == null or (p.alive and not best_p.alive) or (p.alive == best_p.alive and p.kills > best_p.kills):
+				best_p = p
+	if best_p == null and not players.is_empty():
+		best_p = players[human_slot]
+	var w_pid := best_p.id if best_p != null else 0
+	var w_rid := best_p.race_id if best_p != null else "aetherian"
+	var w_spec := RaceRegistry.get_race(w_rid)
+	var w_rname := str(w_spec.get("name", "The Aetherian Conclave"))
+	var w_deity := str(w_spec.get("deity_name", "Primordial Deity")).split(",")[0]
+	var w_col: Color = best_p.color if best_p != null else Color("#38bdf8")
+	var m_spec := RaceRegistry.get_map(map_id)
+	var planet := str(m_spec.get("planet", "Vaelora"))
+	var is_defended := false
+	if home_player_id >= 0 and home_player_id < players.size():
+		is_defended = (players[home_player_id].team == winner_team)
+	else:
+		is_defended = (w_rid == home_race_id)
+	var verb := "HAS DEFENDED" if is_defended else "HAS TAKEN OVER"
+	return {
+		"winner_pid": w_pid,
+		"winner_name": best_p.name if best_p != null else "Commander",
+		"winner_race_id": w_rid,
+		"winner_race_name": w_rname,
+		"winner_deity_name": w_deity,
+		"winner_color": w_col,
+		"home_player_id": home_player_id,
+		"home_race_id": home_race_id,
+		"home_planet": planet,
+		"is_defended": is_defended,
+		"conquest_headline": "%s %s %s" % [w_rname.to_upper(), verb, planet.to_upper()],
+		"conquest_verb": verb,
+	}
 
 func get_player_placement(pid: int) -> int:
 	if pid < 0 or pid >= players.size():

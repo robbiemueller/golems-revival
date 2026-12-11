@@ -332,6 +332,13 @@ func _finish_solo_draft() -> void:
 			"race_id": rid,
 			"hero_skin": str(meta.get("hero_skin", "monolith")),
 		})
+	var first_slot: int = _pick_order[0] if not _pick_order.is_empty() else 0
+	var home_race := str(_picks.get(first_slot, "aetherian"))
+	var home_map := str(RaceRegistry.get_race(home_race).get("map_id", "vaelora"))
+	final_cfg["home_player_id"] = first_slot
+	final_cfg["home_race_id"] = home_race
+	if not bool(final_cfg.get("manual_map_override", false)):
+		final_cfg["map_id"] = home_map
 	var my_race := str(_picks.get(my_s, "aetherian"))
 	final_cfg["human_race"] = my_race
 	final_cfg["slot_configs"] = slot_cfgs
@@ -360,11 +367,22 @@ func _rebuild_order_timeline() -> void:
 		c.queue_free()
 	var act := _active_slot()
 	var my_s := _my_slot()
+	var home_slot := _pick_order[0] if not _pick_order.is_empty() else -1
+	var home_picked := str(_picks.get(home_slot, "")) if home_slot >= 0 else ""
+	var planet_suffix := ""
+	if home_picked != "":
+		var h_map := str(RaceRegistry.get_race(home_picked).get("map_id", "vaelora"))
+		var h_planet := str(RaceRegistry.get_map(h_map).get("planet", "Vaelora")).to_upper()
+		planet_suffix = "  •  HOMEWORLD ARENA: %s" % h_planet
+	else:
+		planet_suffix = "  •  PICK #1 SETS THE HOMEWORLD PLANET"
+
 	if act == my_s:
-		_status_lbl.text = "YOUR TURN TO PICK (#%d) — Select a Civilization & Lock In" % (_cursor + 1)
+		var role_hint := "YOU ARE HOME DEFENDER (#1) — Choose Your Species & Homeworld!" if _cursor == 0 else ("YOUR TURN TO PICK (#%d) — Select a Civilization & Lock In%s" % [_cursor + 1, planet_suffix])
+		_status_lbl.text = role_hint
 		_status_lbl.add_theme_color_override("font_color", UiTheme.GOLD_BRIGHT)
 	elif act >= 0 and act < _slot_meta.size():
-		_status_lbl.text = "Pick #%d / %d — %s is choosing..." % [_cursor + 1, _pick_order.size(), str(_slot_meta[act]["name"])]
+		_status_lbl.text = "Pick #%d / %d — %s is choosing...%s" % [_cursor + 1, _pick_order.size(), str(_slot_meta[act]["name"]), planet_suffix]
 		_status_lbl.add_theme_color_override("font_color", UiTheme.CYAN_BRIGHT)
 
 	for idx in range(_pick_order.size()):
@@ -412,7 +430,8 @@ func _rebuild_order_timeline() -> void:
 		bar.custom_minimum_size = Vector2(4, 14)
 		top.add_child(bar)
 		var nl := Label.new()
-		nl.text = "#%d %s" % [idx + 1, ("YOU" if is_me else str(meta["name"]).split(" ")[0])]
+		var home_tag := " ★HOME" if idx == 0 else ""
+		nl.text = "#%d %s%s" % [idx + 1, ("YOU" if is_me else str(meta["name"]).split(" ")[0]), home_tag]
 		nl.clip_text = true
 		nl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		nl.add_theme_font_override("font", UiTheme.font_semibold)
